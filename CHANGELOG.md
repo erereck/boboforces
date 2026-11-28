@@ -6,6 +6,13 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
 
 ## [Não lançado] — 0.0.1 — Primeiro Bloco
 
+### M13: mais refino e a reforma dos menus
+
+- **Plano** em `docs/PLANO_M13.md` (#86): a reforma dos menus (as miniaturas de cada modo e mapa tiradas do próprio
+  jogo, o título como casa, o hub de Modos em fileiras por categoria no lugar da Mais modos e da Partida Rápida, o
+  briefing de cada modo) e mais uma rodada de refino (a partida que se explica, o jogo junto, os editores, a primeira
+  hora e a acessibilidade, o toque e a mira, o mundo), em frentes paralelas. Perguntas AN1–AN6 no padrão.
+
 ### M12: o refino (fechado em 28/11/2026)
 
 - **Plano** em `docs/PLANO_M12.md` (#85): uma etapa só de refino do que já existe, achado por um levantamento com
