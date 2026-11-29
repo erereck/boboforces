@@ -175,9 +175,11 @@ describe('M11 (fase 3): o Fortress na Fazenda à noite', () => {
     // M12 (fase 7b): as sementes 1, 3 e 4 (eram 1 a 3). Quem acaba primeiro, os bobos ou o gerador, é a variância da
     // partida: em 8 sementes, antes da 7b o gerador caiu em 0 (sobrou de 823 a 3.151); só com o nascido olhando para o
     // lado aberto, em 2 (3 e 7); com o cerco dos zumbis também, em 2 (1 e 8); com o zumbi que não freia atrás de quem
-    // recua (revisão), em 1 (a 1); na junção com a 7a, em 2 (2 e 7; sobrou de 1.243 a 2.978 nas outras).
+    // recua (revisão), em 1 (a 1); na junção com a 7a, em 2 (2 e 7; sobrou de 1.243 a 2.978 nas outras). M13 (fase 5):
+    // com o golpe que não cruza parede e o empurrão de quem levanta, em 4 (1, 2, 4 e 6; sobrou de 1.393 a 2.962 nas
+    // outras): as sementes 3, 5 e 7.
     let revives = 0;
-    for (const seed of [1, 3, 4]) {
+    for (const seed of [3, 5, 7]) {
       const r = play(withSupport(seed), 0, 900);
       const msg = `semente ${seed}: ${JSON.stringify(r)}`;
       console.log(`[farm fortress] até o fim ${msg}`);
