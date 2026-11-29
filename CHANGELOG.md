@@ -44,6 +44,13 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   caixa que mudou de lugar e o recorde, e quem joga sozinho levanta com 2 s de proteção enquanto os zumbis em volta
   são empurrados (e o golpe não atravessa mais parede nem janela com tábua); o reviver e a cura dizem o botão e os
   segundos; o Treino ganhou "Zerar números".
+- **A primeira hora e a acessibilidade (fase 8):** o resultado mostra a sua média, convida a subir o nível depois de um
+  passeio, ganha "Outro modo" e "Calibrar mira" na 1ª partida, mostra cada jogador do sofá, e o foco não cai mais no
+  botão debaixo do mouse; o Nêmesis é um bot só, com nome próprio, e só "volta" quando é ele; você aparece com o seu
+  nome em vez de "P1"; a aba Dados mostra os seus números completos, com o tempo das partidas que você largou; a
+  Novidades está em dia; os Ajustes ganham o tamanho da HUD, a cor e o tamanho da retícula, a HUD de alto contraste, os
+  times para daltônicos, o balanço da câmera separado, a arma na mão opcional e o "Padrão desta aba"; e as dicas voltam
+  quando você pede, aparecem no sofá para cada jogador e ensinam a trocar de arma e a dar ordens.
 
 ### M12: o refino (fechado em 28/11/2026)
 

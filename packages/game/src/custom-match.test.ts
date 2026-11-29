@@ -1,6 +1,7 @@
 import { builtinBot, DEBUT_PRESET, presetBotCounts, validateMatchRecipe, type MatchRecipe } from '@boboforces/format';
 import { TEAM_COLORS } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
+import { setColorblindTeams } from './team-colors.ts';
 import {
   CUSTOM_TABS,
   customHelp,
@@ -516,6 +517,36 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     // E para o Zombies (o ciclo para trás; M13: depois da Horda Armada e da Fortaleza), também sem o bloco do Sandbox.
     const z = stepCustom('match', r, 'mode', -3, PC);
     expect([z.mode, z.sandbox, z.teams.length]).toEqual(['zombies', undefined, 1]);
+  });
+
+  it('M13 (Q4, revisão): com o modo para daltônicos, a cor do 3º e do 4º time anda sem travar e nunca repete', () => {
+    try {
+      setColorblindTeams(true);
+      let r = stepCustom('teams', withTeams(3), 'teams', 1, PC);
+      const color = (rr: MatchRecipe, i: number): string => value('teams', rr, `teamColor${i}`);
+      expect([0, 1, 2, 3].map((i) => color(r, i))).toEqual(['Laranja', 'Azul', 'Ciano', 'Vermelho']);
+      // O 3º para a direita sai do Ciano (antes travava: 7 → 0 → 1 → 2 = a posição crua → apagava → 7 de novo).
+      const seen = new Set<string>();
+      for (let k = 0; k < 8; k++) {
+        r = stepCustom('teams', r, 'teamColor2', 1, PC);
+        seen.add(color(r, 2));
+        const all = [0, 1, 2, 3].map((i) => color(r, i));
+        expect(new Set(all).size, all.join()).toBe(4);
+      }
+      expect(seen.size).toBeGreaterThan(2);
+      // O 4º para a esquerda também anda.
+      const left = stepCustom('teams', r, 'teamColor3', -1, PC);
+      expect(color(left, 3)).not.toBe(color(r, 3));
+      // O time 1 escolheu o Ciano com o modo desligado; ligado, o 3º (sem cor própria) não vira outro Ciano.
+      setColorblindTeams(false);
+      let cyan = withTeams(3);
+      for (let i = 0; i < 8 && cyan.teams[1]!.color !== 7; i++) cyan = stepCustom('teams', cyan, 'teamColor1', 1, PC);
+      expect(cyan.teams[1]!.color).toBe(7);
+      setColorblindTeams(true);
+      expect([0, 1, 2].map((i) => color(cyan, i))).toEqual(['Laranja', 'Ciano', 'Azul']);
+    } finally {
+      setColorblindTeams(false);
+    }
   });
 
   it('M10 (fase 8): a cor de cada time: anda entre as 8 sem repetir a de outro time; o quadradinho e o nome seguem', () => {

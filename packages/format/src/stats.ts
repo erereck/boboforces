@@ -48,6 +48,11 @@ export interface StatsOnboarding {
   readonly tipsSeen: readonly string[];
   /** Versão cuja tela de Novidades já foi vista (`''` = nenhuma). */
   readonly seenNews: string;
+  /**
+   * M13 (Q4): o "Rever as dicas" dos Ajustes: as partidas terminadas quando o jogador pediu (as dicas voltam nas 2
+   * partidas seguintes, contadas daqui). Ausente = 0 (as 2 primeiras do aparelho).
+   */
+  readonly tipsSince?: number;
 }
 
 /**
@@ -61,6 +66,22 @@ export interface NemesisMemory {
   readonly killedYou: number;
   readonly youKilled: number;
   readonly matches: number;
+  /**
+   * M13 (Q4): qual cópia do bot na receita (0 = a 1ª com este `id`, na ordem dos times): o rival é aquele bot, não
+   * todos os "Chill Bob" da partida (a conta somava as cópias). Ausente = 0 (as memórias de antes).
+   */
+  readonly slot?: number;
+}
+
+/**
+ * M13 (Q4): a conta da "Média" do resultado: só as partidas contra bots e outros (sem o Bobo Zombies) jogadas sozinho
+ * (no sofá os totais somam todos os locais numa partida só, e uma onda de zumbis passa de qualquer média).
+ */
+export interface VersusTotals {
+  readonly matches: number;
+  readonly kills: number;
+  readonly shots: number;
+  readonly hits: number;
 }
 
 export interface StatsDocument {
@@ -70,6 +91,8 @@ export interface StatsDocument {
   readonly onboarding: StatsOnboarding;
   /** M8 (fase 4): o rival de agora (ausente = nenhum ainda). */
   readonly nemesis?: NemesisMemory;
+  /** M13 (Q4): a conta da média (opcional: ausente = nenhuma partida contada ainda). */
+  readonly versus?: VersusTotals;
 }
 
 export const STATS_RANGES = {
@@ -80,6 +103,8 @@ export const STATS_RANGES = {
   zombieRecords: 64,
   zombieKeyLength: 96,
   maxWave: 9999,
+  // M13 (Q4): a cópia do bot do Nêmesis (o teto de bots do motor cabe com folga).
+  maxSlot: 255,
 } as const;
 
 /**
@@ -168,9 +193,23 @@ export function validateStats(input: unknown): ValidationResult<StatsDocument> {
         killedYou: r.count(src, 'killedYou', 'nemesis.killedYou'),
         youKilled: r.count(src, 'youKilled', 'nemesis.youKilled'),
         matches: r.count(src, 'matches', 'nemesis.matches'),
+        // M13 (Q4): a cópia do bot (sem o campo, a 1ª).
+        ...(src['slot'] !== undefined ? { slot: r.count(src, 'slot', 'nemesis.slot', S.maxSlot) } : {}),
       };
     }
   } else if (n !== undefined) r.warn('nemesis', 'save.invalidField');
+  // M13 (Q4): a conta da média (estragada, cai fora sem derrubar o resto).
+  const vs = doc['versus'];
+  let versus: VersusTotals | undefined;
+  if (typeof vs === 'object' && vs !== null && !Array.isArray(vs)) {
+    const src = vs as Record<string, unknown>;
+    versus = {
+      matches: r.count(src, 'matches', 'versus.matches'),
+      kills: r.count(src, 'kills', 'versus.kills'),
+      shots: r.count(src, 'shots', 'versus.shots'),
+      hits: r.count(src, 'hits', 'versus.hits'),
+    };
+  } else if (vs !== undefined) r.warn('versus', 'save.invalidField');
   return {
     ok: true,
     value: {
@@ -184,8 +223,11 @@ export function validateStats(input: unknown): ValidationResult<StatsDocument> {
       onboarding: {
         tipsSeen: r.strings(o, 'tipsSeen', 'onboarding.tipsSeen', S.tips, S.tipLength),
         seenNews: r.str(o, 'seenNews', 'onboarding.seenNews', '', S.versionLength),
+        // M13 (Q4): o "Rever as dicas" (sem o campo, as 2 primeiras partidas do aparelho).
+        ...(o['tipsSince'] !== undefined ? { tipsSince: r.count(o, 'tipsSince', 'onboarding.tipsSince') } : {}),
       },
       ...(nemesis !== undefined ? { nemesis } : {}),
+      ...(versus !== undefined ? { versus } : {}),
     },
     warnings: r.warnings,
   };

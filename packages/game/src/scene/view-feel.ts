@@ -694,8 +694,13 @@ export interface FeelFrameSample {
   reload: number;
   /** A arma muda sem a troca animada (a compra na loja do BoboStrike: a sim troca sem o tempo de troca). */
   quietSwitch: boolean;
-  /** Reduzir efeitos (o ajuste ou o `reducedMotion` da plataforma). */
+  /** Reduzir efeitos (o ajuste, que já traz o `reducedMotion` da plataforma no carregamento). */
   reduced: boolean;
+  /**
+   * M13 (Q4): o "Balanço da câmera" desligado: sem a passada da câmera e sem o FOV que abre na corrida e no deslize (o
+   * resto, como o tremor e as molas da arma, segue o `reduced`). Opcional: ausente = com balanço.
+   */
+  noBob?: boolean;
 }
 
 export function createFeelFrameSample(): FeelFrameSample {
@@ -788,6 +793,8 @@ export function feelFrame(f: ViewFeel, s: FeelFrameSample, camYaw: number, out: 
   const dt = s.dt > 0 ? s.dt : 0;
   const alpha = Math.min(1, Math.max(0, s.alpha));
   const red = s.reduced;
+  // M13 (Q4): o balanço da câmera (a passada e o FOV de velocidade) desliga com o Reduzir efeitos ou sozinho.
+  const noBob = red || s.noBob === true;
   const weaponMul = red ? F.reducedWeapon : 1;
   f.clock += dt;
 
@@ -830,7 +837,7 @@ export function feelFrame(f: ViewFeel, s: FeelFrameSample, camYaw: number, out: 
   // A corrida que sai do chão segue no ar (sem o FOV bombear a cada pulo).
   if (s.grounded) f.airSprint = s.sprinting;
   const running = s.sprinting || (!s.grounded && f.airSprint);
-  const fovTarget = red ? 0 : s.sliding ? F.slideFovDeg : running ? F.sprintFovDeg : 0;
+  const fovTarget = noBob ? 0 : s.sliding ? F.slideFovDeg : running ? F.sprintFovDeg : 0;
   f.fovDeg = approachExp(f.fovDeg, fovTarget, (fovTarget > f.fovDeg ? F.fovInS : F.fovOutS) / 3, dt);
   out.fovAddDeg = f.fovDeg * hip;
 
@@ -856,7 +863,7 @@ export function feelFrame(f: ViewFeel, s: FeelFrameSample, camYaw: number, out: 
   f.bobPhase %= 2;
   if (f.bobPhase < 0) f.bobPhase += 2;
   const pace = Math.min(1, s.speed / F.walkSpeed);
-  const bobOn = walking && s.speed >= F.stepMinSpeed && !red ? hip * pace : 0;
+  const bobOn = walking && s.speed >= F.stepMinSpeed && !noBob ? hip * pace : 0;
   f.bobV = approachExp(f.bobV, bobOn * (s.sprinting ? F.bobSprintM : F.bobWalkM), F.bobTauS, dt);
   f.bobH = approachExp(f.bobH, bobOn * F.bobSideM, F.bobTauS, dt);
   f.vmWalk = approachExp(f.vmWalk, walking ? Math.min(1, s.speed / F.runSpeed) : 0, F.bobTauS, dt);

@@ -227,6 +227,11 @@ export interface ScoreboardModel {
    * (o `game` põe o nível em `kills`).
    */
   killsLabel?: string;
+  /**
+   * M13 (Q4): por linha, o tipo do bot quando o nome dele foi sorteado ("· Chill Bob" depois de "Major Toast"; `''` =
+   * nenhum). Opcional: sem ele, só o nome.
+   */
+  readonly tag?: string[];
 }
 
 export function createScoreboardModel(): ScoreboardModel {
@@ -249,6 +254,7 @@ export function createScoreboardModel(): ScoreboardModel {
     ruleLines: new Array<string>(n).fill(''),
     ruleTeam: new Uint8Array(n),
     ruleCount: 0,
+    tag: new Array<string>(n).fill(''),
   };
 }
 
@@ -450,7 +456,25 @@ export function drawScoreboard(
       if (merged)
         pushRect(out, tx0 + 2, ry, Math.max(2, Math.round(2 * s)), cap, m.teamColors[m.team[r]!] ?? COLORS.texto);
       const fg = m.dead[r] === 1 ? COLORS.textoBaixo : m.local[r] === 1 ? COLORS.acao : COLORS.texto;
-      paintText(out, font, m.name[r]!, tx0 + pad, ry, px, fg);
+      const nw = paintText(out, font, m.name[r]!, tx0 + pad, ry, px, fg);
+      // M13 (Q4): o tipo do bot de nome sorteado (o `game` manda já com o ponto: "· Chill Bob"), no tamanho das regras
+      // (80%, `rulePx`) e apagado, no que sobra da coluna dos nomes; sem caber, fica de fora (não encolhe mais).
+      const tag = m.tag?.[r] ?? '';
+      if (tag !== '') {
+        const room = nameW - nw - gap;
+        const tagPx = rulePx;
+        if (textWidth(font, tag, tagPx) <= room) {
+          paintText(
+            out,
+            font,
+            tag,
+            tx0 + pad + nw + gap,
+            ry + cap - capHeightPx(font, tagPx),
+            tagPx,
+            COLORS.textoBaixo,
+          );
+        }
+      }
       paintNumber(out, font, m.kills[r]!, 0, colX(0), ry, px, fg, 1);
       paintNumber(out, font, m.deaths[r]!, 0, colX(1), ry, px, COLORS.textoBaixo, 1);
       paintNumber(out, font, m.assists[r]!, 0, colX(2), ry, px, COLORS.textoBaixo, 1);

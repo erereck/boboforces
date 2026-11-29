@@ -21,17 +21,24 @@ import {
 import { createMenuController, followTab, type UiFrame } from './menu.ts';
 import { applyBackup, exportBackup, readBackup } from './save-backup.ts';
 import type { SaveStore } from './save-store.ts';
+import { startNameEntry, type NameEntry } from './name-entry.ts';
+import { PLAYER_NAME_MAX, playerDisplayName, readPlayerName, writePlayerName } from './player-name.ts';
 import {
   actionLabel,
   bindRowAction,
+  controlDevices,
   rebindSettings,
   SETTINGS_TAB_LABELS,
   SETTINGS_TABS,
   settingsHelp,
   settingsRows,
   stepSettings,
+  TAB_RESET_ROW,
+  type SettingsContext,
 } from './settings-menu.ts';
 import { statsLines } from './stats-lines.ts';
+import { TIP_IDS } from './scene/tips.ts';
+import { resetTips } from './stats.ts';
 
 /**
  * M2 (fase 4f): os Ajustes do menu (gameplay.md §10.5): as abas de opção (`settings-menu.ts`), a captura do botão novo
@@ -60,11 +67,29 @@ export interface SettingsFlow {
   frame(menu: MenuInput, raw: Readonly<RawInputState>, ui: UiFrame, list: DrawList): SettingsOutcome;
 }
 
+/** M13 (Q4): põe a linha `row` antes do "Padrão desta aba" (que fica sempre por último). */
+function withBefore(rows: TabbedRow[], row: TabbedRow): TabbedRow[] {
+  const at = rows.findIndex((r) => r.id === TAB_RESET_ROW);
+  return at < 0 ? [...rows, row] : [...rows.slice(0, at), row, ...rows.slice(at)];
+}
+
 export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
   const { platform, save } = deps;
   const menu = createMenuController();
   let tab = 0;
-  let device: ControlDevice = platform.id === 'switch' ? 'gamepad' : 'keyboardMouse';
+  /** M13 (Q4): só os dispositivos que existem (Switch: Controle e Teclado; PC sem toque: sem Toque). */
+  const devices = controlDevices(platform);
+  let device: ControlDevice = devices[0] ?? (platform.id === 'switch' ? 'gamepad' : 'keyboardMouse');
+  /** M13 (Q4): o "Padrão desta aba" apertado uma vez; o nome sendo digitado (aba Dados). */
+  let resetArmed = false;
+  let nameEntry: NameEntry | null = null;
+  const ctx = (): SettingsContext => ({
+    devices,
+    resetArmed,
+    systemReducedMotion: platform.features.reducedMotion,
+    // Revisão: o teto de 110% da HUD é do celular (o toque de verdade), não da linha "Ajustando".
+    touchHud: platform.features.profileHint === 'mobile',
+  });
   let note = '';
   /** O backup lido do arquivo, esperando "Juntar" ou "Substituir". */
   let pendingBackup: BackupDocument | null = null;
@@ -75,8 +100,20 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
   let capturing: RemapAction | null = null;
 
   function dataRows(): TabbedRow[] {
-    // M2 (fase 4g): as estatísticas e os recordes do aparelho em cima.
-    const stats: TabbedRow[] = statsLines(save.stats).map((text, i) => ({ kind: 'text', id: `stats${i}`, text }));
+    // M2 (fase 4g): as estatísticas e os recordes do aparelho em cima. M13 (Q4): "Seus números", com o nome do jogador
+    // (o do perfil do online; vazio = "Você") na 1ª linha, que abre o teclado.
+    const stats: TabbedRow[] = [
+      {
+        kind: 'value',
+        id: 'playerName',
+        labelKey: 'settings.row.playerName',
+        value: playerDisplayName(platform.storage),
+      },
+      // A aba continua "Dados" (com "Seus números", as 7 abas passavam da borda no celular de 640×360): o título vai
+      // na linha de cima dos números.
+      { kind: 'text', id: 'statsTitle', text: t('stats.title'), dim: true },
+      ...statsLines(save.stats).map((text, i): TabbedRow => ({ kind: 'text', id: `stats${i}`, text })),
+    ];
     if (platform.files === null) {
       return [...stats, { kind: 'text', id: 'none', text: t('settings.data.none'), dim: true }];
     }
@@ -132,11 +169,23 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
               ? aboutRows()
               : id === 'controls'
                 ? [
-                    ...settingsRows(id, save.settings, device, capturing, platform.features.keyboardMouse),
-                    // M2 (fase 5f): abre o Bobo Training já calibrando a mira.
-                    { kind: 'action', id: 'calibrate', label: { key: 'settings.row.calibrate' } },
+                    // M2 (fase 5f): abre o Bobo Training já calibrando a mira (M13: antes do "Padrão desta aba").
+                    ...withBefore(
+                      settingsRows(id, save.settings, device, capturing, platform.features.keyboardMouse, ctx()),
+                      { kind: 'action', id: 'calibrate', label: { key: 'settings.row.calibrate' } },
+                    ),
                   ]
-                : settingsRows(id, save.settings, device, capturing, platform.features.keyboardMouse),
+                : id === 'access'
+                  ? // M13 (Q4): o "Rever as dicas" (as dicas moram no `stats@1`, então só aqui, não na pausa).
+                    withBefore(
+                      settingsRows(id, save.settings, device, capturing, platform.features.keyboardMouse, ctx()),
+                      {
+                        kind: 'action',
+                        id: 'tipsReset',
+                        label: { key: 'settings.tipsReset' },
+                      },
+                    )
+                  : settingsRows(id, save.settings, device, capturing, platform.features.keyboardMouse, ctx()),
         note,
         help: settingsHelp(SETTINGS_TABS, id, helpFocus, device),
       }),
@@ -221,7 +270,11 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
       capturing = null;
       note = '';
       pendingBackup = null;
-      if (lastDevice !== null) device = lastDevice;
+      resetArmed = false;
+      nameEntry?.close();
+      nameEntry = null;
+      // M13 (Q4): só um dispositivo que existe aqui.
+      if (lastDevice !== null && devices.includes(lastDevice)) device = lastDevice;
       rebuild();
     },
     frame(input, raw, ui, list) {
@@ -230,6 +283,17 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
         finishCapture(capture.update(raw));
         menu.draw(list, ui);
         return 'open';
+      }
+      // M13 (Q4): digitando o nome (o teclado do jogo desenha a tela inteira; o do sistema, por cima dos Ajustes).
+      if (nameEntry !== null) {
+        const r = nameEntry.frame(input, raw, ui, list);
+        if (r === 'own') return 'open';
+        if (r === 'system') {
+          menu.draw(list, ui);
+          return 'open';
+        }
+        nameEntry = null;
+        rebuild();
       }
       const nav = menu.update(input, raw, ui);
       const a = nav.activated;
@@ -248,20 +312,46 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
         const id = a.slice(SETTINGS_ROW_PREFIX.length);
         const current = SETTINGS_TABS[tab]!;
         const bind = current === 'buttons' ? bindRowAction(id, device) : null;
-        if (current === 'data' || current === 'about') outcome = dataAction(id);
+        if (current === 'data' && id === 'playerName') {
+          // M13 (Q4): o nome do jogador (o do perfil do online), no teclado do sistema ou no do jogo.
+          nameEntry = startNameEntry({
+            platform,
+            gamepad: input.lastDevice === 'gamepad',
+            title: t('settings.playerName.title'),
+            initial: readPlayerName(platform.storage),
+            maxLength: PLAYER_NAME_MAX,
+            allowEmpty: true,
+            set: (name) => {
+              writePlayerName(platform.storage, name);
+              rebuild();
+            },
+          });
+        } else if (current === 'data' || current === 'about') outcome = dataAction(id);
         else if (current === 'controls' && id === 'calibrate') outcome = 'calibrate';
-        else if (bind !== null) {
+        else if (current === 'access' && id === 'tipsReset') {
+          // M13 (Q4): as dicas voltam (o card da Oficina não).
+          save.setStats(resetTips(save.stats, TIP_IDS));
+          note = t('settings.tipsReset.done');
+          resetArmed = false;
+          rebuild();
+        } else if (bind !== null) {
           capturing = bind;
           capture.start(raw, device === 'gamepad' ? 'gamepad' : 'keyboardMouse');
           note = t('settings.bind.press', { action: t(actionLabel(bind)) });
           rebuild();
         } else {
-          const next = stepSettings(current, save.settings, device, id, nav.delta);
+          const next = stepSettings(current, save.settings, device, id, nav.delta, ctx());
           device = next.device;
+          resetArmed = next.armed;
           if (next.doc !== save.settings) save.setSettings(next.doc);
           note = current === 'buttons' && id === 'reset' ? t('settings.bind.resetDone') : '';
           rebuild();
         }
+      }
+      // M13 (Q4): o "Padrão desta aba" desarma quando o foco sai dele.
+      if (resetArmed && menu.focusedId !== SETTINGS_ROW_PREFIX + TAB_RESET_ROW) {
+        resetArmed = false;
+        rebuild();
       }
       // Refino R3c: a frase de ajuda segue o foco.
       if (outcome === 'open' && menu.focusedId !== helpFocus) rebuild();

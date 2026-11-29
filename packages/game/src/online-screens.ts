@@ -51,7 +51,7 @@ import {
   type OnlineSession,
 } from './online-api.ts';
 import { ownerReserveFor } from './owner-reserve.ts';
-import { teamColorIndex } from './team-colors.ts';
+import { displayColorIndex, teamColorIndexRaw } from './team-colors.ts';
 import {
   capRoomRecipe,
   hostSnapshotHz,
@@ -301,7 +301,8 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     summaryView = r.view;
     const text = deps.summary(playedRecipe(r));
     const count = Math.max(2, recipeTeamCount(recipe));
-    const colors = teamColorsOf(r, count);
+    // M13 (Q4): a cor sem o modo para daltônicos deste aparelho (cada amigo remapeia com o ajuste dele).
+    const colors = teamColorsOf(r, count, true);
     // M10 (fase 8): a cor dos times também conta (o Sandbox com outra cor e o mesmo resumo).
     const sent = `${text}|${colors.join()}`;
     if (sent === sentSummary) return;
@@ -315,10 +316,17 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
   }
 
   /** M10 (fase 8): a cor (índice da paleta) de cada time: o host sabe pela receita; o amigo, pelo que o host mandou. */
-  function teamColorsOf(r: OnlineRoom, count = teamCountOf(r)): number[] {
+  /**
+   * M13 (Q4): `raw` = sem o modo para daltônicos (o que vai pela rede); sem ele, como este aparelho mostra (o host
+   * mandava a cor já trocada pelo ajuste dele, e o amigo via "Time Ciano" na sala e o Verde na partida).
+   */
+  function teamColorsOf(r: OnlineRoom, count = teamCountOf(r), raw = false): number[] {
     const sent = r.view?.teamColors;
     const out: number[] = [];
-    for (let i = 0; i < count; i++) out.push(r.role === 'host' ? teamColorIndex(recipe, i) : (sent?.[i] ?? i));
+    for (let i = 0; i < count; i++) {
+      const c = r.role === 'host' ? teamColorIndexRaw(recipe, i) : (sent?.[i] ?? i);
+      out.push(raw ? c : displayColorIndex(i, c));
+    }
     return out;
   }
 
@@ -872,6 +880,11 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     },
     open(link): void {
       note = '';
+      // M13 (Q4): o nome pode ter mudado nos Ajustes (o mesmo perfil `online@1`): relê antes de mostrar ou gravar.
+      if (room === null) {
+        profile = loadOnlineProfile(platform);
+        nameDraft = null;
+      }
       const fromLink = link === undefined ? null : rooms.codeFromLink(link);
       if (link !== undefined) deps.log(`[online] link da sala ${fromLink === null ? 'sem código válido' : fromLink}`);
       if (room !== null) go('room');

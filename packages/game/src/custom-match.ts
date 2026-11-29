@@ -41,7 +41,7 @@ import { mapBotCap, mapForMode, mapGravity, mapName, mapsForMode, mapWeaponsInEf
 import { botCardLines } from './bot-card.ts';
 import { mapFactLines } from './map-card.ts';
 import { fortressName, moreCardFor, moreModePreset } from './more-modes.ts';
-import { teamColor, teamColorIndex } from './team-colors.ts';
+import { positionColorIndex, teamColor, teamColorIndex } from './team-colors.ts';
 import { teamColorName, teamName } from './team-names.ts';
 
 /**
@@ -1183,7 +1183,8 @@ function stepTeamColor(r: MatchRecipe, team: number, delta: number): MatchRecipe
     c = cycleIndex(TEAM_PALETTE.length, c, delta);
     if (!taken.includes(c)) break;
   }
-  return withTeamField(r, team, 'color', c === team ? undefined : c);
+  // M13 (Q4): a da posição deste aparelho (com o modo para daltônicos, o 3º time é o Ciano, não o Verde).
+  return withTeamField(r, team, 'color', c === positionColorIndex(team) ? undefined : c);
 }
 
 /** M9 (fase 3): a linha do nome do time é `teamName<i>`: o confirmar abre o teclado (o `game` cuida); -1 = outra. */
@@ -1218,7 +1219,7 @@ function stepTeams(r: MatchRecipe, delta: number, l: CustomLimits): MatchRecipe 
     const used = r.teams.map((_tm, i) => teamColorIndex(r, i));
     const team: TeamRecipe = {
       bots: [{ ref: refOf(r, last), count }],
-      ...(used.includes(n) ? { color: freeColor(used) } : {}),
+      ...(used.includes(positionColorIndex(n)) ? { color: freeColor(used) } : {}),
     };
     return syncEmbedded(fitMap({ ...r, teams: [...r.teams, team] }, l), l);
   }

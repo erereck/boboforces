@@ -380,6 +380,35 @@ describe('balanço, FOV e ADS (M12, fase 1)', () => {
     }
   });
 
+  it('M13 (Q4): o "Balanço da câmera" desligado tira a passada e o FOV da corrida, e só eles', () => {
+    const f = createViewFeel();
+    const s = createFeelFrameSample();
+    const o = createFeelOutput();
+    s.dt = 1 / 60;
+    s.noBob = true;
+    s.sprinting = true;
+    s.speed = 6;
+    let lowest = 0;
+    for (let k = 0; k < 120; k++) {
+      feelFrame(f, s, 0, o);
+      lowest = Math.min(lowest, o.camY);
+    }
+    expect(o.fovAddDeg).toBeLessThan(0.01);
+    expect(lowest).toBeGreaterThan(-1e-6);
+    // O resto segue: o tremor do trauma ainda balança (só o Reduzir efeitos tira).
+    f.trauma = 1;
+    feelFrame(f, s, 0, o);
+    expect(Math.abs(o.shakeYaw) + Math.abs(o.shakePitch)).toBeGreaterThan(0);
+    // Ligado de novo, a passada volta.
+    s.noBob = false;
+    for (let k = 0; k < 120; k++) {
+      feelFrame(f, s, 0, o);
+      lowest = Math.min(lowest, o.camY);
+    }
+    expect(lowest).toBeLessThan(-VIEW_FEEL.bobWalkM * 0.5);
+    expect(o.fovAddDeg).toBeGreaterThan(VIEW_FEEL.sprintFovDeg * 0.9);
+  });
+
   it('revisão: o FOV de corrida não bombeia no pulo', () => {
     const f = createViewFeel();
     const s = createFeelFrameSample();

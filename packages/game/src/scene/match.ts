@@ -284,7 +284,17 @@ import {
 import { createAimAssistState, findAimAssist, steerAim, type AimAssistState } from './aim-assist.ts';
 import { switchedSlot } from './switch-slot.ts';
 import { approachScale, cameraInsideBody } from './body-scale.ts';
-import { createTips, createTipSignals, stepTips, TIP_RULES, tipAlpha, TIPS, type TipId } from './tips.ts';
+import {
+  createTips,
+  createTipSignals,
+  stepTips,
+  TIP_RULES,
+  tipAlpha,
+  TIPS,
+  tipsActive,
+  type TipId,
+  type TipsState,
+} from './tips.ts';
 import {
   calibrationFactor,
   calibrationTarget,
@@ -314,10 +324,14 @@ import {
 } from '../pause.ts';
 import {
   cascadeResult,
+  createHoverGate,
   prizeLine,
   RESULT_ACTION,
+  resultExtras,
   resultScreen,
+  resultTight,
   zombiesResultScreen,
+  type CouchResultRow,
   type ResultScreenData,
   type ZombiesResultData,
 } from '../result-screen.ts';
@@ -328,18 +342,21 @@ import {
   applyControls,
   bindingLabel,
   bindRowAction,
+  controlDevices,
+  HUD_SCALE_TOUCH_MAX,
   PAUSE_SETTINGS_TABS,
   rebindSettings,
   SETTINGS_TAB_LABELS,
   settingsHelp,
   settingsRows,
   stepSettings,
+  TAB_RESET_ROW,
+  type SettingsContext,
 } from '../settings-menu.ts';
 import type { RecordBreaks, SceneHost, SceneRequest, SceneSignal, TrainingReport } from '../scene-api.ts';
 import {
   beginDeath,
   controllerNames,
-  numberRepeatedBots,
   controllerRules,
   countdownLine,
   createDeathState,
@@ -369,8 +386,10 @@ import * as hf from './hud-feel.ts';
 import * as brief from './mode-brief.ts';
 import { projectToEdge, projectToView, type ProjectCamera, type ProjectRect } from './markers.ts';
 import {
+  averageLine,
   createMatchStats,
   localMatchRecord,
+  localRows,
   recordMatchEvent,
   summarizeMatch,
   trainingNumbers,
@@ -380,7 +399,10 @@ import {
 import { bareLookId, botLookIndices, FIGURE_ZOMBIE_LOOK, figureLookById, type SceneFigures } from './figures.ts';
 import type { LoadedConstruto, LoadingTimes } from './load.ts';
 import { createCameraPose, poseFromCamera, sampleRoute, type CameraPose } from './route.ts';
-import { showsRivalry, updateNemesis, type MatchBotTally } from './nemesis.ts';
+import { sameRival, showsRivalry, updateNemesis, type MatchBotTally } from './nemesis.ts';
+import { botCopies, nameRepeatedBots } from './rival-names.ts';
+import { applyHudContrast, crosshairRgba } from './hud-access.ts';
+import { playerDisplayName } from '../player-name.ts';
 import {
   AQUARIUM,
   AQUARIUM_ACTION,
@@ -1242,6 +1264,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     });
   } else nameSeats(names, seatCtrl, seatNum);
   // M13 (Q2): ↑ no sofá, o nome pelo número do assento (o controlador segue o time: o P2 "Contra" virava "P3").
+  // M13 (Q4): offline, o jogador sozinho tem o nome do perfil (o do online; sem nome, "Você"), não "P1".
+  if (!request.online && humans === 1 && request.kind === 'play' && seatCtrl.length === 1) {
+    names[seatCtrl[0]!] = playerDisplayName(platform.storage);
+  }
   /**
    * M9 (fase 5): as Ferramentas do Dono (só no Sandbox): a reserva de bots dormentes. Offline, 8 no teto de bots do
    * aparelho (AH7); online, a que o host mandou no começo (a sim do amigo tem que ser a do host). Os bots da reserva
@@ -1280,7 +1306,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       }
       return recipe.players?.hp ?? 100;
     },
-    reduceEffects: () => host.settings.current.accessibility.reduceShake || platform.features.reducedMotion,
+    // M13 (Q4): o ajuste já traz o `reducedMotion` do sistema (no carregamento); o jogador pode desligar.
+    reduceEffects: () => host.settings.current.accessibility.reduceShake,
     coop: recipe.mode === 'zombies',
     // O vento (não na Lua) e os grilos (à noite).
     ambient: {
@@ -1360,9 +1387,18 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   })();
   /** M13 (Q1a): a 1ª linha da contagem, o objetivo do modo (`mode-brief.ts`). */
   const objectiveLine = brief.modeObjective(recipe, startTeam < 0 ? null : startTeam === 0);
-  /** M12 (fase 7b): o nome de cada bot (o look, a legenda das regras e a contagem já agruparam pelo nome do bot). */
-  const botNames = names.slice();
-  numberRepeatedBots(names, recipe, humans);
+  /**
+   * M13 (Q4): as cópias dos bots de fábrica repetidos ganham nome sorteado (sempre o mesmo para a mesma cópia; o tipo
+   * vai como etiqueta no Tab), os da Oficina ganham número (`scene/rival-names.ts`); e a cópia de cada bot da receita,
+   * que é a identidade do Nêmesis.
+   */
+  const botTags = nameRepeatedBots(names, recipe, humans);
+  /** M13 (Q4, revisão): a etiqueta do Tab já montada ("· Chill Bob"), por controlador (sem montar string por quadro). */
+  const botTagLabels: string[] = [];
+  botTags.forEach((type, c) => {
+    botTagLabels[c] = t('scoreboard.botType', { type });
+  });
+  const botCopy = botCopies(recipe, humans);
   /** M8 (fase 4, revisão): os controladores que um jogador já assumiu (o sofá, o Aquário): não contam como bot. */
   const everHuman = new Set<number>();
   /**
@@ -1378,9 +1414,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const everyone = solo || recipe.infection !== undefined || royaleMode;
     const myTeam = slots.find((sl) => sl.controller === me)?.team ?? 0;
     for (const slot of slots) {
-      if (slot.bot !== null && (everyone || slot.team !== myTeam) && resolveBot(recipe, slot.bot).id === mem.id) {
-        // M12 (fase 7b, revisão): o nome do bot, sem o número de uma das cópias.
-        const name = botNames[slot.controller] ?? mem.name;
+      const c = botCopy.get(slot.controller);
+      // M13 (Q4): só o mesmo bot (o id e a cópia), com o nome dele nesta partida.
+      if (c !== undefined && (everyone || slot.team !== myTeam) && sameRival(mem, c.id, c.copy)) {
+        const name = names[slot.controller] ?? mem.name;
         return t('nemesis.back', { name, them: mem.killedYou, you: mem.youKilled });
       }
     }
@@ -1586,7 +1623,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const streakTx = hf.streakTexts();
   const momentTx = hf.momentTexts();
   /** "Reduzir efeitos": o ajuste (hoje "Reduzir tremor") ou o `prefers-reduced-motion` da plataforma. */
-  const reduceFx = (): boolean => host.settings.current.accessibility.reduceShake || platform.features.reducedMotion;
+  const reduceFx = (): boolean => host.settings.current.accessibility.reduceShake;
   /** As explosões deste lote de eventos (até 4): o indicador de dano aponta para o centro delas. */
   const blasts = new Float32Array(16);
   let blastCount = 0;
@@ -1795,7 +1832,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     );
     m.reloadKey = '';
     m.reloadGlyph = -1;
-    if (empty && seat >= 0 && !(seat === 0 && tips.current === 'reload' && m.tipAlpha > 0.01)) {
+    if (empty && seat >= 0 && !(tipsOfSeat(seat).current === 'reload' && m.tipAlpha > 0.01)) {
       reloadLabel(s, seat === 0 ? device : (extraDevices[seat - 1]?.kind ?? device));
       m.reloadKey = reloadKey[s]!;
       m.reloadGlyph = reloadGlyph[s]!;
@@ -1996,7 +2033,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (resultNemesis < 0) return null;
     for (const slot of expandRecipe(recipe, humans)) {
       if (slot.bot !== null && entityIndex(sim.controllerEntity(slot.controller)) === resultNemesis) {
-        return resolveBot(recipe, slot.bot);
+        const doc = resolveBot(recipe, slot.bot);
+        // M13 (Q4, revisão): a cópia de nome sorteado vai para a Oficina com ele ("Major Toast", não "Chill Bob").
+        const rolled = botTags[slot.controller] !== undefined ? names[slot.controller] : undefined;
+        return rolled !== undefined ? { ...doc, name: rolled } : doc;
       }
     }
     return null;
@@ -2141,6 +2181,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   /** Entradas do último `layoutHudScreen` (comparadas número a número: nada de chave em string por frame). */
   const layoutKey = new Float64Array(7).fill(-1);
   let layoutVertical = false;
+  let layoutHudScale = 1;
 
   /** M13 (Q2): `let`: quem entra ou sai do sofá no meio muda o perfil das vistas (`refitViewProfile`). */
   let far = Math.min(
@@ -2168,8 +2209,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   let fovDeg = fovFromSettings();
   // M12 (fase 1): "Reduzir efeitos" é o ajuste ou o `reducedMotion` da plataforma: sem tremor, balanço, FOV de
   // velocidade nem mergulho de pouso, e as molas da arma pela metade.
-  const reducedFromSettings = (): boolean =>
-    host.settings.current.accessibility.reduceShake || platform.features.reducedMotion;
+  // M13 (Q4): o ajuste já traz o do sistema (no carregamento, `withSystemReducedMotion`); o jogador pode desligar.
+  const reducedFromSettings = (): boolean => host.settings.current.accessibility.reduceShake;
   const shakeFromSettings = (): number => (reducedFromSettings() ? REDUCED_SHAKE : 1);
   let shakeMul = shakeFromSettings();
   let reducedFx = reducedFromSettings();
@@ -3975,6 +4016,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     refitViewProfile();
     const label = d.kind === 'gamepad' ? `controle ${d.index + 1}` : 'teclado';
     host.log(`[partida] sofá: P${num + 1} entrou no meio (${label}) no lugar de ${name}`);
+    // M13 (Q4, revisão): o P1 sozinho era "Você"; com mais alguém no sofá, o P2 leria "ABATIDO POR Você": vira "P1".
+    const p1 = seatCtrl[0]!;
+    if (names[p1] === t('player.you')) names[p1] = seatName(seatNum[0] ?? 0);
   }
 
   /**
@@ -4263,59 +4307,93 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     return pauser;
   }
 
-  // M2 (fase 4h): dicas de 1 linha (gameplay.md §2.5): só na partida de verdade com 1 jogador, nas 2 primeiras
-  // partidas do aparelho e com "Dicas" ligado nos Ajustes; cada uma no máximo 1 vez (o `stats@1` lembra).
-  const tips = createTips(
+  // M2 (fase 4h): dicas de 1 linha (gameplay.md §2.5): só na partida de verdade, nas 2 primeiras partidas do aparelho
+  // e com "Dicas" ligado nos Ajustes; cada uma no máximo 1 vez (o `stats@1` lembra). M13 (Q4): também nas 2 depois do
+  // "Rever as dicas", sempre no Training (as que faltam), e no sofá por vista: cada jogador (pelo número, P1–P4) vê as
+  // dicas dele, com o botão do controle dele.
+  const tipsOn =
     request.kind === 'play' &&
-      humans === 1 &&
-      host.settings.current.accessibility.tips &&
-      host.stats.current.totals.matches < TIP_RULES.maxMatches,
-    host.stats.current.onboarding.tipsSeen,
-  );
+    humans > 0 &&
+    host.settings.current.accessibility.tips &&
+    tipsActive(host.stats.current, recipe.mode === 'training');
+  const seatTips = [0, 1, 2, 3].map(() => createTips(tipsOn, host.stats.current.onboarding.tipsSeen));
+  /** A dica do jogador que está no assento `k` (pelo número dele: quem sai e volta mantém as suas). */
+  const tipsOfSeat = (k: number): TipsState => seatTips[seatNum[k] ?? 0] ?? seatTips[0]!;
   const tipSignals = createTipSignals();
   const tipAssist = createAimAssistState();
-  const tipCanShow = (id: TipId): boolean => profileBindings(profiles[device], TIPS[id].action).length > 0;
-  /** O nome da tecla da dica, refeito só quando a dica ou o dispositivo mudam (a troca de glifos é na hora). */
-  let tipLabelId: TipId | null = null;
-  let tipLabelDevice: DeviceKind | null = null;
-  let tipKey = '';
-  let tipText = '';
+  /** O perfil do jogador da vez (o `canShow` das dicas, sem criar função por quadro). */
+  let tipProfile: ControlProfile = player.profile;
+  const tipCanShow = (id: TipId): boolean => profileBindings(tipProfile, TIPS[id].action).length > 0;
+  /** M13 (Q4): há bots aliados (as ordens); a arma do começo de cada jogador e se ele já trocou. */
+  const tipSlots = expandRecipe(recipe, humans);
+  const tipMyTeam = tipSlots.find((h) => h.controller === me)?.team ?? 0;
+  const tipAllyBots = !ffa && !royaleMode && tipSlots.some((sl) => sl.bot !== null && sl.team === tipMyTeam);
+  const tipWeapon0 = new Int32Array(4).fill(-1);
+  const tipSwitched = new Uint8Array(4);
+  const seatMapper = (k: number): InputMapper => (k === 0 ? player : (extras[k - 1] ?? player));
+  /** O nome da tecla da dica de cada jogador, refeito só quando a dica ou o perfil mudam. */
+  const tipLabelId: (TipId | null)[] = [null, null, null, null];
+  const tipLabelProfile: (ControlProfile | null)[] = [null, null, null, null];
+  const tipKeys = ['', '', '', ''];
+  const tipTexts = ['', '', '', ''];
   /** M4 (fase 4a): o botão de face da dica como glifo (0 baixo, 1 direita, 2 esquerda, 3 cima), ou -1. */
-  let tipGlyph = -1;
-  function refreshTipLabel(): void {
-    const id = tips.current;
-    if (id === null || (id === tipLabelId && device === tipLabelDevice)) return;
-    tipLabelId = id;
-    tipLabelDevice = device;
-    const sources = profileBindings(profiles[device], TIPS[id].action);
-    tipKey = sources.length > 0 ? bindingLabel(sources[0]!) : '';
+  const tipGlyphs = new Int8Array(4).fill(-1);
+  function refreshTipLabel(k: number): void {
+    const n = seatNum[k] ?? 0;
+    const id = tipsOfSeat(k).current;
+    const profile = seatMapper(k).profile;
+    if (id === null || (id === tipLabelId[n] && profile === tipLabelProfile[n])) return;
+    tipLabelId[n] = id;
+    tipLabelProfile[n] = profile;
+    const sources = profileBindings(profile, TIPS[id].action);
     const src = sources[0];
-    tipGlyph = src !== undefined && src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
-    // M13 (Q2): no Switch, a letra da Nintendo na tecla no lugar da cruz genérica.
-    if (tipGlyph >= 0 && platform.id === 'switch' && src !== undefined && src.device === 'padButton') {
-      tipKey = switchFaceLetter(src.button);
-      tipGlyph = -1;
+    // M13 (Q4): a dica já diz "segure" quando é de segurar (sem o "(segurar)" do nome da tecla).
+    tipKeys[n] = src !== undefined ? bindingLabel(src.hold === true ? { ...src, hold: false } : src) : '';
+    tipGlyphs[n] = src !== undefined && src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
+    // M13 (Q2): no Switch, a letra da Nintendo na tecla no lugar da cruz genérica (M13, Q4: por jogador).
+    if (tipGlyphs[n]! >= 0 && platform.id === 'switch' && src !== undefined && src.device === 'padButton') {
+      tipKeys[n] = switchFaceLetter(src.button);
+      tipGlyphs[n] = -1;
     }
-    tipText = t(TIPS[id].textKey);
+    tipTexts[n] = t(TIPS[id].textKey);
   }
   function updateTips(dt: number): void {
+    for (let k = 0; k < seatCtrl.length; k++) updateSeatTips(k, dt);
+  }
+  function updateSeatTips(k: number, dt: number): void {
+    const tips = tipsOfSeat(k);
     if (tips.pending.size === 0 && tips.current === null) return;
+    const n = seatNum[k] ?? 0;
+    const mp = seatMapper(k);
     const v = sim.view();
-    const e = entityIndex(sim.controllerEntity(me));
+    const e = entityIndex(sim.controllerEntity(seatCtrl[k]!));
+    if (e >= v.count) return;
     const fl = e >= 0 ? v.flags[e]! : 0;
     tipSignals.alive = e >= 0 && v.alive[e] === 1 && (fl & ENTITY_FLAG.dead) === 0;
     tipSignals.farEnemy = false;
     tipSignals.magEmpty = false;
+    tipSignals.allyBots = tipAllyBots;
     // Refino R2 (#79): com granada no slot e o pente de granadas cheio (ainda não jogou nenhuma).
     const kT = e * WEAPON_SLOT_COUNT + WEAPON_SLOT.throwable;
     const nade = e >= 0 ? weaponDef(v.loadout[kT]!) : null;
     tipSignals.grenadeUnused =
       nade !== null && nade.fire === WEAPON_FIRE.thrown && v.slotClip[kT] === nade.clipSize && v.cookTicks[e]! < 0;
+    // M13 (Q4): a primária e a secundária no bolso e a mesma arma na mão desde o começo.
+    const w = v.weapon[e]!;
+    if (tipSignals.alive) {
+      if (tipWeapon0[n]! < 0) tipWeapon0[n] = w;
+      else if (w !== tipWeapon0[n]) tipSwitched[n] = 1;
+    }
+    const o4 = e * WEAPON_SLOT_COUNT;
+    tipSignals.weaponUnswitched =
+      tipSwitched[n] === 0 &&
+      weaponDef(v.loadout[o4 + WEAPON_SLOT.primary]!) !== null &&
+      weaponDef(v.loadout[o4 + WEAPON_SLOT.secondary]!) !== null;
     if (tipSignals.alive) {
       const speed = Math.hypot(v.velocity[e * 3]!, v.velocity[e * 3 + 2]!);
       tipSignals.moving = speed > 1 && (fl & ENTITY_FLAG.onGround) !== 0;
       tipSignals.sprinting = (fl & ENTITY_FLAG.sprinting) !== 0;
-      const held = weaponDef(v.weapon[e]!);
+      const held = weaponDef(w);
       tipSignals.magEmpty =
         held !== null &&
         held.clipSize > 0 &&
@@ -4330,7 +4408,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         const ex = v.prevPosition[o]! + (v.position[o]! - v.prevPosition[o]!) * a;
         const ey = v.prevPosition[o + 1]! + (v.position[o + 1]! - v.prevPosition[o + 1]!) * a + viewEyeHeight(v, e, fl);
         const ez = v.prevPosition[o + 2]! + (v.position[o + 2]! - v.prevPosition[o + 2]!) * a;
-        findAimAssist(v, e, ffa, ex, ey, ez, player.yaw, player.pitch, 1, a, far, tipAssist);
+        findAimAssist(v, e, ffa, ex, ey, ez, mp.yaw, mp.pitch, 1, a, far, tipAssist);
         const j = tipAssist.target;
         if (j >= 0) {
           const dx = v.position[j * 3]! - ex;
@@ -4339,10 +4417,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         }
       }
     }
+    tipProfile = mp.profile;
     const started = stepTips(tips, tipSignals, dt, tipCanShow);
     if (started !== null) {
       host.stats.tipSeen(started);
-      host.log(`[partida] dica: ${started}`);
+      host.log(`[partida] dica: ${started} (P${n + 1})`);
     }
   }
 
@@ -4601,14 +4680,32 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   let capturing: RemapAction | null = null;
   /** Refino R3c: o foco com que a página foi montada (a frase de ajuda é dele). */
   let pauseHelpFocus: string | null = null;
+  /** M13 (Q4): os dispositivos que existem e o "Padrão desta aba" apertado uma vez. */
+  const pauseDevices = controlDevices(platform);
+  let pauseResetArmed = false;
+  const pauseCtx = (): SettingsContext => ({
+    devices: pauseDevices,
+    resetArmed: pauseResetArmed,
+    systemReducedMotion: platform.features.reducedMotion,
+    // Revisão: o teto de 110% da HUD vale jogando no toque (o dispositivo ativo da partida).
+    touchHud: device === 'touch',
+  });
   function pauseSettings(): void {
     const tab = PAUSE_SETTINGS_TABS[pauseSettingsTab]!;
+    if (pauseResetArmed && pauseMenu.focusedId !== SETTINGS_ROW_PREFIX + TAB_RESET_ROW) pauseResetArmed = false;
     pauseHelpFocus = pauseMenu.focusedId;
     pauseMenu.setRoot(
       settingsScreen.build({
         tabs: PAUSE_SETTINGS_TABS.map((id) => SETTINGS_TAB_LABELS[id]),
         tab: pauseSettingsTab,
-        rows: settingsRows(tab, host.settings.current, pauseSettingsDevice, capturing, platform.features.keyboardMouse),
+        rows: settingsRows(
+          tab,
+          host.settings.current,
+          pauseSettingsDevice,
+          capturing,
+          platform.features.keyboardMouse,
+          pauseCtx(),
+        ),
         note: pauseNote,
         help: settingsHelp(PAUSE_SETTINGS_TABS, tab, pauseHelpFocus, pauseSettingsDevice),
       }),
@@ -4825,8 +4922,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         capture.start(raw, pauseSettingsDevice === 'gamepad' ? 'gamepad' : 'keyboardMouse');
         pauseNote = t('settings.bind.press', { action: t(actionLabel(bind)) });
       } else {
-        const next = stepSettings(tab, host.settings.current, pauseSettingsDevice, id, nav.delta);
+        const next = stepSettings(tab, host.settings.current, pauseSettingsDevice, id, nav.delta, pauseCtx());
         pauseSettingsDevice = next.device;
+        pauseResetArmed = next.armed;
         if (next.doc !== host.settings.current) {
           host.settings.save(next.doc);
           applySettings();
@@ -4853,13 +4951,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       if (e >= v.count || e >= matchStats.capacity) continue;
       // Só os do lado de lá: no FFA e na Infection (quem é infectado muda), todos; no Royale, o esquadrão é o time.
       if (!solo && !infection && v.team[e] === v.team[human]) continue;
-      const id = resolveBot(recipe, slot.bot).id;
+      const c = botCopy.get(slot.controller);
+      if (c === undefined) continue;
+      const id = c.id;
       // O id longo demais não volta igual do save (o teto é 64): fica de fora.
       if (id.length > 48) continue;
       tallies.push({
         id,
-        // M12 (fase 7b): a memória é do bot (pelo id), com o nome dele sem o número da partida.
-        name: Array.from(botNames[slot.controller] ?? nameOf(v, e))
+        // M13 (Q4): a memória é DESTE bot (o id e a cópia), com o nome que ele tem na partida.
+        slot: c.copy,
+        name: Array.from(names[slot.controller] ?? nameOf(v, e))
           .slice(0, 24)
           .join(''),
         killedYou: matchStats.killedHuman[e]!,
@@ -4876,6 +4977,46 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   /** M2 (fase 2e): monta a tela de resultado com as contas da partida (uma vez, no fim). */
   /** M2 (fase 4e): o que o resultado mostra (para refazer a tela ao salvar o preset). */
   let resultData: ResultScreenData | null = null;
+  /**
+   * M13 (Q4): a partida já foi para o `stats@1` (a que sai antes do resultado soma só o tempo, no `dispose`); o portão
+   * do hover do resultado (o foco abria no botão debaixo do ponteiro parado) e a tela apertada (toque, tela baixa).
+   */
+  let matchRecorded = false;
+  const resultGate = createHoverGate();
+  let resultTightNow = false;
+  /**
+   * M13 (Q4): uma linha por jogador local do sofá (o símbolo e a cor do número do jogador, como a vista e o minimapa:
+   * com o P2 saindo no meio, o P3 continua com a cor e o ■ dele; o MVP em âmbar).
+   */
+  function couchResultRows(v: SimView, mvp: number): CouchResultRow[] {
+    const rows: CouchResultRow[] = [];
+    for (let k = 0; k < seatCtrl.length; k++) {
+      const r = localRows(matchStats, v, [entityIndex(sim.controllerEntity(seatCtrl[k]!))])[0];
+      if (r === undefined) continue;
+      const num = seatNum[k] ?? k;
+      rows.push({
+        seat: num,
+        name: nameOf(v, r.entity),
+        color: PLAYER_COLORS[num] ?? COLORS.texto,
+        kills: r.kills,
+        deaths: r.deaths,
+        accuracy: r.accuracy >= 0 ? `${r.accuracy}%` : t('result.noAccuracy'),
+        streak: r.streak,
+        ...(r.entity === mvp ? { best: true } : {}),
+      });
+    }
+    return rows;
+  }
+  /**
+   * M13 (Q4): o título do sofá quando os locais não jogam juntos: no FFA, quem venceu ("P2 venceu"); nos times, o time
+   * que venceu ("Laranja venceu"). `''` = os locais num time só (fica o Vitória/Derrota de sempre).
+   */
+  function couchWinnerTitle(v: SimView, winner: number): string {
+    if (solo) return winner >= 0 ? t('result.ffaWinner', { name: nameOf(v, winner) }) : t('result.draw');
+    if (ownTeamOfLocals() >= 0) return '';
+    const w = v.match.winnerTeam;
+    return w >= 0 && w < recipe.teams.length ? t('result.ffaWinner', { name: teamName(recipe, w) }) : t('result.draw');
+  }
   /** M12 (fase 2): há quanto tempo (s) o resultado está na tela (-1 = não está) e a precisão dele (para contar). */
   let resultAge = -1;
   let resultAccuracy = -1;
@@ -4884,7 +5025,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
    * pulo e o agachar que vinham da partida acionavam o "De novo"); nos primeiros 0,4 s os 3 números contando de 0.
    */
   /** Revisão: a chave da última tela montada (trava e os 3 números): só refaz a árvore quando algo dela muda. */
-  const resultBuilt = new Int32Array(5).fill(-1);
+  const resultBuilt = new Int32Array(6).fill(-1);
   /** M13 (Q2): o amigo online volta sozinho para a sala depois disto no resultado (o host pode começar a próxima). */
   // Revisão: 12 s (menos que os 15 s que o host espera um amigo carregar); e a sala que volta ao lobby traz ele na hora.
   const ONLINE_RETURN_S = 12;
@@ -4897,18 +5038,30 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   function rebuildResult(): void {
     const locked = resultAge >= 0 && resultAge < hf.HUD_FEEL.resultLockS;
     const p = resultData !== null ? hf.resultCount(resultAge, reduceFx()) : 1;
-    const d = resultData;
-    const kills = d !== null ? Math.round(d.kills * p) : 0;
-    const streak = d !== null ? Math.round(d.bestStreak * p) : 0;
+    const kills = resultData !== null ? Math.round(resultData.kills * p) : 0;
+    const streak = resultData !== null ? Math.round(resultData.bestStreak * p) : 0;
     const accuracy = resultAccuracy >= 0 ? Math.round(resultAccuracy * p) : -1;
     const back = onlineReturnLeft();
     const k = resultBuilt;
-    if (k[0] === (locked ? 1 : 0) && k[1] === kills && k[2] === streak && k[3] === accuracy && k[4] === back) return;
+    const tight = resultTightNow ? 1 : 0;
+    if (
+      k[0] === (locked ? 1 : 0) &&
+      k[1] === kills &&
+      k[2] === streak &&
+      k[3] === accuracy &&
+      k[4] === back &&
+      k[5] === tight
+    ) {
+      return;
+    }
     k[0] = locked ? 1 : 0;
     k[1] = kills;
     k[2] = streak;
     k[3] = accuracy;
     k[4] = back;
+    k[5] = tight;
+    // M13 (Q4, revisão): a cópia com o `tight` só depois da chave (sem criar objeto nos quadros em que nada mudou).
+    const d = resultData === null ? null : resultTightNow ? { ...resultData, tight: true } : resultData;
     // M13 (Q2): "Voltando à sala em 20 s" embaixo do Voltar à sala (o amigo online).
     const ret = back >= 0 ? { onlineReturn: t('result.backToRoomIn', { s: back }) } : {};
     if (d !== null) {
@@ -4945,6 +5098,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   }
   /** M13 (Q1a, revisão): o que a gravação da partida devolveu (os recordes batidos e a rivalidade); `null` = não gravou. */
   let recordedMatch: { readonly breaks: RecordBreaks; readonly rivalry: string } | null = null;
+  /** M13 (Q4): os totais do `stats@1` de antes desta partida (a média e a 1ª partida do resultado). */
+  let totalsBefore = host.stats.current.totals;
+  let versusBefore = host.stats.current.versus;
   /**
    * M2 (fase 4g): a partida vai para o `stats@1` (o bench não tem humano). Rodada 8 (D5): em tela dividida, todos os
    * jogadores locais somados (os humanos são os controladores 0..humans-1). M13 (Q1a, revisão): uma vez só; no Royale
@@ -4955,6 +5111,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const v = sim.view();
     const human = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
     if (recordedMatch !== null || human < 0 || benchState || aquarium) return;
+    // M13 (Q4): os totais de antes de somar esta partida (a média do resultado não conta a própria partida).
+    totalsBefore = host.stats.current.totals;
+    versusBefore = host.stats.current.versus;
+    matchRecorded = true;
     const locals: number[] = [];
     for (let p = 0; p < humans; p++) locals.push(entityIndex(sim.controllerEntity(p)));
     const zombies = zombiesMode ? { key: zombieRecordKey(recipe, humans), wave: v.match.zombieWave } : undefined;
@@ -4967,6 +5127,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M13 (Q1a): no Gun Game o placar do resultado é o nível da HUD (revisão: "NÍVEL 3 DE 7" é 3, não os 2 pontos).
     const sum = summarizeMatch(matchStats, v, human, solo, juggernaut, gunGame ? briefLadder.length : 0);
     resultNemesis = sum.nemesis;
+    // M13 (Q4): o hover só volta quando o ponteiro andar (o foco abria no botão debaixo do ponteiro parado).
+    resultGate.arm();
     // M3 (fase 6a): a onda máxima desta configuração antes da partida (o recorde é por mapa, regras e jogadores).
     const zombieKey = zombiesMode ? zombieRecordKey(recipe, humans) : '';
     const previousWave = zombiesMode ? zombieRecord(host.stats.current, zombieKey) : 0;
@@ -4993,19 +5155,25 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const nm = (i: number): string => (i >= 0 ? nameOf(v, i) : '');
     const wave = v.match.zombieWave;
     const watching = aquarium && human < 0;
-    const title = watching
-      ? aquariumResultTitle(v, sum.winner)
-      : zombiesMode
-        ? sum.outcome === 'win'
-          ? t('result.zombiesWin', { waves: wave })
-          : t('result.zombiesLoss', { wave })
-        : sum.outcome === 'win'
-          ? t('result.win')
-          : sum.outcome === 'draw'
-            ? t('result.draw')
-            : solo && sum.winner >= 0
-              ? t('result.ffaWinner', { name: nm(sum.winner) })
-              : t('result.loss');
+    // M13 (Q4): o sofá por jogador (`scene/result.ts`), e o título neutro quando os locais não são um time só.
+    const couchRows = !watching && !request.online && seatCtrl.length > 1 ? couchResultRows(v, sum.mvp) : undefined;
+    const couchTitle = couchRows !== undefined ? couchWinnerTitle(v, sum.winner) : '';
+    const title =
+      couchTitle !== ''
+        ? couchTitle
+        : watching
+          ? aquariumResultTitle(v, sum.winner)
+          : zombiesMode
+            ? sum.outcome === 'win'
+              ? t('result.zombiesWin', { waves: wave })
+              : t('result.zombiesLoss', { wave })
+            : sum.outcome === 'win'
+              ? t('result.win')
+              : sum.outcome === 'draw'
+                ? t('result.draw')
+                : solo && sum.winner >= 0
+                  ? t('result.ffaWinner', { name: nm(sum.winner) })
+                  : t('result.loss');
     // M7 (fase 8): no Royale, a colocação do esquadrão do jogador ("3º de 24").
     const rov = v.royale;
     const royalePlace = rov !== null && human >= 0 ? (rov.place[v.team[human]!] ?? 0) : 0;
@@ -5024,13 +5192,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         : '';
     const data: ResultScreenData = {
       title,
-      titleColor: watching
-        ? COLORS.texto
-        : sum.outcome === 'win'
-          ? COLORS.acao
-          : sum.outcome === 'loss'
-            ? COLORS.perigo
-            : COLORS.texto,
+      titleColor:
+        watching || couchTitle !== ''
+          ? COLORS.texto
+          : sum.outcome === 'win'
+            ? COLORS.acao
+            : sum.outcome === 'loss'
+              ? COLORS.perigo
+              : COLORS.texto,
       own: sum.ownScore,
       other: sum.otherScore,
       ...(zombiesMode ? { scoreLine: t('result.zombiesWave', { wave }) } : {}),
@@ -5060,6 +5229,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       focusEasier: sum.uglyLoss || hardHintUsed,
       ...(recordKind !== null ? { record: recordKind } : {}),
       ...(request.online ? { online: true } : {}),
+      // M13 (Q4): a média de antes, o passeio, o Outro modo, o Calibrar mira (1ª partida no controle ou no toque) e o
+      // sofá por jogador.
+      ...resultExtras({
+        average: matchRecorded && seatCtrl.length === 1 ? averageLine(versusBefore) : null,
+        stomp: sum.stomp && !watching && seatCtrl.length === 1,
+        offline: !request.online && !watching,
+        firstMatch: matchRecorded && totalsBefore.matches === 0 && seatCtrl.length === 1,
+        aimDevice: device === 'gamepad' || device === 'touch',
+        couch: couchRows,
+      }),
     };
     resultData = data;
     // M12 (fase 2): entra travado, com os números contando de 0 (`stepResult`).
@@ -5415,6 +5594,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const vertical = viewCount === 2 && host.settings.current.video.split2 === 'sideBySide';
     if (layoutVertical !== vertical) layout = null;
     layoutVertical = vertical;
+    // M13 (Q4): o tamanho da HUD dos Ajustes (no toque, até 110%: os botões de toque dividem a tela com ela).
+    const hudScale = Math.min(
+      device === 'touch' ? HUD_SCALE_TOUCH_MAX : 2,
+      host.settings.current.accessibility.hudScale,
+    );
+    if (layoutHudScale !== hudScale) layout = null;
+    layoutHudScale = hudScale;
     if (
       layout &&
       key[0] === ui.width &&
@@ -5439,6 +5625,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       safeArea: { top: safe.top, right: safe.right, bottom: safe.bottom, left: safe.left },
       viewLocal: true,
       vertical,
+      hudScale,
     });
     return layout;
   }
@@ -6159,6 +6346,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     for (let r = 0; r < n; r++) {
       const i = scoreOrder[r]!;
       scoreboard.name[r] = nameOf(v, i);
+      // M13 (Q4): o tipo do bot de nome sorteado ("· Chill Bob").
+      // M13 (Q4, revisão): nunca para quem é ou foi jogador (o lugar que um jogador assumiu muda de nome).
+      if (scoreboard.tag) {
+        const c = v.controller[i]!;
+        scoreboard.tag[r] = v.kind[i] === ENTITY_KIND.bobo && !everHuman.has(c) ? (botTagLabels[c] ?? '') : '';
+      }
       scoreboard.team[r] = v.team[i]!;
       // M13 (Q1a, revisão): no Gun Game a 1ª coluna é o NÍVEL (o mesmo número da HUD).
       scoreboard.kills[r] = gunGame ? brief.ladderLevel(v.points[i]!, briefLadder.length) : v.kills[i]!;
@@ -7050,6 +7243,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     fs.reload = r0 >= 0 ? clamp((timeS - r0) / Math.max(0.1, reloadDur[e]!), 0, 1) : -1;
     fs.quietSwitch = slots[s]!.buyOpen;
     fs.reduced = reducedFx;
+    // M13 (Q4): o "Balanço da câmera" desligado (a passada e o FOV da corrida), sem mexer no resto do Reduzir efeitos.
+    fs.noBob = host.settings.current.accessibility.cameraBob === false;
     feelFrame(feel, fs, yaw, feelOut);
     return feelOut;
   }
@@ -7437,7 +7632,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // Na luneta (zoom ≥ 3x, ou o DMR: `hasScope`; quase todo dentro) a arma sai da frente; a moldura da luneta é da HUD
     // (fase 1e).
     const scoped = held !== null && hasScope(held) && slot.adsBlend > 0.85;
-    vm.visible = !dead && model !== NO_MODEL && !scoped;
+    // M13 (Q4): a arma na mão pode ficar escondida (Ajustes › Tela).
+    vm.visible = !dead && model !== NO_MODEL && !scoped && host.settings.current.video.viewmodel !== false;
     // M2 (fase 6b): 3ª pessoa (na luneta volta à 1ª): a câmera vai para o ombro, o bobo aparece e o viewmodel some.
     // M12 (fase 1): o ombro desliza na troca, o braço encurta no ADS e a parede tem histerese (0,9 m / 1,2 m).
     slot.third = false;
@@ -8065,12 +8261,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     m.spread = Math.min(1, hip * 0.7 + Math.min(0.6, moveOpen * 0.6) * (1 - slot.adsBlend) + (recoil[e] ?? 0) * 0.5);
     m.clickToAim =
       humans > 0 && s === 0 && !paused && device === 'keyboardMouse' && platform.id === 'web' && !rawLocked;
-    m.tipAlpha = s === 0 ? tipAlpha(tips) : 0;
+    // M13 (Q4): a dica do jogador desta vista (no sofá, cada um a sua).
+    const tipSeat = humans > 0 ? seatOf(slot.controller) : -1;
+    m.tipAlpha = tipSeat >= 0 ? tipAlpha(tipsOfSeat(tipSeat)) : 0;
     if (m.tipAlpha > 0) {
-      refreshTipLabel();
-      m.tipKey = tipKey;
-      m.tipText = tipText;
-      m.tipGlyph = tipGlyph;
+      refreshTipLabel(tipSeat);
+      const n = seatNum[tipSeat] ?? 0;
+      m.tipKey = tipKeys[n]!;
+      m.tipText = tipTexts[n]!;
+      m.tipGlyph = tipGlyphs[n]!;
     }
     // M4 (fase 3): o aviso da bateria usa a plaquinha da dica (passa na frente dela).
     if (s === 0 && hostAwayText !== '') {
@@ -8100,9 +8299,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     fillFeel(s, m, v, e, held);
     // M13 (Q1a): "SEGURE [E] LEVANTAR" perto do colega caído; no Royale, "SEGURE [E] CURAR".
     fillHelpPrompt(s, m, v, e);
+    // M13 (Q4): a retícula (cor e tamanho) e o alto contraste dos Ajustes.
+    const acc = host.settings.current.accessibility;
+    m.crosshairColor = crosshairRgba(acc.crosshairColor);
+    m.crosshairScale = acc.crosshairSize ?? 1;
+    const hudFrom = slot.hud.count;
     // M9 (fase 5b, revisão): a plaquinha dos congelados por baixo das plaquinhas da HUD desta vista (como os balões).
     drawFrozen(slot.hud, fonts, s, lay.rects[s]!, lay.views[s]!.minTextPx, alpha);
     drawHud(slot.hud, fonts, m, lay.views[s]!);
+    if (acc.highContrast === true) applyHudContrast(slot.hud, hudFrom);
     desc.hud = slot.hud;
     void ui;
   }
@@ -8810,8 +9015,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         if (resultShown) {
           // M2 (fase 2e): o resultado é um menu (D-pad, mouse, toque); o jogador não anda por trás dele. M12 (fase 2): o
           // relógio dele (a trava e a contagem) e o B (voltar) leva o foco ao Sair.
+          // M13 (Q4): a tela apertada no toque e na tela baixa; o portão do hover até o ponteiro andar.
+          const tight = resultTight(ui.height, ui.options.minTarget ?? 0);
+          if (tight !== resultTightNow) {
+            resultTightNow = tight;
+            rebuildResult();
+          }
           stepResult(dt);
-          const nav = resultMenu.update(menu, raw, ui);
+          const nav = resultMenu.update(menu, resultGate.filter(raw), ui);
           if (nav.back) resultMenu.focus('quit');
           const a = nav.activated;
           // M13 (Q2): o amigo online volta sozinho para a sala (o host não espera ele sair do resultado).
@@ -8821,17 +9032,25 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           else if (a === RESULT_ACTION.harder) signal = 'harder';
           else if (a === RESULT_ACTION.quit) signal = 'quit';
           else if (a === RESULT_ACTION.changeRules) signal = 'rules';
+          // M13 (Q4): Outro modo e Calibrar mira (quem abre é o `game`).
+          else if (a === RESULT_ACTION.otherMode) signal = 'modes';
+          else if (a === RESULT_ACTION.calibrate) signal = 'calibrate';
           // M2 (fase 5e): Abrir Laboratório (no Tryhard) e Salvar na Oficina (o Nêmesis; quem salva é o `game`).
           else if (a === RESULT_ACTION.lab) signal = 'lab';
           else if (a === RESULT_ACTION.saveWorkshop && resultData !== null && !resultData.nemesisSaved) {
             signal = 'nemesis';
             resultData = { ...resultData, nemesisSaved: true };
-            resultMenu.setRoot(resultScreen.build(resultData));
+            resultBuilt.fill(-1);
+            rebuildResult();
           } else if (a === RESULT_ACTION.savePreset && resultData !== null && !resultData.presetSaved) {
             // M2 (fase 4e): quem salva é o `game` (o save é dele); aqui o botão vira "Preset salvo".
             signal = 'save';
             resultData = { ...resultData, presetSaved: true };
-            resultMenu.setRoot(resultScreen.build(resultData));
+            resultBuilt.fill(-1);
+            rebuildResult();
+            // M13 (Q4): o "Preset salvo" fica desligado; o foco vai para o vizinho da mesma fileira (antes caía no
+            // De novo, lá em cima).
+            resultMenu.focus('changeRules');
           } else if (a === RESULT_ACTION.savePreset && zombiesData !== null && !zombiesData.presetSaved) {
             // M3 (fase 6a): o mesmo no resultado do Bobo Zombies.
             signal = 'save';
@@ -9079,6 +9298,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // M13 (Q1a): o nível do Gun Game e a posição no Todos contra todos, embaixo do relógio.
           refreshModeLine();
           sharedHud.spareMap = viewCount === 3 && sharedArea.mode === 'spare';
+          // M13 (Q4): de onde o alto contraste vale nesta lista (o placar do alto, o feed, a contagem e o Tab).
+          const hudFrom = list.count;
           if (
             viewCount === 3 ||
             sharedHud.teamCount > 0 ||
@@ -9113,6 +9334,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             const floor = sharedArea.mode === 'top' ? sharedBounds[4]! : 0;
             drawScoreboard(list, fonts, scoreboard, ui.width, ui.height, minText, floor);
           }
+          if (host.settings.current.accessibility.highContrast === true) applyHudContrast(list, hudFrom);
           // M7 (fase 9): a faixa do Aquário (o estado e os botões).
           if (aquarium && pilot < 0 && !paused) {
             refreshAquariumTexts();
@@ -9147,8 +9369,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         if (paused) {
           const from = list.count;
           pauseMenu.draw(list, ui);
-          const reduce = host.settings.current.accessibility.reduceShake || host.platform.features.reducedMotion;
-          pauseEntry.apply(list, from, pausePage, dt * 1000, reduce, ui.scale);
+          pauseEntry.apply(list, from, pausePage, dt * 1000, reduceFx(), ui.scale);
         } else pauseEntry.clear();
         // M2 (fase 2e): o resultado entra 2,5 s depois do fim (dá para ver o último abate).
         if (!resultShown && endedAt >= 0 && (humans > 0 || aquarium) && timeS - endedAt >= RESULT_DELAY_S)
@@ -9209,6 +9430,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      // M13 (Q4): a partida abandonada (o Sair da pausa, o Mudar regras) também conta no tempo de jogo.
+      if (!matchRecorded && request.kind === 'play' && humans > 0 && !benchState && !aquarium && timeS >= 1) {
+        host.stats.playTime?.(Math.round(timeS));
+      }
       platform.lifecycle.setInMatch(false);
       for (const w of waiters) w.resolve();
       waiters.length = 0;

@@ -76,7 +76,18 @@ export interface VideoSettings {
   readonly shoulder: Shoulder;
   readonly fpsCap: FpsCap;
   readonly split2: Split2Mode;
+  /**
+   * M13 (Q4): a arma na mão da 1ª pessoa (desligada, a vista fica limpa; a luneta e a 3ª pessoa não mudam). Opcional:
+   * ausente = ligada (o leitor completa).
+   */
+  readonly viewmodel?: boolean;
 }
+
+/** M13 (Q4): as cores da retícula (a branca é a de sempre; nenhuma é o âmbar do acerto na cabeça). */
+export const CROSSHAIR_COLORS = ['white', 'cyan', 'green', 'magenta'] as const;
+export type CrosshairColor = (typeof CROSSHAIR_COLORS)[number];
+/** M13 (Q4): os tamanhos da retícula (multiplica o comprimento, a espessura e o vão). */
+export const CROSSHAIR_SIZES = [0.75, 1, 1.25, 1.5, 2] as const;
 
 export interface AccessibilitySettings {
   /** Tremor de câmera reduzido (explosões, dano). */
@@ -89,6 +100,18 @@ export interface AccessibilitySettings {
   readonly hudScale: number;
   /** M3 (fase 1e): vibração dos controles (dano, morte, explosão perto). */
   readonly vibration: boolean;
+  /**
+   * M13 (Q4): o "Reduzir efeitos" segue o do sistema (`prefers-reduced-motion` na web) até o jogador mexer nele: no
+   * carregamento o `reduceShake` vira o do sistema ("Ligado (pelo sistema)"). Ausente = segue só quem nunca ligou.
+   */
+  readonly reduceShakeSystem?: boolean;
+  /** M13 (Q4): o balanço da câmera ao andar e o FOV que abre na corrida (separado do Reduzir efeitos). Padrão: ligado. */
+  readonly cameraBob?: boolean;
+  /** M13 (Q4): a cor e o tamanho da retícula. */
+  readonly crosshairColor?: CrosshairColor;
+  readonly crosshairSize?: number;
+  /** M13 (Q4): a HUD de alto contraste (plaquinhas a 92%, texto branco, sombra mais forte na retícula). */
+  readonly highContrast?: boolean;
 }
 
 /**
@@ -141,6 +164,7 @@ export const SETTINGS_RANGES = {
   uiScale: { min: 0.8, max: 1.3 },
   fovDeg: { min: 60, max: 110 },
   hudScale: { min: 0.8, max: 1.3 },
+  crosshairSize: { min: 0.75, max: 2 },
   volume: { min: 0, max: 10 },
   bindingActions: 64,
   bindingSources: 4,
@@ -186,9 +210,21 @@ export const DEFAULT_SETTINGS: SettingsDocument = {
     shoulder: 'right',
     fpsCap: 60,
     split2: 'stacked',
+    viewmodel: true,
   },
   audio: { master: 9, sfx: 10, music: 7, ui: 8, mono: false, musicInMatch: false, soundIndicator: false },
-  accessibility: { reduceShake: false, colorblindTeams: false, tips: true, hudScale: 1, vibration: true },
+  accessibility: {
+    reduceShake: false,
+    colorblindTeams: false,
+    tips: true,
+    hudScale: 1,
+    vibration: true,
+    reduceShakeSystem: true,
+    cameraBob: true,
+    crosshairColor: 'white',
+    crosshairSize: 1,
+    highContrast: false,
+  },
   couch: {
     p2: { sensitivity: 1, invertY: false },
     p3: { sensitivity: 1, invertY: false },
@@ -262,6 +298,18 @@ function readDevice(r: DocReader, src: Record<string, unknown>, path: string, d:
   };
 }
 
+/**
+ * M13 (Q4): o "Reduzir efeitos" que segue o sistema (`reduceShakeSystem`, ou, sem o campo, quem nunca ligou) fica com
+ * o valor do sistema (`prefers-reduced-motion` na web). Roda no carregamento, só na memória (o documento só é gravado
+ * quando o jogador muda um ajuste). Substitui o OU escondido de antes (o jogador não conseguia desligar).
+ */
+export function withSystemReducedMotion(doc: SettingsDocument, system: boolean): SettingsDocument {
+  const a = doc.accessibility;
+  const follows = a.reduceShakeSystem ?? !a.reduceShake;
+  if (!follows || a.reduceShake === system) return doc;
+  return { ...doc, accessibility: { ...a, reduceShake: system, reduceShakeSystem: true } };
+}
+
 /** O limite de quadros: 60 ou 30; outro valor cai no padrão com aviso. */
 function readFpsCap(r: DocReader, v: unknown): FpsCap {
   if (v === undefined) return DEFAULT_SETTINGS.video.fpsCap;
@@ -291,6 +339,7 @@ export function validateSettings(input: unknown): ValidationResult<SettingsDocum
     Math.round(r.num(s, key, `audio.${key}`, D.audio[key], R.volume.min, R.volume.max));
   const fov = r.num(v, 'fovDeg', 'video.fovDeg', D.video.fovDeg, 0, R.fovDeg.max);
   if (fov !== 0 && fov < R.fovDeg.min) r.warn('video.fovDeg', 'save.valueClamped', `${fov} → ${R.fovDeg.min}`);
+  const reduceShake = r.bool(a, 'reduceShake', 'accessibility.reduceShake', D.accessibility.reduceShake);
   const value: SettingsDocument = {
     format: SETTINGS_FORMAT,
     controls: {
@@ -312,6 +361,7 @@ export function validateSettings(input: unknown): ValidationResult<SettingsDocum
       shoulder: r.pick(v, 'shoulder', 'video.shoulder', D.video.shoulder, SHOULDERS),
       fpsCap: readFpsCap(r, v['fpsCap']),
       split2: r.pick(v, 'split2', 'video.split2', D.video.split2, SPLIT2_MODES),
+      viewmodel: r.bool(v, 'viewmodel', 'video.viewmodel', true),
     },
     audio: {
       master: vol('master'),
@@ -323,7 +373,7 @@ export function validateSettings(input: unknown): ValidationResult<SettingsDocum
       soundIndicator: r.bool(s, 'soundIndicator', 'audio.soundIndicator', D.audio.soundIndicator),
     },
     accessibility: {
-      reduceShake: r.bool(a, 'reduceShake', 'accessibility.reduceShake', D.accessibility.reduceShake),
+      reduceShake,
       colorblindTeams: r.bool(a, 'colorblindTeams', 'accessibility.colorblindTeams', D.accessibility.colorblindTeams),
       tips: r.bool(a, 'tips', 'accessibility.tips', D.accessibility.tips),
       hudScale: r.num(
@@ -335,6 +385,20 @@ export function validateSettings(input: unknown): ValidationResult<SettingsDocum
         R.hudScale.max,
       ),
       vibration: r.bool(a, 'vibration', 'accessibility.vibration', D.accessibility.vibration),
+      // M13 (Q4): campos novos opcionais (sem migração: o que falta é o padrão). Quem já ligou o Reduzir efeitos à mão
+      // fica com ele; quem nunca ligou segue o sistema (era o OU escondido de antes).
+      reduceShakeSystem: r.bool(a, 'reduceShakeSystem', 'accessibility.reduceShakeSystem', !reduceShake),
+      cameraBob: r.bool(a, 'cameraBob', 'accessibility.cameraBob', true),
+      crosshairColor: r.pick(a, 'crosshairColor', 'accessibility.crosshairColor', 'white', CROSSHAIR_COLORS),
+      crosshairSize: r.num(
+        a,
+        'crosshairSize',
+        'accessibility.crosshairSize',
+        1,
+        R.crosshairSize.min,
+        R.crosshairSize.max,
+      ),
+      highContrast: r.bool(a, 'highContrast', 'accessibility.highContrast', false),
     },
     couch: {
       p2: readCouchPlayer(r, r.obj(k, 'p2', 'couch.p2'), 'couch.p2'),

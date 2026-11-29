@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTips, createTipSignals, stepTips, TIP_RULES, tipAlpha, type TipId } from './tips.ts';
+import { createTips, createTipSignals, stepTips, TIP_RULES, tipAlpha, tipsActive, type TipId } from './tips.ts';
 
 /** M2, fase 4h: as dicas de 1 linha (quando aparecem, por quanto tempo, cada uma 1 vez). */
 
@@ -58,5 +58,48 @@ describe('dicas de 1 linha', () => {
     const dead = createTips(true, []);
     sig.alive = false;
     expect(run(dead, sig, 10)).toEqual([]);
+  });
+});
+
+describe('M13 (Q4): as dicas novas e o "Rever as dicas"', () => {
+  it('trocar de arma: 30 s vivo com outra arma e sem trocar (morrer não zera; trocar cancela)', () => {
+    const st = createTips(true, ['reload', 'ads', 'slide', 'sprint', 'grenade', 'orders']);
+    const sig = { ...createTipSignals(), alive: true, weaponUnswitched: true };
+    let got: TipId | null = null;
+    for (let i = 0; i < 29 * 10 && got === null; i++) got = stepTips(st, sig, 0.1, () => true);
+    expect(got).toBeNull();
+    sig.alive = false;
+    for (let i = 0; i < 50; i++) stepTips(st, sig, 0.1, () => true);
+    sig.alive = true;
+    for (let i = 0; i < 20 && got === null; i++) got = stepTips(st, sig, 0.1, () => true);
+    expect(got).toBe('weapon');
+    const other = createTips(true, ['reload', 'ads', 'slide', 'sprint', 'grenade', 'orders']);
+    const swapped = { ...createTipSignals(), alive: true, weaponUnswitched: false };
+    let none: TipId | null = null;
+    for (let i = 0; i < 400; i++) none = none ?? stepTips(other, swapped, 0.1, () => true);
+    expect(none).toBeNull();
+  });
+
+  it('as ordens: 40 s vivo com bots aliados; sem aliados, nunca', () => {
+    const seen = ['reload', 'ads', 'slide', 'sprint', 'grenade', 'weapon'];
+    const st = createTips(true, seen);
+    const sig = { ...createTipSignals(), alive: true, allyBots: true };
+    let got: TipId | null = null;
+    for (let i = 0; i < 401 && got === null; i++) got = stepTips(st, sig, 0.1, () => true);
+    expect(got).toBe('orders');
+    const alone = createTips(true, seen);
+    let none: TipId | null = null;
+    for (let i = 0; i < 600; i++) none = none ?? stepTips(alone, { ...sig, allyBots: false }, 0.1, () => true);
+    expect(none).toBeNull();
+  });
+
+  it('valem nas 2 primeiras partidas, nas 2 depois do "Rever as dicas" e sempre no Training', () => {
+    const at = (matches: number, tipsSince?: number) => ({
+      totals: { matches },
+      onboarding: tipsSince === undefined ? {} : { tipsSince },
+    });
+    expect([0, 1, 2].map((m) => tipsActive(at(m), false))).toEqual([true, true, false]);
+    expect([tipsActive(at(9, 8), false), tipsActive(at(10, 8), false)]).toEqual([true, false]);
+    expect(tipsActive(at(30), true)).toBe(true);
   });
 });

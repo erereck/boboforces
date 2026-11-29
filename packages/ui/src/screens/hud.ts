@@ -265,6 +265,12 @@ export interface HudModel {
   primaryStateCount?: number;
   /** A linha da sequência embaixo da retícula em cinza (a "ASSISTÊNCIA"), em vez do âmbar. */
   streakDim?: boolean;
+  /**
+   * M13 (Q4): a retícula dos Ajustes: a cor (RGBA; ausente = `texto`) e o tamanho (multiplica o comprimento, a
+   * espessura e o vão; ausente = 1).
+   */
+  crosshairColor?: number;
+  crosshairScale?: number;
 }
 
 /** M13 (Q1a): o estado de uma opção do anel da compra (`HudModel.primaryState`). */
@@ -827,8 +833,17 @@ function drawPing(out: DrawList, x: number, y: number, unit: number, view: HudVi
   }
 }
 
-function drawCrosshair(out: DrawList, cx: number, cy: number, gap: number, len: number, thick: number): void {
-  const color = withAlpha(COLORS.texto, 0.92);
+function drawCrosshair(
+  out: DrawList,
+  cx: number,
+  cy: number,
+  gap: number,
+  len: number,
+  thick: number,
+  tint: number = COLORS.texto,
+): void {
+  // M13 (Q4): a cor escolhida nos Ajustes (`HudModel.crosshairColor`).
+  const color = withAlpha(tint, 0.92);
   const shadow = withAlpha(COLORS.bunker, 0.6);
   const x = Math.round(cx);
   const y = Math.round(cy);
@@ -845,11 +860,11 @@ function drawCrosshair(out: DrawList, cx: number, cy: number, gap: number, len: 
 }
 
 /** M2: retícula de ponto (faca, granada, sniper fora da luneta), com a mesma sombra da cruz. */
-function drawDot(out: DrawList, cx: number, cy: number, size: number): void {
+function drawDot(out: DrawList, cx: number, cy: number, size: number, tint: number = COLORS.texto): void {
   const x = Math.round(cx - size / 2);
   const y = Math.round(cy - size / 2);
   pushRect(out, x - 1, y - 1, size + 2, size + 2, withAlpha(COLORS.bunker, 0.6));
-  pushRect(out, x, y, size, size, withAlpha(COLORS.texto, 0.92));
+  pushRect(out, x, y, size, size, withAlpha(tint, 0.92));
 }
 
 /** M2: granada em "pixels" (corpo, tampa e alavanca), do tamanho `size`, no canto (x, y). */
@@ -1431,13 +1446,16 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
   if (ended) {
     drawEndBanner(out, display, model, view, s, compact, pad);
   } else if (!model.dead) {
-    const thick = Math.max(2, Math.round(M.crossThickness * s));
-    const len = Math.max(4, Math.round(M.crossLength * s));
-    const crossGap = Math.max(3, Math.round((M.crossGap + M.crossSpread * clamp01(model.spread)) * s));
+    // M13 (Q4): o tamanho e a cor da retícula dos Ajustes (sem eles, a de sempre).
+    const xs = model.crosshairScale ?? 1;
+    const tint = model.crosshairColor ?? COLORS.texto;
+    const thick = Math.max(2, Math.round(M.crossThickness * s * xs));
+    const len = Math.max(4, Math.round(M.crossLength * s * xs));
+    const crossGap = Math.max(3, Math.round((M.crossGap * xs + M.crossSpread * clamp01(model.spread)) * s));
     if (scoped) {
       // A retícula é a da luneta.
-    } else if (model.crosshair === HUD_CROSSHAIR.dot) drawDot(out, cx, cy, Math.max(2, thick + 1));
-    else drawCrosshair(out, cx, cy, crossGap, len, thick);
+    } else if (model.crosshair === HUD_CROSSHAIR.dot) drawDot(out, cx, cy, Math.max(2, thick + 1), tint);
+    else drawCrosshair(out, cx, cy, crossGap, len, thick, tint);
     for (let i = 0; i < model.soundCount; i++)
       drawSoundBlip(out, cx, cy, model.soundAngle[i]!, model.soundAlpha[i]!, s);
     // Refino R2 (#79): granada perto: um círculo vermelho com contorno no anel de fora, na direção dela.
@@ -1513,7 +1531,9 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     // ("ABATE DUPLO"), cada um só se couber acima da plaquinha do meio (interagir, plantar, caído), da dica e das
     // plaquinhas de baixo (a vista baixa do 2P a 640×360 fica só com o X).
     const lineH = Math.round(capL + pad * 2);
-    const tipOn = model.tipAlpha > 0.01 && (model.tipKey !== '' || model.tipGlyph >= 0);
+    // M13 (Q4, revisão): a dica cede para a plaquinha do meio (interagir, plantar, caído): a altura fixa dela cobria o
+    // aviso de interagir no 2P e com a HUD grande (e agora há dica em cada vista do sofá).
+    const tipOn = model.tipAlpha > 0.01 && (model.tipKey !== '' || model.tipGlyph >= 0) && centerH === 0;
     const tipY = Math.round(view.y + view.height * 0.66);
     let stackLimit = (tipOn ? Math.min(bandTop, tipY) : bandTop) - gap;
     if (centerH > 0) stackLimit -= centerH + gap;
@@ -2813,6 +2833,11 @@ export interface HudScreenOptions {
   readonly vertical?: boolean;
   /** Vistas com origem no próprio canto (`ViewDesc.hud`); padrão: px da superfície (uma `DrawList` só). */
   readonly viewLocal?: boolean;
+  /**
+   * M13 (Q4): o tamanho da HUD dos Ajustes (`accessibility.hudScale`, 0,8 a 1,3): multiplica a escala de cada vista e
+   * da plaquinha do alto; o piso do texto só sobe (com 80% o texto não fica abaixo do piso legível).
+   */
+  readonly hudScale?: number;
 }
 
 export interface HudRect {
@@ -2821,6 +2846,10 @@ export interface HudRect {
   readonly width: number;
   readonly height: number;
 }
+
+/** M13 (Q4, revisão): o teto do tamanho da HUD com mais de 1 vista, e no 2P lado a lado. */
+export const HUD_SCALE_STACKED_MAX = 1.2;
+export const HUD_SCALE_SIDE_MAX = 1.1;
 
 export interface HudScreenLayout {
   /** Uma por vista, prontas para `drawHud`. */
@@ -2860,7 +2889,16 @@ export function layoutHudScreen(
     );
     if (count === 4) rects.push({ x: hx, y: hy, width: width - hx, height: height - hy });
   }
-  const scaleOf = (r: HudRect): number => Math.min(r.width / HUD_REFERENCE.width, r.height / HUD_REFERENCE.height);
+  // M13 (Q4): o tamanho da HUD dos Ajustes. Revisão: com mais de 1 vista, até 120% (a 130%, no 2P de cima e baixo o
+  // aviso de interagir encostava na plaquinha da arma, e a tela de morte com a dica da derrota feia saía da vista no 2P
+  // e no 3–4P em 4:3); no 2P lado a lado (vistas de 640 px em 1280×720), até 110% (a 120% a faixa passava da vista).
+  const hudCap =
+    count === 1 ? 2 : count === 2 && options.vertical === true ? HUD_SCALE_SIDE_MAX : HUD_SCALE_STACKED_MAX;
+  const hudScale = Math.max(0.5, Math.min(hudCap, options.hudScale ?? 1));
+  const scaleOf = (r: HudRect): number =>
+    Math.min(r.width / HUD_REFERENCE.width, r.height / HUD_REFERENCE.height) * hudScale;
+  const minTextPx = options.minTextPx * Math.max(1, hudScale);
+  options = { ...options, minTextPx };
   const views: HudViewport[] = rects.map((r) => {
     const scale = scaleOf(r);
     const outerTop = r.y <= 0;

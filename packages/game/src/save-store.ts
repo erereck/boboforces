@@ -16,6 +16,7 @@ import {
   validateSquad,
   validateStats,
   WEB_LIBRARY_CAPS,
+  withSystemReducedMotion,
   type BoboDocument,
   type BotDocument,
   type LibraryCaps,
@@ -131,7 +132,15 @@ function parse(storage: Storage, key: string, warnings: ValidationIssue[]): unkn
   }
 }
 
-export function createSaveStore(storage: Storage, caps: LibraryCaps = WEB_LIBRARY_CAPS): SaveStore {
+/**
+ * M13 (Q4): `systemReducedMotion` = o `prefers-reduced-motion` do sistema: o "Reduzir efeitos" que segue o sistema fica
+ * com ele ao carregar (só na memória; `withSystemReducedMotion`).
+ */
+export function createSaveStore(
+  storage: Storage,
+  caps: LibraryCaps = WEB_LIBRARY_CAPS,
+  systemReducedMotion = false,
+): SaveStore {
   const warnings: ValidationIssue[] = [];
   const prefixed = (key: string, list: readonly ValidationIssue[]): void => {
     for (const w of list) warnings.push(issue(w.path === '' ? key : `${key}.${w.path}`, w.code as never, w.detail));
@@ -146,6 +155,7 @@ export function createSaveStore(storage: Storage, caps: LibraryCaps = WEB_LIBRAR
       prefixed(SAVE_KEYS.settings, r.warnings);
     } else prefixed(SAVE_KEYS.settings, r.errors);
   }
+  settings = withSystemReducedMotion(settings, systemReducedMotion);
   let stats = EMPTY_STATS;
   const rawStats = parse(storage, SAVE_KEYS.stats, warnings);
   if (rawStats !== undefined) {

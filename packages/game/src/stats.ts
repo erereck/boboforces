@@ -43,9 +43,21 @@ export function addMatch(doc: StatsDocument, m: MatchRecord): { doc: StatsDocume
     bestStreak: veteran && m.bestStreak > 0 && m.bestStreak > doc.records.bestStreak,
     zombieWave: m.zombies !== undefined && previousWave > 0 && m.zombies.wave > previousWave,
   };
+  // M13 (Q4): a conta da média (só a partida versus, jogada sozinho).
+  const v = doc.versus ?? { matches: 0, kills: 0, shots: 0, hits: 0 };
+  const versus =
+    m.versus === true
+      ? {
+          matches: add(v.matches, 1),
+          kills: add(v.kills, m.kills),
+          shots: add(v.shots, m.shots),
+          hits: add(v.hits, m.hits),
+        }
+      : doc.versus;
   return {
     doc: {
       ...doc,
+      ...(versus !== undefined ? { versus } : {}),
       totals,
       records: {
         mostKills: Math.max(doc.records.mostKills, m.bestKills),
@@ -56,6 +68,12 @@ export function addMatch(doc: StatsDocument, m: MatchRecord): { doc: StatsDocume
     },
     records,
   };
+}
+
+/** M13 (Q4): o tempo de uma partida abandonada (s) entra no tempo de jogo (sem contar partida nem recorde). */
+export function addPlayTime(doc: StatsDocument, seconds: number): StatsDocument {
+  if (!(seconds >= 1)) return doc;
+  return { ...doc, totals: { ...doc.totals, playTimeS: add(doc.totals.playTimeS, seconds) } };
 }
 
 /** M3 (fase 6a): a onda máxima de uma configuração do Bobo Zombies (0 = nunca jogou nela). */
@@ -92,6 +110,15 @@ export function markTipSeen(doc: StatsDocument, id: string): StatsDocument {
   if (seen.includes(id)) return doc;
   const next = [...seen, id].slice(-STATS_RANGES.tips);
   return { ...doc, onboarding: { ...doc.onboarding, tipsSeen: next } };
+}
+
+/**
+ * M13 (Q4): o "Rever as dicas" dos Ajustes: esquece as dicas de 1 linha já vistas (`tipIds`, as da partida; o card da
+ * Oficina e qualquer outra marca ficam) e conta as 2 partidas das dicas a partir de agora (`tipsSince`).
+ */
+export function resetTips(doc: StatsDocument, tipIds: readonly string[]): StatsDocument {
+  const keep = doc.onboarding.tipsSeen.filter((id) => !tipIds.includes(id));
+  return { ...doc, onboarding: { ...doc.onboarding, tipsSeen: keep, tipsSince: doc.totals.matches } };
 }
 
 /** Quantos documentos do save vieram de um formato antigo e foram atualizados ao carregar. */

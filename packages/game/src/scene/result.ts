@@ -1,4 +1,6 @@
+import type { VersusTotals } from '@boboforces/format';
 import { ENTITY_KIND, entityIndex, isOwnerDormant, NULL_ENTITY, type SimEvent, type SimView } from '@boboforces/sim';
+import { t } from '@boboforces/ui';
 import type { MatchRecord } from '../scene-api.ts';
 
 /**
@@ -199,7 +201,15 @@ export interface MatchSummary {
   readonly prizes: readonly PrizeWinner[];
   /** Derrota feia (GDD §3.8): perdeu com metade ou menos dos pontos do outro lado; o foco vai para "Mais fácil". */
   readonly uglyLoss: boolean;
+  /**
+   * M13 (Q4): o passeio: venceu com o dobro (ou mais) dos pontos do 2º colocado (no FFA, o melhor dos outros) e K/D ≥ 2.
+   * O resultado convida a subir ("Fácil demais? Mais difícil.") e põe o foco no Mais difícil.
+   */
+  readonly stomp: boolean;
 }
+
+/** M13 (Q4): as contas do passeio. */
+export const STOMP_RULES = { scoreRatio: 2, kd: 2 } as const;
 
 /** M9 (fase 5): os bots fora de jogo pelo dono (a reserva do Sandbox, os tirados) não concorrem a nada. */
 function isBobo(view: SimView, i: number): boolean {
@@ -342,7 +352,24 @@ export function summarizeMatch(
     }
     if (pick >= 0) prizes.push({ prize, entity: pick });
   }
+  // M13 (Q4): o passeio. No FFA o "outro" do placar é o vencedor (você mesmo, ao vencer): conta o melhor dos outros.
+  let rivalScore = otherScore;
+  if (ffa && human >= 0) {
+    const score = byPoints ? view.points : view.kills;
+    rivalScore = 0;
+    for (let i = 0; i < view.count; i++) {
+      if (i !== human && isBobo(view, i) && score[i]! > rivalScore) rivalScore = score[i]!;
+    }
+  }
+  const kills = human >= 0 ? view.kills[human]! : 0;
+  const deaths = human >= 0 ? view.deaths[human]! : 0;
+  const stomp =
+    outcome === 'win' &&
+    ownScore > 0 &&
+    ownScore >= rivalScore * STOMP_RULES.scoreRatio &&
+    kills >= Math.max(1, deaths) * STOMP_RULES.kd;
   return {
+    stomp,
     outcome,
     ownScore,
     otherScore,
@@ -406,7 +433,53 @@ export function localMatchRecord(
   if (zombies !== undefined) {
     return { outcome, kills, deaths, assists, shots, hits, headshots, bestKills: 0, bestStreak: 0, playTimeS, zombies };
   }
-  return { outcome, kills, deaths, assists, shots, hits, headshots, bestKills, bestStreak, playTimeS };
+  // M13 (Q4): a partida versus jogada sozinho entra na conta da média do resultado.
+  const versus = humans.length === 1 ? { versus: true } : {};
+  return { outcome, kills, deaths, assists, shots, hits, headshots, bestKills, bestStreak, playTimeS, ...versus };
+}
+
+/** M13 (Q4): a média só aparece com tantas partidas já terminadas antes desta (da 3ª em diante). */
+export const AVERAGE_MIN_MATCHES = 2;
+
+/**
+ * M13 (Q4): a média das partidas de antes ("Média: 3,1 abates · 31%"), com a conta `stats.versus` ANTES de somar esta
+ * (senão a partida puxa a própria média): só as partidas versus jogadas sozinho (o sofá somava todos os locais numa
+ * partida, e o Bobo Zombies, os abates de zumbi). `null` antes da 3ª partida contada.
+ */
+export function averageLine(totals: Readonly<VersusTotals> | undefined): string | null {
+  if (totals === undefined || totals.matches < AVERAGE_MIN_MATCHES) return null;
+  const kills = Math.round((totals.kills * 10) / totals.matches) / 10;
+  const accuracy =
+    totals.shots > 0
+      ? `${Math.round((Math.min(totals.hits, totals.shots) * 100) / totals.shots)}%`
+      : t('result.noAccuracy');
+  return t('result.average', { kills, accuracy });
+}
+
+/** M13 (Q4): os números de um jogador local para a tabela do resultado do sofá (índice da entidade). */
+export interface LocalRow {
+  readonly entity: number;
+  readonly kills: number;
+  readonly deaths: number;
+  /** -1 = sem tiro. */
+  readonly accuracy: number;
+  readonly streak: number;
+}
+
+/** M13 (Q4): uma linha por jogador local (`locals`, na ordem dos assentos). */
+export function localRows(st: MatchStats, view: SimView, locals: readonly number[]): LocalRow[] {
+  const out: LocalRow[] = [];
+  for (const e of locals) {
+    if (e < 0 || e >= view.count) continue;
+    out.push({
+      entity: e,
+      kills: view.kills[e]!,
+      deaths: view.deaths[e]!,
+      accuracy: e < st.capacity ? accuracyPct(st, e) : -1,
+      streak: e < st.capacity ? st.bestStreak[e]! : 0,
+    });
+  }
+  return out;
 }
 
 /** M3 (fase 6a): uma linha do resultado do Bobo Zombies (índice da entidade; o nome sai da tabela do `game`). */

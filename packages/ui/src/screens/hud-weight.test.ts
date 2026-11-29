@@ -8,6 +8,8 @@ import {
   drawHud,
   drawHudShared,
   HUD_INTERACT,
+  HUD_SCALE_SIDE_MAX,
+  HUD_SCALE_STACKED_MAX,
   HUD_TOUCH_SIDE,
   layoutHudScreen,
   PRIMARY_LAYOUT,
@@ -686,5 +688,125 @@ describe('M12 (fase 2, revisão): o lugar do kill feed e do aviso, o véu da mor
     expect(text).toContain('P1');
     expect(text).toContain('P2');
     for (const g of drawnCommands(list)) expect(g.y + g.h).toBeLessThanOrEqual(720.5);
+  });
+});
+
+describe('M13 (Q4): o tamanho da HUD e a retícula dos Ajustes', () => {
+  it('com 80% e 130% tudo cabe na vista, as plaquinhas não se tocam e o texto não desce do piso', () => {
+    for (const hudScale of [0.8, 1.3]) {
+      for (const size of SIZES) {
+        const minTextPx = size.single;
+        const screen = layoutHudScreen(1, size.width, size.height, { minTextPx, hudScale });
+        const plain = layoutHudScreen(1, size.width, size.height, { minTextPx });
+        expect(screen.views[0]!.scale).toBeCloseTo(plain.views[0]!.scale * hudScale, 9);
+        const list = createDrawList(4096);
+        resetDrawList(list, size.width, size.height);
+        drawHud(list, fonts, busyModel(0), screen.views[0]!);
+        const tag = `${size.width}×${size.height} ×${hudScale}`;
+        for (const c of drawnCommands(list)) expect(inside(c, screen.rects[0] as HudRect), tag).toBe(true);
+        for (const g of drawnCommands(list).filter((c) => c.op === DRAW_OP.glyph)) {
+          expect(g.h, tag).toBeGreaterThanOrEqual(minTextPx - 1e-6);
+        }
+        const ps = plates(list);
+        for (let a = 0; a < ps.length; a++) {
+          for (let b = a + 1; b < ps.length; b++) expect(overlaps(ps[a]!, ps[b]!), `${tag}: ${a} e ${b}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('revisão: pedindo 130% em 2, 3 e 4 vistas (fica em 120%; o 2P lado a lado, em 110%), viva e morta, tudo na vista', () => {
+    const names = ['Rattler', 'Pinpoint', 'Buzzer', 'Door Knocker', 'Leafblower', 'Peekaboo', 'Twang', 'Kaboomer'];
+    for (const [w, h] of [
+      [1280, 720],
+      [1024, 768],
+      [1920, 1080],
+    ] as const) {
+      for (const [count, vertical] of [
+        [2, false],
+        [2, true],
+        [3, false],
+        [4, false],
+      ] as const) {
+        // O lado a lado de 1024 px (vistas de 512) já passava da vista a 100% (o aviso de interagir e a tela de morte):
+        // fora desta frente, só o tamanho da HUD é daqui.
+        if (vertical && w < 1280) continue;
+        const minTextPx = count >= 3 ? MIN_TEXT.switchSplit : MIN_TEXT.tv;
+        const screen = layoutHudScreen(count, w, h, { minTextPx, hudScale: 1.3, vertical });
+        const plain = layoutHudScreen(count, w, h, { minTextPx, vertical });
+        const cap = vertical ? HUD_SCALE_SIDE_MAX : HUD_SCALE_STACKED_MAX;
+        expect(screen.views[0]!.scale).toBeCloseTo(plain.views[0]!.scale * cap, 9);
+        screen.views.forEach((view, i) => {
+          for (const dead of [false, true]) {
+            const m = busyModel(i);
+            // No 3–4P o aviso comprido não cabe (como no teste do M12).
+            if (count >= 3) m.interact = HUD_INTERACT.none;
+            if (dead) {
+              m.dead = true;
+              m.respawnS = 2.5;
+              m.respawnFrac = 0.8;
+              m.deathLabel = 'ABATIDO POR';
+              m.deathName = 'Sergeant Sprinkles';
+              m.deathWeapon = 'Rattler';
+              m.deathHp = 100;
+              m.hardTimeHint = true;
+              m.primaryNames = names;
+              m.primaryCategories = names.map(() => 'Fuzil');
+            }
+            const list = createDrawList(4096);
+            resetDrawList(list, w, h);
+            drawHud(list, fonts, m, view);
+            const tag = `${w}×${h} ${count}${vertical ? ' lado a lado' : ''} vista ${i}${dead ? ' morto' : ''}`;
+            const out = drawnCommands(list).filter((c) => !inside(c, screen.rects[i] as HudRect));
+            expect(out.length, tag).toBe(0);
+            // As plaquinhas do anel da primária encostam umas nas outras em qualquer tamanho (já a 100%): só vivo.
+            if (dead) continue;
+            const ps = plates(list);
+            for (let a = 0; a < ps.length; a++) {
+              for (let b = a + 1; b < ps.length; b++)
+                expect(overlaps(ps[a]!, ps[b]!), `${tag}: ${a} e ${b}`).toBe(false);
+            }
+          }
+        });
+      }
+    }
+  });
+
+  it('revisão: a dica cede para a plaquinha do meio (o aviso de interagir)', () => {
+    const view = layoutHudScreen(2, 1280, 720, { minTextPx: MIN_TEXT.tv }).views[0]!;
+    const m = busyModel(0);
+    m.tipAlpha = 1;
+    m.tipKey = 'Shift';
+    m.tipText = 'corre';
+    const glyphs = (mm: HudModel): string => {
+      const list = createDrawList(4096);
+      resetDrawList(list, 1280, 720);
+      drawHud(list, fonts, mm, view);
+      return syntheticGlyphText(list);
+    };
+    expect(glyphs(m)).not.toContain('corre');
+    expect(glyphs({ ...m, interact: HUD_INTERACT.none })).toContain('corre');
+  });
+
+  it('a retícula na cor e no tamanho pedidos (sem eles, a branca de sempre)', () => {
+    const view = layoutHudScreen(1, 1280, 720, { minTextPx: MIN_TEXT.tv }).views[0]!;
+    const cross = (m: HudModel): DrawnCommand[] => {
+      const list = createDrawList(4096);
+      resetDrawList(list, 1280, 720);
+      drawHud(list, fonts, m, view);
+      return drawnCommands(list).filter(
+        (c) => c.op === DRAW_OP.rect && Math.abs(c.x + c.w / 2 - 640) < 60 && Math.abs(c.y + c.h / 2 - 360) < 60,
+      );
+    };
+    const plain = createHudModel();
+    plain.health = 100;
+    const white = cross(plain).filter((c) => c.color === withAlpha(COLORS.texto, 0.92));
+    expect(white).toHaveLength(4);
+    const cyan = 0x2ee6f0ff;
+    const big = { ...plain, crosshairColor: cyan, crosshairScale: 2 };
+    const tinted = cross(big).filter((c) => c.color === withAlpha(cyan, 0.92));
+    expect(tinted).toHaveLength(4);
+    const len = (cs: DrawnCommand[]): number => Math.max(...cs.map((c) => Math.max(c.w, c.h)));
+    expect(len(tinted)).toBeGreaterThan(len(white) * 1.6);
   });
 });

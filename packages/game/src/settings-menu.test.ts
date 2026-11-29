@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '@boboforces/format';
+import { DEFAULT_SETTINGS, withSystemReducedMotion } from '@boboforces/format';
 import {
   AIM_ASSIST_LEVELS,
   createGamepadProfile,
@@ -25,10 +25,14 @@ import {
   bindingLabel,
   bindingsText,
   bindRowAction,
+  controlDevices,
+  HUD_SCALE_TOUCH_MAX,
   rebindSettings,
+  resetSettingsTab,
   settingsHelp,
   settingsRows,
   stepSettings,
+  TAB_RESET_ROW,
 } from './settings-menu.ts';
 
 /** M2, fase 4f: a lógica dos Ajustes e os controles salvos no perfil do input. */
@@ -166,7 +170,15 @@ describe('Ajustes: Áudio (M2, fase 7c)', () => {
 
   it('volumes em % de 0 a 100, em passos de 10; mono, música na partida e indicador ligam e desligam', () => {
     const rows = settingsRows('audio', DEFAULT_SETTINGS, 'keyboardMouse');
-    expect(rows.map((r) => r.id)).toEqual(['master', 'sfx', 'music', 'uiVolume', 'musicInMatch', 'mono']);
+    expect(rows.map((r) => r.id)).toEqual([
+      'master',
+      'sfx',
+      'music',
+      'uiVolume',
+      'musicInMatch',
+      'mono',
+      TAB_RESET_ROW,
+    ]);
     // Refino R3c: o indicador de som é um aviso na tela; mora na Acessibilidade.
     expect(settingsRows('access', DEFAULT_SETTINGS, 'keyboardMouse').map((r) => r.id)).toContain('soundIndicator');
     expect(rows[0]).toMatchObject({ value: '90%' });
@@ -188,6 +200,7 @@ describe('Ajustes: a Tela e a frase de ajuda (refino R3c, #79)', () => {
   it('a Tela (ex-Vídeo) junta câmera e gráficos; o indicador de som e as dicas ficam na Acessibilidade', () => {
     expect(SETTINGS_TABS).toEqual(['controls', 'buttons', 'video', 'audio', 'access', 'data', 'about']);
     expect(t('settings.tab.video')).toBe('Tela');
+    // M13 (Q4): a arma na mão na Tela; o "Padrão desta aba" no fim de cada aba de opções.
     expect(settingsRows('video', DEFAULT_SETTINGS, 'gamepad').map((r) => r.id)).toEqual([
       'view',
       'shoulder',
@@ -196,15 +209,96 @@ describe('Ajustes: a Tela e a frase de ajuda (refino R3c, #79)', () => {
       'quality',
       'fps',
       'uiScale',
+      'viewmodel',
+      TAB_RESET_ROW,
     ]);
+    // M13 (Q4): o balanço da câmera, a HUD, a retícula, o alto contraste e os times para daltônicos.
     expect(settingsRows('access', DEFAULT_SETTINGS, 'gamepad').map((r) => r.id)).toEqual([
       'shake',
+      'cameraBob',
+      'hudScale',
+      'crosshairColor',
+      'crosshairSize',
+      'highContrast',
+      'colorblindTeams',
       'vibration',
       'soundIndicator',
       'tips',
+      TAB_RESET_ROW,
     ]);
     const tips = stepSettings('access', DEFAULT_SETTINGS, 'gamepad', 'tips', 0).doc;
     expect(tips.accessibility.tips).toBe(!DEFAULT_SETTINGS.accessibility.tips);
+  });
+
+  it('M13 (Q4): o Reduzir efeitos pelo sistema, o tamanho da HUD (110% no toque), a retícula e o padrão em 2 apertos', () => {
+    const system = withSystemReducedMotion(DEFAULT_SETTINGS, true);
+    const shakeRow = (doc: typeof DEFAULT_SETTINGS): unknown =>
+      settingsRows('access', doc, 'gamepad').find((r) => r.id === 'shake');
+    expect(shakeRow(system)).toMatchObject({ value: 'Ligado (pelo sistema)' });
+    // Mexer nele deixa de seguir o sistema (e desliga de verdade: o OU escondido saiu).
+    const off = stepSettings('access', system, 'gamepad', 'shake', 0).doc;
+    expect(off.accessibility).toMatchObject({ reduceShake: false, reduceShakeSystem: false });
+    expect(shakeRow(off)).toMatchObject({ value: 'Desligado' });
+    expect(withSystemReducedMotion(off, true)).toBe(off);
+    // O tamanho da HUD: 80% a 130%, e no toque até 110%.
+    let doc = DEFAULT_SETTINGS;
+    for (let i = 0; i < 6; i++) doc = stepSettings('access', doc, 'gamepad', 'hudScale', 1).doc;
+    expect(doc.accessibility.hudScale).toBe(1.3);
+    // Revisão: o teto vem do toque de verdade (`ctx.touchHud`), não da linha "Ajustando".
+    doc = DEFAULT_SETTINGS;
+    for (let i = 0; i < 6; i++) doc = stepSettings('access', doc, 'gamepad', 'hudScale', 1, { touchHud: true }).doc;
+    expect(doc.accessibility.hudScale).toBe(HUD_SCALE_TOUCH_MAX);
+    for (let i = 0; i < 6; i++) doc = stepSettings('access', doc, 'touch', 'hudScale', -1).doc;
+    expect(doc.accessibility.hudScale).toBe(0.8);
+    for (let i = 0; i < 6; i++) doc = stepSettings('access', doc, 'touch', 'hudScale', 1).doc;
+    expect(doc.accessibility.hudScale).toBe(1.3);
+    // A cor da retícula dá a volta; o tamanho anda em passos.
+    let c = DEFAULT_SETTINGS;
+    const colors: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      c = stepSettings('access', c, 'gamepad', 'crosshairColor', 1).doc;
+      colors.push(c.accessibility.crosshairColor!);
+    }
+    expect(colors).toEqual(['cyan', 'green', 'magenta', 'white']);
+    expect(stepSettings('access', c, 'gamepad', 'crosshairSize', 1).doc.accessibility.crosshairSize).toBe(1.25);
+    // O padrão da aba: o 1º aperto só arma (nada muda); o 2º volta ao padrão.
+    const changed = stepSettings('access', system, 'gamepad', 'hudScale', 1).doc;
+    const first = stepSettings('access', changed, 'gamepad', TAB_RESET_ROW, 0);
+    expect([first.doc, first.armed]).toEqual([changed, true]);
+    expect(settingsRows('access', changed, 'gamepad', null, true, { resetArmed: true }).at(-1)).toMatchObject({
+      label: { key: 'settings.tabReset.confirm' },
+    });
+    const second = stepSettings('access', changed, 'gamepad', TAB_RESET_ROW, 0, {
+      resetArmed: true,
+      systemReducedMotion: true,
+    });
+    expect(second.armed).toBe(false);
+    expect(second.doc.accessibility).toEqual(system.accessibility);
+    // Nos Controles, os botões trocados ficam (são da aba Botões).
+    const bound = {
+      ...DEFAULT_SETTINGS,
+      controls: {
+        ...DEFAULT_SETTINGS.controls,
+        gamepad: { ...DEFAULT_SETTINGS.controls.gamepad, sensitivity: 2, bindings: { jump: ['pad:faceDown'] } },
+      },
+    };
+    const reset = resetSettingsTab('controls', bound, 'gamepad').controls.gamepad;
+    expect([reset.sensitivity, reset.bindings]).toEqual([1, { jump: ['pad:faceDown'] }]);
+  });
+
+  it('M13 (Q4): "Ajustando" só anda pelos dispositivos que existem', () => {
+    const sw = controlDevices({ id: 'switch', features: { touch: false, keyboardMouse: false } });
+    expect(sw).toEqual(['gamepad', 'keyboardMouse']);
+    const pc = controlDevices({ id: 'web', features: { touch: false, keyboardMouse: true } });
+    expect(pc).toEqual(['keyboardMouse', 'gamepad']);
+    expect(controlDevices({ id: 'web', features: { touch: true, keyboardMouse: false } })).toEqual([
+      'gamepad',
+      'touch',
+    ]);
+    const step = (device: 'keyboardMouse' | 'gamepad' | 'touch') =>
+      stepSettings('controls', DEFAULT_SETTINGS, device, 'device', 1, { devices: pc }).device;
+    expect(step('keyboardMouse')).toBe('gamepad');
+    expect(step('gamepad')).toBe('keyboardMouse');
   });
 
   it('toda linha de opção, toda aba e as ações têm frase; o Voltar e os textos não', () => {
@@ -219,7 +313,7 @@ describe('Ajustes: a Tela e a frase de ajuda (refino R3c, #79)', () => {
         }
       }
     }
-    for (const id of ['calibrate', 'export', 'import', 'merge', 'replace', 'copy', 'news']) {
+    for (const id of ['calibrate', 'export', 'import', 'merge', 'replace', 'copy', 'news', 'playerName', 'tipsReset']) {
       expect(settingsHelp(SETTINGS_TABS, 'data', `row:${id}`, 'gamepad')).not.toBe('');
     }
     expect(settingsHelp(SETTINGS_TABS, 'controls', 'back', 'gamepad')).toBe('');

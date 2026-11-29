@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { challengeLevel } from '../pause.ts';
 import {
   accuracyPct,
+  averageLine,
   createMatchStats,
   localMatchRecord,
+  localRows,
   PRIZE_RULES,
   recordMatchEvent,
   summarizeMatch,
@@ -204,6 +206,86 @@ describe('resumo do fim', () => {
     expect(localMatchRecord(st, v, [1, 0], true, 300).outcome).toBe('win');
     m.winnerEntity = NULL_ENTITY;
     expect(localMatchRecord(st, v, [0, 1], true, 300).outcome).toBe('draw');
+  });
+});
+
+describe('M13 (Q4): o passeio, a média e o sofá', () => {
+  function duel() {
+    const grid = createWorldGrid(40, 12, 80);
+    const blocks = createTestBlocks();
+    fillBox(grid, 0, 0, 0, 39, 0, 79, makeCell(blocks.byKey('concrete')!.id));
+    const recipe: MatchRecipe = {
+      format: MATCH_RECIPE_FORMAT,
+      mode: 'warfare.tdm',
+      map: 'test',
+      seed: 1,
+      teams: [
+        { humans: 1, bots: [{ ref: builtinBotRef('normal'), count: 1 }] },
+        { bots: [{ ref: builtinBotRef('normal'), count: 2 }] },
+      ],
+    };
+    const spawns = [
+      { x: 10, y: 0.5, z: 30, yaw: 0, team: 0 },
+      { x: 10, y: 0.5, z: 10, yaw: 0, team: 1 },
+    ];
+    const sim = createSim({ recipe, map: { grid, blocks, spawns }, humans: 1 });
+    sim.step(createInputFrames());
+    return sim;
+  }
+
+  it('passeio: venceu com o dobro do placar e K/D ≥ 2 (no FFA, contra o melhor dos outros)', () => {
+    const sim = duel();
+    const v = sim.view();
+    const m = v.match as unknown as { winnerTeam: number; winnerEntity: number; teamScore: Int32Array };
+    const kills = v.kills as Uint16Array;
+    const deaths = v.deaths as Uint16Array;
+    const st = createMatchStats(v.capacity);
+    m.winnerTeam = 0;
+    m.teamScore[0] = 20;
+    m.teamScore[1] = 10;
+    kills.set([8, 4, 5, 5]);
+    deaths.set([4, 4, 6, 6]);
+    expect(summarizeMatch(st, v, 0, false).stomp).toBe(true);
+    deaths[0] = 5; // K/D 1,6
+    expect(summarizeMatch(st, v, 0, false).stomp).toBe(false);
+    deaths[0] = 0; // sem morrer: 2 abates bastam
+    m.teamScore[1] = 11; // menos que o dobro
+    expect(summarizeMatch(st, v, 0, false).stomp).toBe(false);
+    m.teamScore[1] = 10;
+    expect(summarizeMatch(st, v, 0, false).stomp).toBe(true);
+    m.winnerTeam = 1;
+    expect(summarizeMatch(st, v, 0, false).stomp).toBe(false);
+    // FFA: venceu com 8 e o 2º tem 5: não é passeio; com 4, é.
+    m.winnerEntity = sim.controllerEntity(0);
+    expect(summarizeMatch(st, v, 0, true).stomp).toBe(false);
+    kills.set([8, 4, 4, 3]);
+    expect(summarizeMatch(st, v, 0, true).stomp).toBe(true);
+  });
+
+  it('a média das partidas de antes, só da 3ª em diante, com uma casa', () => {
+    const totals = { matches: 2, wins: 1, losses: 1, draws: 0, kills: 7, deaths: 9, assists: 0 };
+    const rest = { shots: 100, hits: 31, headshots: 0, playTimeS: 0 };
+    expect(averageLine({ ...totals, ...rest, matches: 1 })).toBeNull();
+    const line = averageLine({ ...totals, ...rest })!;
+    expect(line).toContain('3,5');
+    expect(line).toContain('31%');
+    expect(averageLine({ ...totals, ...rest, kills: 6 })).toContain(' 3 ');
+    expect(averageLine({ ...totals, ...rest, shots: 0, hits: 0 })).toContain('—');
+  });
+
+  it('uma linha por jogador local, na ordem pedida', () => {
+    const sim = duel();
+    const v = sim.view();
+    (v.kills as Uint16Array).set([4, 6, 15, 10]);
+    (v.deaths as Uint16Array).set([9, 7, 3, 8]);
+    const st = createMatchStats(v.capacity);
+    st.shots.set([40, 0]);
+    st.hits.set([10, 0]);
+    st.bestStreak.set([2, 5]);
+    expect(localRows(st, v, [1, 0])).toEqual([
+      { entity: 1, kills: 6, deaths: 7, accuracy: -1, streak: 5 },
+      { entity: 0, kills: 4, deaths: 9, accuracy: 25, streak: 2 },
+    ]);
   });
 });
 

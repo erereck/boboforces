@@ -111,7 +111,7 @@ import type * as OnlineModule from './online-screens.ts';
 import type { OnlineRoom, OnlineRooms, OnlineSession } from './online-api.ts';
 import { trainingPreset } from './training.ts';
 import { playableOn, soloViewMode } from './maps.ts';
-import { colorName, teamColorIndex } from './team-colors.ts';
+import { colorName, setColorblindTeams, teamColorIndex } from './team-colors.ts';
 import {
   factoryPresets,
   QUICK_MODES,
@@ -123,7 +123,7 @@ import {
   type QuickSettings,
 } from './quick-match.ts';
 import { createSaveStore, libraryCapsFor, STORAGE_RECIPE_LIMITS, type SaveStore } from './save-store.ts';
-import { addMatch, markNewsSeen, markTipSeen, migratedCount, newsOnBoot } from './stats.ts';
+import { addMatch, addPlayTime, markNewsSeen, markTipSeen, migratedCount, newsOnBoot } from './stats.ts';
 import { skipCappedFrame } from './frame-cap.ts';
 import {
   applyAudioSettings,
@@ -342,7 +342,8 @@ export function startGame(deps: GameDeps): GameHandle {
   const { platform } = deps;
   const hooks = deps.hooks ?? {};
   // M2 (fase 4b): o save do jogador. O que veio estragado ou de versão antiga vai para o log (e para o relatório).
-  const save = createSaveStore(platform.storage, libraryCapsFor(platform.id));
+  // M13 (Q4): o Reduzir efeitos que segue o sistema pega o `prefers-reduced-motion` aqui (no lugar do OU escondido).
+  const save = createSaveStore(platform.storage, libraryCapsFor(platform.id), platform.features.reducedMotion);
   for (const w of save.loadWarnings) platform.diagnostics.appendLog(`[save] ${w.path}: ${w.code}`);
   // M2 (fase 7b): um mixer só para o jogo inteiro (a interface e a partida tocam nele). Sem áudio na plataforma, ele
   // existe mudo. Os MP3 do banco carregam depois do primeiro frame do título (`startSoundFiles`).
@@ -352,6 +353,8 @@ export function startGame(deps: GameDeps): GameHandle {
   // M2 (fase 7c): os volumes dos Ajustes valem na hora (o `step` compara a referência do documento salvo) e os
   // menus tocam pelo mixer.
   let audioApplied: SettingsDocument | null = null;
+  /** M13 (Q4): o modo para daltônicos que a tabela de cores usa agora. */
+  let colorblindApplied = false;
   /**
    * M2 (fase 8b): a qualidade aplicada na resolução da casca (arte-ux.md §1.12). Muda na hora com os Ajustes; os
    * detritos valem na próxima partida. O bench mede com a resolução que pediu (fica fora).
@@ -1416,6 +1419,8 @@ export function startGame(deps: GameDeps): GameHandle {
             save.setStats(r.doc);
             return r.records;
           },
+          // M13 (Q4): a partida abandonada soma o tempo de jogo.
+          playTime: (s) => save.setStats(addPlayTime(save.stats, s)),
         },
         bobo: {
           get current() {
@@ -1487,12 +1492,20 @@ export function startGame(deps: GameDeps): GameHandle {
    */
   const labIntroMenu = createMenuController();
   const LAB_INTRO_SEEN = 'labCard';
+  /**
+   * M13 (Q4): o card sai no Sair de qualquer partida depois da 1ª terminada (antes, só com exatamente 1: quem emendava
+   * De novo na 1ª nunca via) e também na volta ao sofá com 1 jogador (a casa do Switch). Ele vem depois do Sair (o Sair
+   * termina de sair; o card abre no título ou no sofá), e o Agora não volta para onde o Sair ia.
+   */
+  let labIntroFrom: 'title' | 'couch' = 'title';
   function maybeLabIntro(): void {
-    if (screen !== 'title' || save.stats.totals.matches !== 1) return;
+    const where = screen === 'title' ? 'title' : screen === 'couch' && couchSeats().length <= 1 ? 'couch' : null;
+    if (where === null || save.stats.totals.matches < 1) return;
     if (save.stats.onboarding.tipsSeen.includes(LAB_INTRO_SEEN)) return;
     save.setStats(markTipSeen(save.stats, LAB_INTRO_SEEN));
     const jorge = factoryBots.find((b) => b.id === 'jorge-the-immortal')!;
     labIntroMenu.setRoot(labIntroScreen.build({ name: botDisplayName(jorge), lines: botCardLines(jorge) }));
+    labIntroFrom = where;
     screen = 'labIntro';
   }
 
@@ -1583,7 +1596,8 @@ export function startGame(deps: GameDeps): GameHandle {
       0,
       screen,
       frameMs,
-      save.settings.accessibility.reduceShake || platform.features.reducedMotion,
+      // M13 (Q4): o ajuste já traz o do sistema (`createSaveStore`); o jogador pode desligar.
+      save.settings.accessibility.reduceShake,
       ui.scale,
     );
     renderer.renderViews(NO_VIEWS);
@@ -1601,6 +1615,13 @@ export function startGame(deps: GameDeps): GameHandle {
       audioApplied = save.settings;
       applyAudioSettings(mixer, audioApplied.audio);
       applyQuality();
+    }
+    // M13 (Q4): as cores dos times para daltônicos (o menu e a próxima partida leem da tabela). Revisão: nunca no meio
+    // da partida (as cores dela são montadas no começo, e o resultado diria "Ciano" de um time pintado de Verde).
+    const colorblindNow = save.settings.accessibility.colorblindTeams;
+    if (screen !== 'scene' && colorblindNow !== colorblindApplied) {
+      colorblindApplied = colorblindNow;
+      setColorblindTeams(colorblindNow);
     }
     // M2 (fase 8c): a versão nova baixada pelo service worker só vale no título (GDD §2), nunca no meio da partida.
     if (screen === 'title' && !deps.bench && platform.updates?.ready) {
@@ -1748,11 +1769,11 @@ export function startGame(deps: GameDeps): GameHandle {
       case 'labIntro': {
         const nav = labIntroMenu.update(menuInput, raw, u);
         const a = nav.activated;
-        if (nav.back || a === LAB_INTRO_ACTION.later) screen = 'title';
+        if (nav.back || a === LAB_INTRO_ACTION.later) screen = labIntroFrom;
         else if (a === LAB_INTRO_ACTION.open) openWorkshop();
         else if (a === LAB_INTRO_ACTION.test) {
-          // Testar o Jorge: o treino com ele; na volta, o título.
-          screen = 'title';
+          // Testar o Jorge: o treino com ele; na volta, o título (M13: ou o sofá).
+          screen = labIntroFrom;
           playTraining(trainingPreset([{ ref: 'builtin:jorge-the-immortal', count: 1 }]));
         }
         if (screen === 'labIntro') {
@@ -1991,7 +2012,15 @@ export function startGame(deps: GameDeps): GameHandle {
         const preset = playingPreset ?? currentPreset();
         withEditors(() => void editors!.saveCustomPreset(save, preset));
       } else if (signal === 'nemesis') saveNemesis();
-      else if (signal === 'lab') {
+      else if (signal === 'modes') {
+        // M13 (Q4): Outro modo: os Modos de hoje (a frente E liga ao hub novo).
+        leaveScene();
+        openModes();
+      } else if (signal === 'calibrate') {
+        // M13 (Q4): o Calibrar mira do resultado da 1ª partida: o Bobo Training calibrando, como o dos Ajustes.
+        leaveScene();
+        playTraining(trainingPreset(), true);
+      } else if (signal === 'lab') {
         // M2 (fase 5e): Abrir Laboratório (no Tryhard): sai da partida para a Oficina (e o sofá acaba).
         closeCouch();
         leaveScene();

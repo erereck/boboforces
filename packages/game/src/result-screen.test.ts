@@ -15,10 +15,13 @@ import {
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createRawInputState, MOUSE_BUTTON } from '@boboforces/input';
 import {
   cascadeResult,
+  createHoverGate,
   RESULT_ACTION,
   resultScreen,
+  resultTight,
   zombiesResultScreen,
   type ResultScreenData,
 } from './result-screen.ts';
@@ -221,6 +224,87 @@ describe('M12 (fase 2): o resultado com respiro', () => {
   });
 });
 
+describe('M13 (Q4): a primeira hora no resultado', () => {
+  const ids = (node: UiNode, out: string[] = []): string[] => {
+    if (node.id !== undefined) out.push(node.id);
+    const kids = 'children' in node && node.children ? node.children : [];
+    for (const k of kids) ids(k, out);
+    return out;
+  };
+  const win: ResultScreenData = { ...base, title: 'Vitória!', canHarder: true, focusEasier: false };
+
+  it('o passeio: o convite e o foco no Mais difícil (não no Tryhard, que é o Abrir Oficina, nem no online)', () => {
+    const tree = resultScreen.build({ ...win, harderHint: true });
+    expect(ids(tree)).toContain('harderHint');
+    expect(find(tree, 'harder')).toMatchObject({ autofocus: true });
+    expect(find(tree, 'again')!.autofocus).toBe(false);
+    // Revisão: com a dica da derrota feia de antes (focusEasier) e o passeio no fim, um foco só (o Mais difícil).
+    const both = resultScreen.build({ ...win, harderHint: true, focusEasier: true });
+    expect([find(both, 'easier')!.autofocus, find(both, 'harder')!.autofocus]).toEqual([false, true]);
+    const lab = resultScreen.build({ ...win, harderHint: true, openLab: true });
+    expect(ids(lab)).not.toContain('harderHint');
+    expect(find(lab, 'again')!.autofocus).toBe(true);
+    expect(ids(resultScreen.build({ ...win, harderHint: true, online: true }))).not.toContain('harderHint');
+  });
+
+  it('o Outro modo na fileira de cima; o Calibrar mira compacto ao lado dos números; a média ao lado do rótulo', () => {
+    const tree = resultScreen.build({ ...win, otherMode: true, calibrate: true, average: 'Média: 3,1 abates · 31%' });
+    const kidsOf = (n: UiNode): readonly UiNode[] => ('children' in n && n.children ? n.children : []);
+    const main = kidsOf(tree)[0]!;
+    const actions = kidsOf(main).find((c) => c.id === 'actions')!;
+    expect(find(actions, 'otherMode')).toMatchObject({ action: RESULT_ACTION.otherMode });
+    expect(find(tree, 'calibrate')).toMatchObject({ action: RESULT_ACTION.calibrate, compact: true });
+    expect(ids(tree)).toContain('average');
+    // Sem pedir, nada disso; no online, nunca o Calibrar.
+    const plain = ids(resultScreen.build(win));
+    for (const id of ['otherMode', 'calibrate', 'average', 'harderHint']) expect(plain).not.toContain(id);
+    expect(find(resultScreen.build({ ...win, calibrate: true, online: true }), 'calibrate')).toBeNull();
+  });
+
+  it('o sofá: uma linha por jogador (símbolo, nome, abates, mortes, precisão, sequência) no lugar dos números do P1', () => {
+    const rows = [0, 1, 2].map((seat) => ({
+      seat,
+      name: `P${seat + 1}`,
+      color: COLORS.acao,
+      kills: 10 - seat,
+      deaths: seat,
+      accuracy: `${30 + seat}%`,
+      streak: 3,
+      ...(seat === 0 ? { best: true } : {}),
+    }));
+    const tree = resultScreen.build({ ...win, couch: rows });
+    const all = ids(tree);
+    for (const id of ['couchHead', 'couch0', 'couch1', 'couch2', 'c1-name', 'c2-accuracy']) expect(all).toContain(id);
+    for (const id of ['nemesisRow', 'victim', 'numbers']) expect(all).not.toContain(id);
+    expect(JSON.stringify(tree)).toContain('"icon":2');
+    // Com 1 jogador só, o resultado de sempre.
+    expect(ids(resultScreen.build({ ...win, couch: rows.slice(0, 1) }))).toContain('numbers');
+  });
+
+  it('o portão do hover: o ponteiro parado não rouba o foco; andar ou um aperto novo abre', () => {
+    const gate = createHoverGate();
+    const raw = createRawInputState();
+    raw.pointerX = 640;
+    raw.pointerY = 400;
+    raw.pointerInside = true;
+    expect(gate.filter(raw)).toBe(raw);
+    // O tiro que vinha da partida, segurado: continua fechado; soltou e apertou de novo: abre.
+    raw.mouseButtons = MOUSE_BUTTON.left;
+    gate.arm();
+    expect(gate.filter(raw).pointerInside).toBe(false);
+    expect(gate.filter(raw).pointerInside).toBe(false);
+    raw.mouseButtons = 0;
+    expect(gate.filter(raw).pointerInside).toBe(false);
+    raw.mouseButtons = MOUSE_BUTTON.left;
+    expect(gate.filter(raw)).toBe(raw);
+    raw.mouseButtons = 0;
+    gate.arm();
+    expect(gate.filter(raw).pointerInside).toBe(false);
+    raw.pointerX = 641;
+    expect(gate.filter(raw)).toBe(raw);
+  });
+});
+
 describe('M12 (fase 2, revisão): o resultado cabe na tela com o atlas real', () => {
   const ROOT = resolve(import.meta.dirname, '..', '..', '..');
   const RUNTIME = JSON.parse(readFileSync(join(ROOT, 'assets-src', 'runtime-assets.json'), 'utf8')) as {
@@ -247,6 +331,54 @@ describe('M12 (fase 2, revisão): o resultado cabe na tela com o atlas real', ()
     mvp: 'Tryhard Bob',
     teamScore: true,
   };
+  /**
+   * M13 (Q4): da 3ª partida em diante, com tudo o que cabe junto: a média, a rivalidade, o convite do passeio, o Outro
+   * modo e 3 prêmios. O "Calibrar mira" é só da 1ª partida (sem média nem rivalidade): `m13First`.
+   */
+  const m13Full: ResultScreenData = {
+    ...full,
+    canHarder: true,
+    focusEasier: false,
+    otherMode: true,
+    harderHint: true,
+    average: 'Média: 3,1 abates · 31%',
+    rivalry: 'Rivalidade com Jorge the Immortal: te pegou 12, você 4 · 3 partidas',
+    prizes: ['Mira torta: Sergeant Pickles', 'Garçom das assistências: Captain Waffle', 'Kamikaze: Agent Nugget'],
+  };
+  const { average: _average, rivalry: _rivalry, ...m13Rest } = m13Full;
+  const m13First: ResultScreenData = { ...m13Rest, calibrate: true };
+  const COUCH_ROWS = [0, 1, 2, 3].map((seat) => ({
+    seat,
+    name: `Sergeant Sprinkles ${seat}`,
+    color: COLORS.acao,
+    kills: 23,
+    deaths: 14,
+    accuracy: '34%',
+    streak: 7,
+  }));
+
+  it('a coluna inteira cabe na tela, com tudo junto (M13: no toque, apertada) e no sofá', () => {
+    for (const [name, w, h, minTextPx, minTarget] of TARGETS) {
+      const tight = resultTight(h, minTarget);
+      for (const d of [
+        { ...m13Full, tight },
+        { ...m13First, tight },
+        { ...m13Full, couch: COUCH_ROWS, tight },
+      ]) {
+        const l = layoutTree(resultScreen.build(d), { x: 0, y: 0, w, h }, 1, { fonts, minTextPx, minTarget });
+        const main = l.byId.get('main')!;
+        const r = l.rects.get(main)!;
+        // A coluna inteira dentro da área útil (a tela menos a margem).
+        const c = l.content;
+        expect(r.y >= c.y - 1 && r.y + r.h <= c.y + c.h + 1, `${name}: coluna y=${r.y} h=${r.h}`).toBe(true);
+        for (const node of l.order) {
+          if (node.kind !== 'text') continue;
+          const t = l.rects.get(node)!;
+          expect(t.x >= -0.5 && t.x + t.w <= w + 0.5, `${name}: ${node.id} (${t.x}, ${t.w})`).toBe(true);
+        }
+      }
+    }
+  });
 
   it('nenhum botão sai da área útil e todo texto de botão cabe nele (normal, Tryhard, Cenário, online, travado)', () => {
     for (const [name, w, h, minTextPx, minTarget] of TARGETS) {
@@ -256,8 +388,15 @@ describe('M12 (fase 2, revisão): o resultado cabe na tela com o atlas real', ()
         ['Cenário', { ...full, scenario: true }],
         ['online', { ...full, online: true }],
         ['travado', { ...full, locked: true, nemesisSaved: true }],
+        // M13 (Q4): o Outro modo, o Calibrar mira, a média, o convite do passeio, a rivalidade e 2 prêmios juntos.
+        ['M13 cheio', m13Full],
+        ['M13 1ª partida', m13First],
+        ['M13 sofá', { ...m13Full, couch: COUCH_ROWS }],
+        ['M13 Cenário', { ...m13Full, scenario: true }],
       ] as const) {
-        const l = layoutTree(resultScreen.build(d), { x: 0, y: 0, w, h }, 1, { fonts, minTextPx, minTarget });
+        // M13 (Q4): a cena aperta a tela pequena e o toque (`resultTight`).
+        const dd = { ...d, tight: resultTight(h, minTarget) };
+        const l = layoutTree(resultScreen.build(dd), { x: 0, y: 0, w, h }, 1, { fonts, minTextPx, minTarget });
         const c = l.content;
         const tag = `${name} [${variant}]`;
         for (const node of l.order) {

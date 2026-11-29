@@ -2,7 +2,16 @@ import { EMPTY_STATS, issue, STATS_RANGES } from '@boboforces/format';
 import { describe, expect, it } from 'vitest';
 import type { MatchRecord } from './scene-api.ts';
 import { bestZombieWave, playTimeText, statsLines } from './stats-lines.ts';
-import { addMatch, markNewsSeen, markTipSeen, migratedCount, newsOnBoot, zombieRecord } from './stats.ts';
+import {
+  addMatch,
+  addPlayTime,
+  markNewsSeen,
+  markTipSeen,
+  migratedCount,
+  newsOnBoot,
+  resetTips,
+  zombieRecord,
+} from './stats.ts';
 
 /** M2, fase 4g: estatísticas e recordes do aparelho, e quando a Novidades aparece. */
 
@@ -62,7 +71,10 @@ describe('estatísticas', () => {
     // O Zombies não mexe nos recordes de abates e de sequência.
     expect(duo.doc.records.mostKills).toBe(0);
     expect(bestZombieWave(duo.doc)).toEqual({ wave: 9, map: 'base' });
-    expect(statsLines(duo.doc).at(-1)).toBe('Melhor onda no Bobo Zombies: 9 (Base Abandonada)');
+    // M13 (Q4): as melhores ondas, uma por mapa (revisão: a Base não aparece duas vezes), da maior para a menor.
+    expect(statsLines(duo.doc).at(-1)).toBe('Melhores ondas: 9 (Base Abandonada)');
+    const farm = addMatch(duo.doc, z('farm|p1', 5)).doc;
+    expect(statsLines(farm).at(-1)).toBe('Melhores ondas: 9 (Base Abandonada) · 5 (Fazenda)');
   });
 
   it('M3 (fase 6a): a lista de recordes de onda tem teto; sai o mais antigo', () => {
@@ -77,13 +89,37 @@ describe('estatísticas', () => {
   it('as linhas da aba Dados e o tempo jogado', () => {
     expect(statsLines(EMPTY_STATS)).toEqual(['Nenhuma partida terminada ainda.']);
     const doc = addMatch(EMPTY_STATS, match({ playTimeS: 4320 })).doc;
+    // M13 (Q4): "Seus números": V/D/E, K/D e assistências.
     expect(statsLines(doc)).toEqual([
-      'Partidas 1 · Vitórias 1 · Abates 5 · Mortes 2',
+      'Partidas 1 · Vitórias 1 · Derrotas 0 · Empates 0',
+      `Abates 5 · Mortes 2 · K/D 2,5 · Assistências ${doc.totals.assists}`,
       'Precisão 25% · Na cabeça 3 · Tempo de jogo 1 h 12 min',
       'Recordes: abates numa partida 5 · sequência 3',
     ]);
     expect(playTimeText(30)).toBe('menos de 1 min');
     expect(playTimeText(35 * 60)).toBe('35 min');
+  });
+
+  it('M13 (Q4, revisão): a conta da média só soma a partida versus jogada sozinho; o "Rever as dicas" só tira as dicas', () => {
+    const solo = addMatch(EMPTY_STATS, match({ kills: 6, shots: 40, hits: 10, versus: true })).doc;
+    expect(solo.versus).toEqual({ matches: 1, kills: 6, shots: 40, hits: 10 });
+    // O Zombies e o sofá (sem `versus`) não entram (os totais, sim).
+    const z = addMatch(solo, match({ kills: 150, zombies: { key: 'base|p1', wave: 9 } })).doc;
+    expect([z.versus, z.totals.kills]).toEqual([solo.versus, 156]);
+    const seen = { ...z, onboarding: { ...z.onboarding, tipsSeen: ['sprint', 'labCard', 'outra', 'reload'] } };
+    const reset = resetTips(seen, ['sprint', 'reload', 'ads']);
+    expect(reset.onboarding).toMatchObject({ tipsSeen: ['labCard', 'outra'], tipsSince: 2 });
+  });
+
+  it('M13 (Q4): o tempo das partidas abandonadas conta; o rival aparece', () => {
+    const left = addPlayTime(EMPTY_STATS, 25 * 60);
+    expect(left.totals.matches).toBe(0);
+    expect(statsLines(left)).toEqual(['Nenhuma partida terminada ainda.', 'Tempo de jogo 25 min']);
+    expect(addPlayTime(left, 0)).toBe(left);
+    const doc = addPlayTime(addMatch(left, match({ playTimeS: 5 * 60 })).doc, 10 * 60);
+    expect(statsLines(doc)[2]).toContain('Tempo de jogo 40 min');
+    const rival = { ...doc, nemesis: { id: 'jorge', name: 'Jorge', killedYou: 12, youKilled: 4, matches: 3 } };
+    expect(statsLines(rival)).toContain('Rival atual: Jorge (te pegou 12, você 4)');
   });
 
   it('Novidades: só para quem já jogava e ainda não viu esta versão; instalação nova só marca', () => {

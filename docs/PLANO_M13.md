@@ -95,6 +95,10 @@ Primeira onda (em paralelo):
 8. **A primeira hora, a acessibilidade e o progresso** (Q4): as estatísticas, a média e o "Outro modo" no resultado, o
    resultado do sofá por jogador, o Nêmesis coerente, os nomes, a Novidades, os ajustes que existem e ninguém usa
    (tamanho da HUD, daltônico), a retícula, o balanço separado.
+   - **feita em 29/11** (ARCHITECTURE §24.9): o resultado com a média, o passeio, Outro modo e Calibrar mira, o sofá por
+     jogador e o portão do hover; o Nêmesis por bot com nome próprio; o seu nome; Seus números; os Ajustes de
+     acessibilidade (HUD, retícula, alto contraste, daltônicos, balanço, arma na mão); as dicas que voltam; a Novidades
+     em dia.
 
 Segunda onda (depois das telas novas):
 

@@ -1,3 +1,4 @@
+import type { RawInputState } from '@boboforces/input';
 import {
   COLORS,
   DRAW_FLOATS_PER_COMMAND,
@@ -23,7 +24,26 @@ export const RESULT_ACTION = {
   /** M2 (fase 5e): no Tryhard, "Mais difícil" vira "Abrir Laboratório" (gameplay.md §6.6). */
   lab: 'lab',
   quit: 'quit',
+  /** M13 (Q4): "Outro modo" (volta aos Modos; a frente E liga ao hub novo). */
+  otherMode: 'otherMode',
+  /** M13 (Q4): "Calibrar mira" (o compacto do resultado da 1ª partida no controle ou no toque). */
+  calibrate: 'calibrate',
 } as const;
+
+/** M13 (Q4): uma linha da tabela do resultado do sofá (um por jogador local, na ordem dos assentos), já em texto. */
+export interface CouchResultRow {
+  /** O assento 0..3 (o símbolo ▲ ● ■ ◆ e a cor P1–P4). */
+  readonly seat: number;
+  readonly name: string;
+  readonly color: number;
+  readonly kills: number;
+  readonly deaths: number;
+  /** "34%" ou "—". */
+  readonly accuracy: string;
+  readonly streak: number;
+  /** O MVP da partida (a linha em âmbar). */
+  readonly best?: boolean;
+}
 
 /** O que a tela mostra, já em texto (o `game` resolve os nomes e as contas de `summarizeMatch`). */
 export interface ResultScreenData {
@@ -82,6 +102,27 @@ export interface ResultScreenData {
    * acionava o "De novo").
    */
   readonly locked?: boolean;
+  /**
+   * M13 (Q4): a média das partidas de antes (o `stats.totals` antes de somar esta, da 3ª partida em diante): "Média: 3,1
+   * abates · 31%", embaixo dos seus números. Ausente = sem a linha.
+   */
+  readonly average?: string;
+  /** M13 (Q4): foi um passeio (vitória por 2× o placar e K/D ≥ 2): "Fácil demais? Mais difícil." e o foco nele. */
+  readonly harderHint?: boolean;
+  /** M13 (Q4): o botão "Outro modo" (fora do online e do Aquário só assistido; no Sandbox também). */
+  readonly otherMode?: boolean;
+  /** M13 (Q4): o "Calibrar mira" compacto ao lado dos seus números (a 1ª partida no controle ou no toque). */
+  readonly calibrate?: boolean;
+  /**
+   * M13 (Q4): o sofá com 2 ou mais jogadores: a tabela de cada um (no lugar do Nêmesis, do Freguês e dos números do P1,
+   * que eram só dele).
+   */
+  readonly couch?: readonly CouchResultRow[];
+  /**
+   * M13 (Q4): a tela apertada (o toque, em que os botões compactos sobem a 44 px): sem os respiros, as linhas mais
+   * juntas e no máximo 2 prêmios (com tudo, a coluna passava da altura do celular).
+   */
+  readonly tight?: boolean;
 }
 
 const RECORD_TITLE = {
@@ -126,6 +167,132 @@ function onlineActions(locked = false, back = ''): UiNode {
 }
 
 /**
+ * M13 (Q4): o rótulo dos seus números com a média das partidas de antes ao lado ("SEUS NÚMEROS  Média: 3,1 abates ·
+ * 31%"), numa linha só (a coluna do resultado não cabia mais uma linha no celular).
+ */
+function numbersTitleRow(d: Readonly<ResultScreenData>): UiNode {
+  const title = {
+    kind: 'text',
+    id: 'numbersTitle',
+    text: { key: d.record ? RECORD_TITLE[d.record] : 'result.numbersTitle' },
+    style: 'label',
+    color: d.record ? COLORS.acao : COLORS.textoBaixo,
+  } as UiNode;
+  if (d.average === undefined) return title;
+  return {
+    kind: 'row',
+    id: 'numbersTitleRow',
+    align: 'center',
+    gap: 12,
+    children: [
+      title,
+      { kind: 'text', id: 'average', text: { literal: d.average }, style: 'caption', color: COLORS.textoBaixo },
+    ],
+  } as UiNode;
+}
+
+/**
+ * M13 (Q4): os prêmios bobos: o rótulo à esquerda e as linhas (âmbar) numa coluna ao lado, em vez de uma linha a mais
+ * para o rótulo. Apertado (o toque, com os botões de 44 px), no máximo 2 (1 com o "Calibrar mira", que também é um
+ * botão de 44 px).
+ */
+function prizesRow(d: Readonly<ResultScreenData>): UiNode[] {
+  if (d.prizes.length === 0) return [];
+  const prizes = d.prizes.slice(0, d.tight !== true ? 3 : d.calibrate === true ? 1 : 2);
+  return [
+    {
+      kind: 'row',
+      id: 'prizesRow',
+      align: 'start',
+      gap: 14,
+      children: [
+        {
+          kind: 'text',
+          id: 'prizesTitle',
+          text: { key: 'result.prizesTitle' },
+          style: 'label',
+          color: COLORS.textoBaixo,
+        },
+        {
+          kind: 'column',
+          id: 'prizes',
+          gap: 2,
+          children: prizes.map(
+            (p, i) =>
+              ({ kind: 'text', id: `prize${i}`, text: { literal: p }, style: 'body', color: COLORS.acao }) as UiNode,
+          ),
+        },
+      ],
+    } as UiNode,
+  ];
+}
+
+/**
+ * M13 (Q4): a linha dos seus números; na 1ª partida no controle ou no toque, com o "Calibrar mira" compacto ao lado
+ * (como o "Salvar na Oficina" ao lado do Nêmesis).
+ */
+function numbersRow(d: Readonly<ResultScreenData>, lock: boolean): UiNode {
+  const numbers = line('numbers', 'result.numbers', { kills: d.kills, accuracy: d.accuracy, streak: d.bestStreak });
+  if (d.calibrate !== true || d.online === true) return numbers;
+  return {
+    kind: 'row',
+    id: 'numbersRow',
+    align: 'center',
+    gap: 12,
+    children: [numbers, button('calibrate', 'result.calibrate', RESULT_ACTION.calibrate, { compact: true }, lock)],
+  } as UiNode;
+}
+
+/** M13 (Q4): as colunas da tabela do sofá: largura (px de referência) e o título. */
+const COUCH_COLUMNS = [
+  { id: 'name', width: 220, key: 'result.couch.col.player' },
+  { id: 'kills', width: 96, key: 'result.zombies.col.kills' },
+  { id: 'deaths', width: 96, key: 'result.couch.col.deaths' },
+  { id: 'accuracy', width: 120, key: 'result.couch.col.accuracy' },
+  { id: 'streak', width: 120, key: 'result.couch.col.streak' },
+] as const satisfies readonly { id: string; width: number; key: StringKey }[];
+
+/** O símbolo do jogador (▲ ● ■ ◆) antes do nome, do tamanho da linha. */
+const COUCH_ICON = 22;
+
+/**
+ * M13 (Q4): o resultado do sofá por jogador: uma linha por assento (o símbolo e o nome na cor dele, abates, mortes,
+ * precisão e a maior sequência); o MVP em âmbar.
+ */
+function couchTable(rows: readonly CouchResultRow[]): UiNode[] {
+  const head: UiNode = {
+    kind: 'row',
+    id: 'couchHead',
+    gap: 4,
+    align: 'center',
+    children: [
+      { kind: 'box', width: COUCH_ICON, height: COUCH_ICON } as UiNode,
+      ...COUCH_COLUMNS.map((c, i) => cell(`ch-${c.id}`, c.width, t(c.key), COLORS.textoBaixo, i === 0)),
+    ],
+  } as UiNode;
+  return [
+    head,
+    ...rows.slice(0, 4).map(
+      (r, k) =>
+        ({
+          kind: 'row',
+          id: `couch${k}`,
+          gap: 4,
+          align: 'center',
+          children: [
+            { kind: 'box', width: COUCH_ICON, height: COUCH_ICON, icon: r.seat, iconColor: r.color } as UiNode,
+            cell(`c${k}-name`, COUCH_COLUMNS[0].width, r.name, r.color, true),
+            cell(`c${k}-kills`, COUCH_COLUMNS[1].width, String(r.kills), r.best ? COLORS.acao : COLORS.texto, false),
+            cell(`c${k}-deaths`, COUCH_COLUMNS[2].width, String(r.deaths), COLORS.texto, false),
+            cell(`c${k}-accuracy`, COUCH_COLUMNS[3].width, r.accuracy, COLORS.texto, false),
+            cell(`c${k}-streak`, COUCH_COLUMNS[4].width, String(r.streak), COLORS.texto, false),
+          ],
+        }) as UiNode,
+    ),
+  ];
+}
+
+/**
  * Resultado, para ler em até 10 s: vencedor e placar, MVP, Nêmesis (com "Salvar na Oficina", desligado até a fase 5),
  * Freguês, os 3 números e até 3 prêmios bobos; embaixo, De novo · Mais fácil · Mais difícil e Mudar regras · Salvar
  * preset (desligados até a fase 4) · Sair. Tudo navegável no D-pad.
@@ -134,6 +301,8 @@ export const resultScreen: Screen<ResultScreenData> = {
   id: 'result',
   build(d) {
     const lock = d.locked === true;
+    /** M13 (Q4): o convite do passeio vale só com o Mais difícil de verdade (no Tryhard ele é o Abrir Oficina). */
+    const harder = d.harderHint === true && d.canHarder && d.openLab !== true && d.online !== true;
     const nemesis: UiNode[] =
       d.nemesis !== ''
         ? [
@@ -169,6 +338,9 @@ export const resultScreen: Screen<ResultScreenData> = {
               : []),
           ]
         : [line('nemesis', 'result.noNemesis', {}, COLORS.textoBaixo)];
+    // M13 (Q4): apertado (o toque: os botões compactos sobem a 44 px), sem os respiros e com as linhas mais juntas.
+    const tight = d.tight === true;
+    const spacer: UiNode[] = tight ? [] : [{ kind: 'box', height: 6 } as UiNode];
     return {
       kind: 'box',
       id: 'root',
@@ -180,7 +352,7 @@ export const resultScreen: Screen<ResultScreenData> = {
           anchor: 'center',
           align: 'center',
           width: 760,
-          gap: 10,
+          gap: tight ? 4 : 8,
           children: [
             { kind: 'text', id: 'title', text: { literal: d.title }, style: 'title', color: d.titleColor },
             ...(d.scoreLine === ''
@@ -201,49 +373,40 @@ export const resultScreen: Screen<ResultScreenData> = {
                   } as UiNode,
                 ]),
             line('level', 'result.level', { level: d.level }, COLORS.textoBaixo),
-            { kind: 'box', height: 6 },
+            ...spacer,
             d.mvp !== ''
               ? line('mvp', 'result.mvp', { name: d.mvp }, d.mvpIsYou === true ? COLORS.acao : COLORS.texto)
               : line('mvp', 'result.noMvp', {}, COLORS.textoBaixo),
             ...(d.watching === true
               ? []
-              : [
-                  ...nemesis,
-                  d.victim !== ''
-                    ? line('victim', 'result.victim', { name: d.victim, n: d.victimKills })
-                    : line('victim', 'result.noVictim', {}, COLORS.textoBaixo),
-                  { kind: 'box', height: 6 } as UiNode,
-                  {
-                    kind: 'text',
-                    id: 'numbersTitle',
-                    text: { key: d.record ? RECORD_TITLE[d.record] : 'result.numbersTitle' },
-                    style: 'label',
-                    color: d.record ? COLORS.acao : COLORS.textoBaixo,
-                  } as UiNode,
-                  line('numbers', 'result.numbers', { kills: d.kills, accuracy: d.accuracy, streak: d.bestStreak }),
-                ]),
-            ...(d.prizes.length > 0
+              : d.couch !== undefined && d.couch.length > 1
+                ? [...spacer, ...couchTable(d.couch)]
+                : [
+                    ...nemesis,
+                    d.victim !== ''
+                      ? line('victim', 'result.victim', { name: d.victim, n: d.victimKills })
+                      : line('victim', 'result.noVictim', {}, COLORS.textoBaixo),
+                    ...spacer,
+                    // M13 (Q4): a média das partidas de antes ao lado do rótulo (da 3ª partida em diante).
+                    numbersTitleRow(d),
+                    numbersRow(d, lock),
+                  ]),
+            ...prizesRow(d),
+            // M13 (Q4): depois de um passeio, o convite para subir (e o foco vai para o Mais difícil).
+            ...(harder
               ? [
                   {
                     kind: 'text',
-                    id: 'prizesTitle',
-                    text: { key: 'result.prizesTitle' },
-                    style: 'label',
-                    color: COLORS.textoBaixo,
+                    id: 'harderHint',
+                    text: { key: 'result.harderHint' },
+                    style: 'caption',
+                    color: COLORS.acao,
+                    textAlign: 'center',
                   } as UiNode,
-                  ...d.prizes.map(
-                    (p, i) =>
-                      ({
-                        kind: 'text',
-                        id: `prize${i}`,
-                        text: { literal: p },
-                        style: 'body',
-                        color: COLORS.acao,
-                      }) as UiNode,
-                  ),
                 ]
-              : []),
-            { kind: 'box', height: 10 },
+              : tight
+                ? []
+                : [{ kind: 'box', height: 10 } as UiNode]),
             ...(d.online === true
               ? [onlineActions(lock, d.onlineReturn)]
               : [
@@ -256,19 +419,31 @@ export const resultScreen: Screen<ResultScreenData> = {
                         'again',
                         'result.again',
                         RESULT_ACTION.again,
-                        { variant: 'primary', autofocus: !d.focusEasier },
+                        { variant: 'primary', autofocus: !d.focusEasier && !harder },
                         lock,
                       ),
                       button(
                         'easier',
                         'result.easier',
                         RESULT_ACTION.easier,
-                        { disabled: !d.canEasier, autofocus: d.focusEasier && d.canEasier },
+                        // M13 (Q4, revisão): um foco só (o passeio ganha da dica da derrota feia de antes).
+                        { disabled: !d.canEasier, autofocus: d.focusEasier && d.canEasier && !harder },
                         lock,
                       ),
                       d.openLab
                         ? button('harder', 'result.openLab', RESULT_ACTION.lab, {}, lock)
-                        : button('harder', 'result.harder', RESULT_ACTION.harder, { disabled: !d.canHarder }, lock),
+                        : button(
+                            'harder',
+                            'result.harder',
+                            RESULT_ACTION.harder,
+                            { disabled: !d.canHarder, autofocus: harder },
+                            lock,
+                          ),
+                      // M13 (Q4): outro modo sem passar pelo título (a frente E liga ao hub de Modos). Na fileira de
+                      // cima, a de jogar de novo: na de baixo, com 4 botões, passava da tela.
+                      ...(d.otherMode === true
+                        ? [button('otherMode', 'result.otherMode', RESULT_ACTION.otherMode, {}, lock)]
+                        : []),
                     ],
                   } as UiNode,
                   {
@@ -447,6 +622,90 @@ export const zombiesResultScreen: Screen<ZombiesResultData> = {
 /** "Mira torta: Normal Bob" (montado uma vez, no fim da partida). */
 export function prizeLine(prize: string, name: string): string {
   return t('result.prizeLine', { prize: t(`prize.${prize}` as StringKey), name });
+}
+
+/** M13 (Q4): o que a cena sabe da partida para as linhas novas do resultado. */
+export interface ResultExtrasInput {
+  /** A linha da média (`averageLine`), ou `null` (antes da 3ª partida, no sofá, sem gravar). */
+  readonly average: string | null;
+  /** Foi um passeio (`MatchSummary.stomp`). */
+  readonly stomp: boolean;
+  /** Fora do online e do Aquário só assistido. */
+  readonly offline: boolean;
+  /** A 1ª partida terminada do aparelho, com 1 jogador. */
+  readonly firstMatch: boolean;
+  /** Jogando no controle ou no toque (a mira que mais pede calibração). */
+  readonly aimDevice: boolean;
+  /** As linhas do sofá (2 ou mais jogadores locais). */
+  readonly couch: readonly CouchResultRow[] | undefined;
+}
+
+/** M13 (Q4): os campos novos do `ResultScreenData` (só os que valem). */
+export function resultExtras(o: ResultExtrasInput): Partial<ResultScreenData> {
+  return {
+    ...(o.average !== null ? { average: o.average } : {}),
+    ...(o.stomp && o.offline ? { harderHint: true } : {}),
+    ...(o.offline ? { otherMode: true } : {}),
+    ...(o.offline && o.firstMatch && o.aimDevice ? { calibrate: true } : {}),
+    ...(o.couch !== undefined && o.couch.length > 1 ? { couch: o.couch } : {}),
+  };
+}
+
+/**
+ * M13 (Q4): a tela do resultado fica apertada (`ResultScreenData.tight`) no toque (os botões compactos sobem ao alvo de
+ * 44 px) e na tela baixa (até 540 px reais: o piso do texto engorda as linhas pequenas).
+ */
+export function resultTight(heightPx: number, minTarget: number): boolean {
+  return minTarget > 0 || heightPx <= 540;
+}
+
+/**
+ * M13 (Q4, defeito do playtest): o foco do resultado abria no "Salvar na Oficina" em vez do "De novo". O controlador do
+ * menu (`menu.ts`) começa com o ponteiro "em lugar nenhum" (`NaN`): no 1º quadro qualquer posição conta como movimento,
+ * e o hover põe o foco no botão que estiver debaixo do ponteiro parado (no meio da tela, onde o mouse ficou na partida
+ * jogada no controle ou no teclado). O título tem a mesma causa. Este portão esconde o ponteiro do menu (o
+ * `pointerInside` falso) até ele andar de verdade, ou um botão do mouse descer, a partir de onde estava quando a tela
+ * abriu. Sem alocar depois do 1º quadro (um rascunho reaproveitado).
+ */
+export interface HoverGate {
+  /** Fecha o portão (a tela abriu agora). */
+  arm(): void;
+  /** O estado cru que o menu deve ver neste quadro: o mesmo `raw` com o portão aberto, ou o rascunho sem o ponteiro. */
+  filter(raw: Readonly<RawInputState>): Readonly<RawInputState>;
+}
+
+export function createHoverGate(): HoverGate {
+  let armed = false;
+  let anchorX = Number.NaN;
+  let anchorY = Number.NaN;
+  // Começa "apertado": o tiro que vinha da partida, ainda segurado, não abre o portão (só um aperto novo).
+  let wasDown = true;
+  let scratch: RawInputState | null = null;
+  return {
+    arm(): void {
+      armed = true;
+      anchorX = Number.NaN;
+      anchorY = Number.NaN;
+      wasDown = true;
+    },
+    filter(raw: Readonly<RawInputState>): Readonly<RawInputState> {
+      if (!armed) return raw;
+      if (Number.isNaN(anchorX)) {
+        anchorX = raw.pointerX;
+        anchorY = raw.pointerY;
+      }
+      const down = raw.mouseButtons !== 0;
+      if (raw.pointerX !== anchorX || raw.pointerY !== anchorY || (down && !wasDown)) {
+        armed = false;
+        return raw;
+      }
+      wasDown = down;
+      if (scratch === null) scratch = { ...raw };
+      else Object.assign(scratch, raw);
+      scratch.pointerInside = false;
+      return scratch;
+    },
+  };
 }
 
 /** M12 (fase 2): cada linha do resultado entra este tanto depois da de cima (ms). */

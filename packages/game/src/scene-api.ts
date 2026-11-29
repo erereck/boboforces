@@ -114,6 +114,8 @@ export interface MatchRecord {
   readonly playTimeS: number;
   /** M3 (fase 6a): Bobo Zombies: a chave da configuração (`zombieRecordKey`) e a onda alcançada. */
   readonly zombies?: { readonly key: string; readonly wave: number };
+  /** M13 (Q4): partida contra bots e outros, jogada sozinho (entra na conta da "Média" do resultado, `stats.versus`). */
+  readonly versus?: boolean;
 }
 
 /** Os recordes que a partida bateu (a primeira partida só marca a base: não bate nada). */
@@ -139,6 +141,11 @@ export interface SceneStats {
   tipSeen(id: string): void;
   /** M8 (fase 4): o rival depois da partida (`null` = sem rival). */
   setNemesis(memory: NemesisMemory | null): void;
+  /**
+   * M13 (Q4): o tempo de uma partida que saiu antes do fim (s): conta no tempo de jogo (a aba "Seus números" dizia
+   * "5 min" depois de 30). Opcional: sem ele, não soma.
+   */
+  playTime?(seconds: number): void;
 }
 
 /** M4 (fase 3): a leitura da bateria (Switch: `navigator.getBattery` do nx.js, guardada pela casca). */
@@ -179,8 +186,23 @@ export interface SceneHost {
 /** M2 (fase 4e): `rules` = Mudar regras (abre a Partida personalizada com o preset); `save` = Salvar preset. */
 /** M2 (fase 5e): `nemesis` = Salvar na Oficina (o Nêmesis do resultado); `lab` = Abrir Laboratório (no Tryhard). */
 /** M5 (fase 4c): `leave` = o amigo saiu da partida online pela pausa (sai da sala; um bot assume o lugar dele). */
+/**
+ * M13 (Q4): `modes` = Outro modo (os Modos; a frente E liga ao hub novo); `calibrate` = Calibrar mira (o Bobo Training
+ * calibrando, como o dos Ajustes).
+ */
 export type SceneSignal =
-  'none' | 'quit' | 'again' | 'easier' | 'harder' | 'rules' | 'save' | 'nemesis' | 'lab' | 'leave';
+  | 'none'
+  | 'quit'
+  | 'again'
+  | 'easier'
+  | 'harder'
+  | 'rules'
+  | 'save'
+  | 'nemesis'
+  | 'lab'
+  | 'leave'
+  | 'modes'
+  | 'calibrate';
 
 /** M2 (fase 5e): o que o Testar do Laboratório mostra na volta do Bobo Training. */
 export interface TrainingReport {

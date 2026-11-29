@@ -1,7 +1,11 @@
 import {
   AIM_ASSIST_NAMES,
   CONTROL_DEVICES,
+  CROSSHAIR_COLORS,
+  CROSSHAIR_SIZES,
+  DEFAULT_SETTINGS,
   QUALITY_NAMES,
+  withSystemReducedMotion,
   type ControlDevice,
   type DeviceControls,
   type SettingsDocument,
@@ -69,7 +73,8 @@ interface OptionDef {
   /** Só para estes dispositivos (as zonas mortas são do controle). */
   readonly devices?: readonly ControlDevice[];
   value(doc: SettingsDocument, device: ControlDevice): string;
-  step(doc: SettingsDocument, device: ControlDevice, delta: number): SettingsDocument;
+  /** M13 (Q4): `ctx` = o que a linha precisa saber do aparelho (o teto da HUD no toque). */
+  step(doc: SettingsDocument, device: ControlDevice, delta: number, ctx: SettingsContext): SettingsDocument;
 }
 
 const SENS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
@@ -281,6 +286,15 @@ const VIDEO_ROWS: readonly OptionDef[] = [
     value: (doc) => mult(doc.video.uiScale),
     step: (doc, _dev, d) => ({ ...doc, video: { ...doc.video, uiScale: stepList(UI_SCALES, doc.video.uiScale, d) } }),
   },
+  // M13 (Q4): esconder a arma na mão (a vista limpa; a luneta e a 3ª pessoa não mudam). No fim da aba: as linhas de
+  // antes não mudam de lugar (quem já sabia o caminho no D-pad).
+  {
+    id: 'viewmodel',
+    labelKey: 'settings.row.viewmodel',
+    helpKey: 'settings.help.viewmodel',
+    value: (doc) => t(doc.video.viewmodel === false ? 'settings.viewmodel.hide' : 'settings.viewmodel.show'),
+    step: (doc) => ({ ...doc, video: { ...doc.video, viewmodel: doc.video.viewmodel === false } }),
+  },
 ];
 
 /** M2 (fase 7c): um volume de 0 a 10, mostrado em %. */
@@ -316,14 +330,81 @@ const AUDIO_ROWS: readonly OptionDef[] = [
   audioToggle('mono', 'settings.row.mono', 'mono'),
 ];
 
+/** M13 (Q4): o tamanho da HUD (o teto no toque é 110%: os botões de toque dividem a tela com ela). */
+const HUD_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.3];
+export const HUD_SCALE_TOUCH_MAX = 1.1;
+
+/** M13 (Q4): uma linha de liga/desliga da Acessibilidade. */
+function accessToggle(id: string, key: 'cameraBob' | 'highContrast' | 'colorblindTeams', fallback: boolean): OptionDef {
+  return {
+    id,
+    labelKey: `settings.row.${id}` as StringKey,
+    helpKey: `settings.help.${id}` as StringKey,
+    value: (doc) => onOff(doc.accessibility[key] ?? fallback),
+    step: (doc) => ({ ...doc, accessibility: { ...doc.accessibility, [key]: !(doc.accessibility[key] ?? fallback) } }),
+  };
+}
+
 const ACCESS_ROWS: readonly OptionDef[] = [
+  // M13 (Q4): o Reduzir efeitos diz quando está ligado pelo sistema (`prefers-reduced-motion`); mexer nele deixa de
+  // seguir o sistema (antes era um OU escondido: com o sistema pedindo, não dava para desligar).
   {
     id: 'shake',
     labelKey: 'settings.row.reduceShake',
     helpKey: 'settings.help.shake',
-    value: (doc) => onOff(doc.accessibility.reduceShake),
-    step: (doc) => ({ ...doc, accessibility: { ...doc.accessibility, reduceShake: !doc.accessibility.reduceShake } }),
+    value: (doc) => {
+      const a = doc.accessibility;
+      return a.reduceShake && (a.reduceShakeSystem ?? false) ? t('settings.onBySystem') : onOff(a.reduceShake);
+    },
+    step: (doc) => ({
+      ...doc,
+      accessibility: { ...doc.accessibility, reduceShake: !doc.accessibility.reduceShake, reduceShakeSystem: false },
+    }),
   },
+  // M13 (Q4): o balanço da câmera ao andar e o FOV da corrida, separados do Reduzir efeitos.
+  accessToggle('cameraBob', 'cameraBob', true),
+  // M13 (Q4): o tamanho da HUD, a retícula, o alto contraste e as cores dos times (campos que existiam e ninguém lia).
+  {
+    id: 'hudScale',
+    labelKey: 'settings.row.hudScale',
+    helpKey: 'settings.help.hudScale',
+    value: (doc) => t('settings.percent', { n: Math.round(doc.accessibility.hudScale * 100) }),
+    step: (doc, _dev, d, ctx) => {
+      // Revisão: o teto vem do toque de verdade (o aparelho), não do dispositivo da linha "Ajustando".
+      const max = ctx.touchHud === true ? HUD_SCALE_TOUCH_MAX : 1.3;
+      const next = Math.min(max, stepList(HUD_SCALES, doc.accessibility.hudScale, d));
+      return { ...doc, accessibility: { ...doc.accessibility, hudScale: next } };
+    },
+  },
+  {
+    id: 'crosshairColor',
+    labelKey: 'settings.row.crosshairColor',
+    helpKey: 'settings.help.crosshairColor',
+    value: (doc) => t(`settings.crosshair.${doc.accessibility.crosshairColor ?? 'white'}` as StringKey),
+    step: (doc, _dev, d) => {
+      const i = CROSSHAIR_COLORS.indexOf(doc.accessibility.crosshairColor ?? 'white');
+      const n = CROSSHAIR_COLORS.length;
+      return {
+        ...doc,
+        accessibility: { ...doc.accessibility, crosshairColor: CROSSHAIR_COLORS[(((i + d) % n) + n) % n]! },
+      };
+    },
+  },
+  {
+    id: 'crosshairSize',
+    labelKey: 'settings.row.crosshairSize',
+    helpKey: 'settings.help.crosshairSize',
+    value: (doc) => t('settings.percent', { n: Math.round((doc.accessibility.crosshairSize ?? 1) * 100) }),
+    step: (doc, _dev, d) => ({
+      ...doc,
+      accessibility: {
+        ...doc.accessibility,
+        crosshairSize: stepList(CROSSHAIR_SIZES, doc.accessibility.crosshairSize ?? 1, d),
+      },
+    }),
+  },
+  accessToggle('highContrast', 'highContrast', false),
+  accessToggle('colorblindTeams', 'colorblindTeams', false),
   // M3 (fase 1e): a vibração dos controles (dano, morte, explosão perto).
   {
     id: 'vibration',
@@ -352,6 +433,63 @@ function optionDefs(tab: SettingsTab, device: ControlDevice): readonly OptionDef
 }
 
 /**
+ * M13 (Q4): o que as linhas precisam saber do aparelho e da tela: os dispositivos que existem (a linha "Ajustando" só
+ * anda por eles), o "Padrão desta aba" já apertado uma vez (o 2º aperto volta ao padrão) e o `prefers-reduced-motion`
+ * do sistema (o padrão do Reduzir efeitos).
+ */
+export interface SettingsContext {
+  readonly devices?: readonly ControlDevice[];
+  readonly resetArmed?: boolean;
+  readonly systemReducedMotion?: boolean;
+  /** M13 (Q4, revisão): joga no toque (o celular; na pausa, o toque ativo): o tamanho da HUD vai até 110%. */
+  readonly touchHud?: boolean;
+}
+
+/**
+ * M13 (Q4): os dispositivos que existem: no Switch, o Controle e o Teclado (sem toque nem mouse, #73); no PC sem toque,
+ * sem o Toque; no celular, o Toque e o Controle (e o teclado, se houver).
+ */
+export function controlDevices(platform: {
+  readonly id: string;
+  readonly features: { readonly touch: boolean; readonly keyboardMouse: boolean };
+}): readonly ControlDevice[] {
+  if (platform.id === 'switch') return ['gamepad', 'keyboardMouse'];
+  return CONTROL_DEVICES.filter((d) =>
+    d === 'touch' ? platform.features.touch : d === 'keyboardMouse' ? platform.features.keyboardMouse : true,
+  );
+}
+
+/** M13 (Q4): as abas com "Padrão desta aba" (a de Botões tem o "Restaurar padrão" dela). */
+const TAB_RESET: ReadonlySet<SettingsTab> = new Set(['controls', 'video', 'audio', 'access']);
+export const TAB_RESET_ROW = 'tabReset';
+
+/**
+ * M13 (Q4): a aba de volta ao padrão: nos Controles, os do dispositivo ajustado (os botões ficam: são da aba Botões);
+ * na Tela, tudo menos o nível que a qualidade automática mediu; no Áudio e na Acessibilidade, tudo (o Reduzir efeitos
+ * volta a seguir o sistema).
+ */
+export function resetSettingsTab(
+  tab: SettingsTab,
+  doc: SettingsDocument,
+  device: ControlDevice,
+  systemReducedMotion = false,
+): SettingsDocument {
+  const D = DEFAULT_SETTINGS;
+  switch (tab) {
+    case 'controls':
+      return withDevice(doc, device, { ...D.controls[device], bindings: doc.controls[device].bindings });
+    case 'video':
+      return { ...doc, video: { ...D.video, autoQuality: doc.video.autoQuality } };
+    case 'audio':
+      return { ...doc, audio: D.audio };
+    case 'access':
+      return withSystemReducedMotion({ ...doc, accessibility: D.accessibility }, systemReducedMotion);
+    default:
+      return doc;
+  }
+}
+
+/**
  * As linhas de opção da aba (Controles e Botões começam pela escolha do dispositivo que se está ajustando).
  * `capturing`: a ação cuja linha mostra "Aperte..." enquanto a captura espera. `mouse` = `false` no teclado sem mouse
  * (Switch, #73): os botões padrão são os dele.
@@ -362,6 +500,7 @@ export function settingsRows(
   device: ControlDevice,
   capturing: RemapAction | null = null,
   mouse = true,
+  ctx: SettingsContext = {},
 ): TabbedRow[] {
   const rows: TabbedRow[] = [];
   if (tab === 'controls' || tab === 'buttons') {
@@ -391,6 +530,15 @@ export function settingsRows(
   for (const r of optionDefs(tab, device)) {
     rows.push({ kind: 'option', id: r.id, labelKey: r.labelKey, value: r.value(doc, device) });
   }
+  // M13 (Q4): "Padrão desta aba" em dois apertos (o 1º só avisa).
+  if (TAB_RESET.has(tab)) {
+    rows.push({
+      kind: 'action',
+      id: TAB_RESET_ROW,
+      label: { key: ctx.resetArmed === true ? 'settings.tabReset.confirm' : 'settings.tabReset' },
+      ...(ctx.resetArmed === true ? { variant: 'danger' as const } : {}),
+    });
+  }
   return rows;
 }
 
@@ -416,6 +564,10 @@ const ACTION_HELP: Readonly<Record<string, StringKey>> = {
   replace: 'settings.help.replace',
   copy: 'settings.help.copy',
   news: 'settings.help.news',
+  // M13 (Q4).
+  tabReset: 'settings.help.tabReset',
+  tipsReset: 'settings.help.tipsReset',
+  playerName: 'settings.help.playerName',
 };
 
 /**
@@ -442,22 +594,34 @@ export function settingsHelp(
   return row ? t(row.helpKey) : '';
 }
 
-/** Um passo numa linha (`delta` 0 = o confirmar, que avança). A linha `device` troca o dispositivo ajustado. */
+/**
+ * Um passo numa linha (`delta` 0 = o confirmar, que avança). A linha `device` troca o dispositivo ajustado (M13: só
+ * entre os que existem, `ctx.devices`). M13 (Q4): `armed` = o "Padrão desta aba" foi apertado uma vez e espera o 2º
+ * (qualquer outra linha desarma).
+ */
 export function stepSettings(
   tab: SettingsTab,
   doc: SettingsDocument,
   device: ControlDevice,
   id: string,
   delta: number,
-): { doc: SettingsDocument; device: ControlDevice } {
+  ctx: SettingsContext = {},
+): { doc: SettingsDocument; device: ControlDevice; armed: boolean } {
   const d = delta === 0 ? 1 : delta;
-  if (tab === 'buttons' && id === 'reset') return { doc: withDevice(doc, device, { bindings: {} }), device };
+  if (id === TAB_RESET_ROW && TAB_RESET.has(tab)) {
+    if (ctx.resetArmed !== true) return { doc, device, armed: true };
+    return { doc: resetSettingsTab(tab, doc, device, ctx.systemReducedMotion === true), device, armed: false };
+  }
+  if (tab === 'buttons' && id === 'reset') {
+    return { doc: withDevice(doc, device, { bindings: {} }), device, armed: false };
+  }
   if ((tab === 'controls' || tab === 'buttons') && id === 'device') {
-    const i = CONTROL_DEVICES.indexOf(device);
-    return { doc, device: CONTROL_DEVICES[(i + d + CONTROL_DEVICES.length) % CONTROL_DEVICES.length]! };
+    const list = ctx.devices !== undefined && ctx.devices.length > 0 ? ctx.devices : CONTROL_DEVICES;
+    const i = Math.max(0, list.indexOf(device));
+    return { doc, device: list[(i + d + list.length) % list.length]!, armed: false };
   }
   const row = optionDefs(tab, device).find((r) => r.id === id);
-  return { doc: row ? row.step(doc, device, d) : doc, device };
+  return { doc: row ? row.step(doc, device, d, ctx) : doc, device, armed: false };
 }
 
 /**

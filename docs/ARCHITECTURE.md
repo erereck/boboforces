@@ -6388,3 +6388,57 @@ de chegada.
 - **Contratos:** `ViewDesc.lowCamera?` (render), `ScoreboardModel.killsLabel?` (ui), o parâmetro opcional `ladder` de
   `summarizeMatch`, `HudModel.primaryState`, `drawMatchCountdown(…, objective)`, `drawScoreboard(…, topFloor)`.
   **Custo:** primeira partida ~+7 KB.
+
+### 24.9 A primeira hora, a acessibilidade e o progresso (29/11/2026)
+
+- **O resultado** (`game/src/result-screen.ts`, `scene/result.ts`, cola em `match.ts`):
+  - A média de antes (`averageLine` sobre `stats.versus`, a conta só das partidas versus jogadas sozinho, com os
+    totais de antes do `addMatch`, da 3ª em diante) fica ao lado de "Seus números". Os totais de antes são tomados na
+    gravação única da partida (`recordMatchOnce`, §24.6).
+  - O passeio (`MatchSummary.stomp`: vitória com placar ≥ 2× o do 2º colocado e K/D ≥ 2) mostra "Fácil demais? Mais
+    difícil." e põe o foco no Mais difícil (um foco só: o passeio ganha da dica da derrota feia).
+  - O "Outro modo" (sinal `modes`, também no Sandbox) fica na fileira de cima; o "Calibrar mira" compacto (sinal
+    `calibrate`) aparece na 1ª partida, no controle ou no toque.
+  - O sofá ganha uma tabela por jogador (`localRows`, com a cor e o símbolo pelo número do jogador, `seatNum`) e um
+    título neutro quando os locais não são um time só.
+  - `resultTight` (toque ou altura ≤ 540 px) aperta a coluna: gap 4, sem respiros, no máximo 2 prêmios.
+  - `createHoverGate` esconde o ponteiro do menu até ele andar: o `menu.ts` começa com `lastPointerX = NaN`, e o hover
+    roubava o foco (a mesma causa vale para o título).
+- **O Nêmesis por bot** (`scene/nemesis.ts`): a identidade é o id mais a cópia (`botCopies` em `scene/rival-names.ts`,
+  guardada em `nemesis.slot`). A soma por tipo e o "voltou" com qualquer cópia saíram; o Nêmesis salvo na Oficina leva
+  o nome sorteado.
+- **Os nomes** (`scene/rival-names.ts`, `game/src/player-name.ts`):
+  - As cópias de fábrica repetidas ganham `rollBotName` com semente `id#cópia`; a 1ª fica com o nome do bot, e o tipo
+    aparece no Tab ("· Chill Bob", `ScoreboardModel.tag`, `scoreboard.botType`, no tamanho das regras; nunca num lugar
+    de jogador, `everHuman`). Os da Oficina continuam numerados.
+  - Offline, o jogador usa o nome do `online@1` ("Você" se vazio), editável em Ajustes › Dados; com alguém entrando no
+    meio, o "Você" do P1 vira "P1". O Online relê o perfil ao abrir.
+- **Seus números** (`stats-lines.ts`): V/D/E, K/D, assistências, o rival atual e as melhores ondas (uma por mapa). O
+  tempo das partidas abandonadas entra pelo `SceneStats.playTime` e pelo `addPlayTime`.
+- **Ajustes:**
+  - O Reduzir efeitos segue o sistema até o jogador mexer (`reduceShakeSystem`, `withSystemReducedMotion` na carga; o
+    OU com `features.reducedMotion` saiu).
+  - "Sem limite" no lugar de "60 por segundo"; Arma na mão (`video.viewmodel`); Balanço da câmera (`cameraBob` →
+    `FeelFrameSample.noBob`); "Ajustando" só com os dispositivos que existem (`controlDevices`); "Padrão desta aba" em
+    dois apertos (`resetSettingsTab`).
+  - Tamanho da HUD de 80 a 130% (`layoutHudScreen` com `hudScale`): com 2 a 4 vistas até 120%, no 2P lado a lado até
+    110% (`HUD_SCALE_STACKED_MAX`, `HUD_SCALE_SIDE_MAX`), no toque até 110% (`ctx.touchHud`).
+  - Retícula com cor e tamanho (`HudModel.crosshairColor` e `crosshairScale`).
+  - Alto contraste (`applyHudContrast` sobre a `DrawList`): as plaquinhas a 92% e o `textoBaixo` num cinza claro
+    (`0xc8d0c9`), não o branco, para o morto no Tab, o X do acerto sem dano e as granadas zeradas continuarem diferentes.
+  - Times para daltônicos (`team-colors.ts`, `COLORBLIND_TEAM_COLORS = [0, 1, 7, 4]`, por Machado: ΔE mínimo de 5,3
+    para 28,6), só entre partidas; a Personalizada compara com `positionColorIndex`, e a cor trocada que bate numa cor
+    escolhida vira a 1ª livre; a sala online manda a cor crua (`teamColorIndexRaw`) e cada aparelho remapeia
+    (`displayColorIndex`).
+- **Dicas** (`scene/tips.ts`): `tipsActive` (as 2 primeiras partidas, as 2 depois do "Rever as dicas" com `tipsSince`,
+  e sempre no Training); as dicas `weapon` e `orders`; no sofá, as dicas por vista e pelo número do jogador, com a
+  letra do Switch; a dica cede para a plaquinha do meio; o "Rever as dicas" tira só as dicas da partida (`TIP_IDS`). O
+  card da Oficina sai com `matches ≥ 1` e no sofá com 1 jogador.
+- **Novidades** (`strings.pt-BR.ts`): os 5 itens do M3 ao M12.
+- **Revisão (Opus):** nenhum achado alto; 4 médios (o nome dos Ajustes que não chegava à sala, o daltônico que travava a
+  cor do Sandbox e repetia cores, a média que somava Zombies e sofá, o alto contraste que apagava significado) e 9
+  baixos (os tetos da HUD na tela dividida, a dica sobre o aviso do meio, o "Você" para quem entra, o nome sorteado na
+  Oficina, o foco duplo, a etiqueta do Tab, as cores da sala), corrigidos antes da junção.
+- **Contratos e formatos:** `MatchRecord.versus`, `stats@1.versus` (opcional, sem migração), `SettingsContext.touchHud`,
+  `OptionDef.step` recebe `ctx`, `ScoreboardModel.tag`, `HudModel.crosshairColor/crosshairScale`. Nenhum golden mudou.
+  **Custo:** menu +0,9 KB; primeira partida ~+6 KB.

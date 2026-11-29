@@ -1738,7 +1738,7 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.save.presets.saved.map((p) => p.players?.hp)).toEqual([150]);
-    platform.tap('ArrowLeft');
+    // M13 (Q4): salvo, o foco fica na fileira, no Mudar regras ao lado (antes caía no De novo).
     platform.tap('Enter');
     expect(game.screen).toBe('custom');
     game.dispose();

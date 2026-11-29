@@ -3,7 +3,13 @@ import { builtinBot } from './bot.ts';
 import { BACKUP_FORMAT, EMPTY_PRESET_LIBRARY, LIBRARY_LIMITS, validatePresetLibrary } from './backup.ts';
 import { createBackup, validateBackup } from './backup-file.ts';
 import { MATCH_RECIPE_FORMAT, type MatchRecipe } from './match-recipe.ts';
-import { DEFAULT_SETTINGS, SETTINGS_FORMAT, SETTINGS_RANGES, validateSettings } from './settings.ts';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_FORMAT,
+  SETTINGS_RANGES,
+  validateSettings,
+  withSystemReducedMotion,
+} from './settings.ts';
 import { EMPTY_STATS, STATS_FORMAT, validateStats, zombieRecordKey } from './stats.ts';
 import { BOBO_FORMAT, DEFAULT_BOBO, validateBobo } from './bobo.ts';
 import { DEFAULT_ONLINE_PROFILE, ONLINE_PROFILE_FORMAT, validateOnlineProfile } from './online-profile.ts';
@@ -93,6 +99,7 @@ describe('settings@1', () => {
       shoulder: 'right',
       fpsCap: 60,
       split2: 'stacked',
+      viewmodel: true,
     });
     expect(r.value.accessibility).toEqual(DEFAULT_SETTINGS.accessibility);
     expect(r.value.controls.touch).toEqual(DEFAULT_SETTINGS.controls.touch);
@@ -110,6 +117,51 @@ describe('settings@1', () => {
     const odd = validateSettings({ format: SETTINGS_FORMAT, audio: { master: 14, sfx: -2, music: 6.6, mono: 'sim' } });
     expect(odd.ok && odd.value.audio).toMatchObject({ master: 10, sfx: 0, music: 7, mono: false });
     expect(odd.ok && odd.warnings.map((w) => w.path).sort()).toEqual(['audio.master', 'audio.mono', 'audio.sfx']);
+  });
+
+  it('M13 (Q4): os campos novos são opcionais (o que falta é o padrão, sem aviso) e limitados', () => {
+    const old = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as {
+      video: Record<string, unknown>;
+      accessibility: Record<string, unknown>;
+    };
+    for (const k of ['reduceShakeSystem', 'cameraBob', 'crosshairColor', 'crosshairSize', 'highContrast']) {
+      delete old.accessibility[k];
+    }
+    delete old.video['viewmodel'];
+    const r = validateSettings(old);
+    expect(r.ok && r.warnings).toEqual([]);
+    expect(r.ok && r.value).toEqual(DEFAULT_SETTINGS);
+    // Quem ligou o Reduzir efeitos à mão (antes do campo) fica com ele; quem nunca ligou segue o sistema.
+    const manual = validateSettings({ format: SETTINGS_FORMAT, accessibility: { reduceShake: true } });
+    expect(manual.ok && manual.value.accessibility.reduceShakeSystem).toBe(false);
+    const odd = validateSettings({
+      format: SETTINGS_FORMAT,
+      video: { viewmodel: 'não' },
+      accessibility: { crosshairColor: 'rainbow', crosshairSize: 9, cameraBob: false, highContrast: true },
+    });
+    expect(odd.ok && odd.value.accessibility).toMatchObject({
+      crosshairColor: 'white',
+      crosshairSize: SETTINGS_RANGES.crosshairSize.max,
+      cameraBob: false,
+      highContrast: true,
+    });
+    expect(odd.ok && odd.value.video.viewmodel).toBe(true);
+    expect(odd.ok && odd.warnings.map((w) => w.path).sort()).toEqual([
+      'accessibility.crosshairColor',
+      'accessibility.crosshairSize',
+      'video.viewmodel',
+    ]);
+  });
+
+  it('M13 (Q4): o Reduzir efeitos segue o sistema até o jogador mexer (no lugar do OU escondido)', () => {
+    const on = withSystemReducedMotion(DEFAULT_SETTINGS, true);
+    expect(on.accessibility).toMatchObject({ reduceShake: true, reduceShakeSystem: true });
+    expect(withSystemReducedMotion(DEFAULT_SETTINGS, false)).toBe(DEFAULT_SETTINGS);
+    // O jogador desligou à mão: o sistema não religa.
+    const off = { ...DEFAULT_SETTINGS, accessibility: { ...DEFAULT_SETTINGS.accessibility, reduceShakeSystem: false } };
+    expect(withSystemReducedMotion(off, true)).toBe(off);
+    // Seguindo, o sistema que desligou desliga.
+    expect(withSystemReducedMotion(on, false).accessibility.reduceShake).toBe(false);
   });
 
   it('recusa o que não é ajuste, e versão mais nova', () => {
@@ -163,6 +215,41 @@ describe('stats@1', () => {
     ]);
     expect(r.warnings.filter((w) => w.path === 'records.zombieWaves')).toHaveLength(3);
     codesKnown(r.warnings);
+  });
+
+  it('M13 (Q4): a cópia do bot do Nêmesis e o "Rever as dicas" (opcionais; estragados caem no padrão)', () => {
+    const r = validateStats({
+      format: STATS_FORMAT,
+      totals: {},
+      records: {},
+      onboarding: { tipsSince: 7 },
+      nemesis: { id: 'chill-bob', name: 'Major Toast', killedYou: 3, youKilled: 1, matches: 2, slot: 4 },
+    });
+    expect(r.ok && r.value.nemesis).toEqual({
+      id: 'chill-bob',
+      name: 'Major Toast',
+      killedYou: 3,
+      youKilled: 1,
+      matches: 2,
+      slot: 4,
+    });
+    expect(r.ok && r.value.onboarding.tipsSince).toBe(7);
+    const odd = validateStats({
+      format: STATS_FORMAT,
+      onboarding: { tipsSince: 'x' },
+      nemesis: { id: 'chill-bob', name: 'X', killedYou: 1, youKilled: 0, matches: 1, slot: 9999 },
+    });
+    expect(odd.ok && odd.value.nemesis?.slot).toBe(255);
+    expect(odd.ok && odd.value.onboarding.tipsSince).toBe(0);
+    // Revisão: a conta da média (opcional; estragada sai com aviso, sem derrubar o resto).
+    const vs = validateStats({ format: STATS_FORMAT, versus: { matches: 3, kills: 9.4, shots: -1, hits: 'x' } });
+    expect(vs.ok && vs.value.versus).toEqual({ matches: 3, kills: 9, shots: 0, hits: 0 });
+    expect(validateStats({ format: STATS_FORMAT }).ok && validateStats({ format: STATS_FORMAT })).not.toHaveProperty(
+      'value.versus',
+    );
+    const bad = validateStats({ format: STATS_FORMAT, versus: 7 });
+    expect(bad.ok && bad.warnings.map((w) => w.path)).toContain('versus');
+    codesKnown(odd.ok ? odd.warnings : []);
   });
 
   it('M3 (fase 6a): a chave do recorde: padrões preenchidos, regras e jogadores locais', () => {
