@@ -67,6 +67,7 @@ Primeira onda (em paralelo):
 2. **As miniaturas** (B): o manifesto das tomadas, os ganchos de câmera, o roteiro de captura, o `tools/thumbgen`
    (paleta e páginas), o grupo sob demanda no `size-check`, o RomFS do Switch; a captura feita e afinada.
 3. **O hub de Modos e o briefing** (C): o catálogo dos modos (puro), as telas novas, o nível que segue entre os modos.
+   - **feita em 29/11** (ARCHITECTURE §24.3): o catálogo, o hub e o briefing (ligados ao menu na fase 9).
 4. **O título, o loading e o sofá** (D): a casa nova, o loading com a ficha do mapa e a dica do modo, o sofá da web com
    Modos, o lobby do Switch.
 5. **A partida que se explica** (Q1a): o objetivo na contagem; o BoboStrike, o Gun Game, o Infection, o Paintball, o

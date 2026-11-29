@@ -6089,3 +6089,35 @@ As capturas da rodada 36, num Edge headless de verdade, acharam seis defeitos vi
   - o aliado colado na câmera: o caso real não apareceu em print depois do conserto (o caminho foi provado com o
     limiar forçado);
   - os prints que faltaram: "ABATE DUPLO" e "3 SEGUIDOS", a faixa VITÓRIA, o nascer no Ringue.
+
+## 24. M13: mais refino e a reforma dos menus
+
+Plano em `docs/PLANO_M13.md` (#86). As frentes rodam em paralelo, como no M12 (§23); a ordem dos commits é a
+de chegada.
+
+### 24.3 O hub de Modos e o briefing (29/11/2026)
+
+- **O catálogo** (`game/src/modes-catalog.ts`, puro): todas as entradas jogáveis em 6 fileiras (`HUB_CATEGORIES`:
+  continue, classics, party, survival, create, ready). Cada card de modo tem os mapas, as linhas que valem para ele
+  (`BRIEF_ROWS`: map, level, size, minutes), as durações próprias e a receita de série (a da Mais modos ou
+  `quickToPreset`: a Partida Rápida virou as linhas de cada modo). `briefRecipe(entrada, linhas, limites)` monta a
+  receita, e `cardForRecipe` generaliza o `moreCardFor` e o `modesCardFor`. O Royale Grande só aparece onde o perfil
+  aceita, com o chip "Só no PC"; o Bobo Training não tem ASSISTIR nem PERSONALIZAR.
+- **O nível que segue:** o nível escolhido num briefing vale para todos os cards de modo na sessão (sem partida, De boa);
+  as outras linhas ficam guardadas por card, e uma partida nova, jogada de qualquer lugar, puxa o nível e as linhas do
+  card dela. Os cards do Continuar e dos Prontos jogam a receita como foi (os níveis misturados ficam); só um nível
+  escolhido no briefing põe todos os bots nele.
+- **As telas** (`ui/src/screens/modes-hub.ts` e `briefing.ts`) medem o alvo com as fontes (`hubMetrics`,
+  `briefingMetrics`, guardadas por tamanho de tela). Os cards por fileira saem do nome mais largo no piso de texto (6 em
+  1280×720, 5 em 640×360); a fileira que não cabe quebra em outra linha; a vitrine é uma árvore à parte, animada por
+  `motion.ts` quando o card muda. Um card é um botão do tamanho dele com a miniatura (`mode:<id>`) por cima e a faixa da
+  cor da categoria; os nomes longos são cortados com "…". O briefing tem a imagem do mapa a 3× (encolhe se faltar
+  lugar), a tira dos mapas, as linhas (LB/RB também trocam o mapa), o resumo, a ajuda da linha com o foco, e VOLTAR ·
+  PERSONALIZAR · ASSISTIR · COMEÇAR com o foco no COMEÇAR (o ASSISTIR é o Aquário daquela partida).
+- **O fluxo** `createModesHubFlow` (`game/src/modes-hub.ts`, no pedaço `editors`) devolve play/watch/custom/surprise/
+  back; o + é do `game` (`start()`). O teto da linha Bots é o do perfil com os assentos do sofá (`ModesHubDeps.seats`).
+  A rolagem das fileiras com o dedo ficou de fora (as fileiras quebram em linhas e a coluna rola pelo foco).
+- **Revisão (Opus):** 1 achado alto (os cards do Continuar punham todos os bots num nível só, mesmo sem mexer), 5 médios
+  (o hub não acompanhava partidas de fora, nomes longos estourando, testes lentos, o treino indo para os recentes pela
+  Personalizada, o teto de bots no sofá) e 8 baixos, corrigidos antes da junção.
+- **Custo:** o pedaço `editors` +9,4 KB (a primeira partida conta com ele). Nenhum golden mudou.

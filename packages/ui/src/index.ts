@@ -25,6 +25,9 @@ export * from './screens/tabbed.ts';
 export * from './screens/surprise.ts';
 export * from './screens/quick-match.ts';
 export * from './screens/modes.ts';
+// M13 (frente C): o hub de Modos e o briefing (só o pedaço dos editores usa).
+export * from './screens/modes-hub.ts';
+export * from './screens/briefing.ts';
 export * from './screens/custom-match.ts';
 export * from './screens/news.ts';
 export * from './screens/rotate.ts';

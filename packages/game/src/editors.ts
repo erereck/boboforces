@@ -39,3 +39,5 @@ export { createSurpriseFlow, surpriseTree } from './surprise.ts';
 // M9 (fase 0): os Ajustes do menu inteiros (o menu da web estava no teto de 350 KB).
 export { createSettingsFlow } from './settings-flow.ts';
 export { shareCodeFromHash } from '@boboforces/format';
+// M13 (frente C): o hub de Modos e o briefing (o catálogo dos modos e o fluxo; a frente E liga no `game.ts`).
+export { createModesHubFlow, type ModesHubFlow, type ModesHubOutcome } from './modes-hub.ts';

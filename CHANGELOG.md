@@ -12,6 +12,10 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   jogo, o título como casa, o hub de Modos em fileiras por categoria no lugar da Mais modos e da Partida Rápida, o
   briefing de cada modo) e mais uma rodada de refino (a partida que se explica, o jogo junto, os editores, a primeira
   hora e a acessibilidade, o toque e a mira, o mundo), em frentes paralelas. Perguntas AN1–AN6 no padrão.
+- **O hub de Modos e o briefing (fase 3):** os 17 modos em fileiras por categoria (Continuar, Clássicos, Festa,
+  Sobrevivência, Criar e treinar, Prontos), com uma vitrine do card em foco e um briefing por modo com mapa, nível, bots
+  e duração, e os botões Voltar, Personalizar, Assistir e Começar; o nível dos bots escolhido vale para todos os modos.
+  (O hub entra no menu na fase de integração.)
 
 ### M12: o refino (fechado em 28/11/2026)
 
