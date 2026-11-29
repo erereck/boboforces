@@ -36,6 +36,10 @@ export interface PageDebugApi {
   setFrozen(frozen: boolean): void;
   showFontSpecimen(on: boolean): void;
   whenReady(frames?: number): Promise<void>;
+  /** M13 (as miniaturas): a pose livre da vista 0 (`group` = a câmera `print:*` cujos manequins aparecem). */
+  setCameraPose?(x: number, y: number, z: number, yaw: number, pitch: number, fovYDeg: number, group?: string): boolean;
+  /** M13 (as miniaturas): anda a sim e congela exatamente no tick pedido; resolve com o tick. */
+  freezeAtTick?(tick: number, speed?: number): Promise<number>;
 }
 
 export interface PageViewStats {

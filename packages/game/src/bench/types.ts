@@ -204,6 +204,20 @@ export interface GameDebugApi {
    * `null` desliga. `false` se o manequim ou o clipe não existe.
    */
   setFigureClip(clip: FigureClipFrame | null): boolean;
+  /**
+   * M13 (frente B, as miniaturas da UI): fixa a vista 0 numa pose livre, como uma câmera nomeada (sem HUD, sem arma),
+   * em metros e radianos na convenção da `MapCamera` (`yaw` 0 olha para −Z; `pitch` + = para cima); `fovYDeg` 0 = o
+   * FOV do jogo. `group`: o nome de uma câmera `print:*` cujos manequins de print aparecem junto (a fila
+   * `print:linha-frente`, o par `print:close-1m`…); sem ele, só os de sempre (a vitrine). `setCamera(null)` volta ao
+   * jogador. `false` com número inválido (aí nada muda).
+   */
+  setCameraPose(x: number, y: number, z: number, yaw: number, pitch: number, fovYDeg: number, group?: string): boolean;
+  /**
+   * M13 (frente B): anda a sim a `speed`× o relógio (1..16; padrão 4) e congela EXATAMENTE no tick `tick` (como o
+   * `setFrozen(true)`): a mesma receita com a mesma semente dá o mesmo quadro em qualquer máquina. Resolve com o tick em
+   * que parou (o atual, se ele já passou; −1 se outro pedido tomou o lugar ou a cena acabou).
+   */
+  freezeAtTick(tick: number, speed?: number): Promise<number>;
 }
 
 /** Pose de manequim (`MapMannequin.pose`): `aim` = em pé mirando (ADS); `slide` = o deslize "carrinho". */

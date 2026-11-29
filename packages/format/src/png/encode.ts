@@ -127,3 +127,80 @@ export function encodePng(image: RgbaImage, options: PngEncodeOptions = {}): Uin
   chunk('IEND', new Uint8Array(0));
   return png;
 }
+
+/**
+ * M13 (as miniaturas da UI): imagem de paleta, um índice por pixel. O `decodePng` devolve o RGBA de sempre (a paleta e
+ * o tRNS resolvidos), então quem lê não muda.
+ */
+export interface IndexedImage {
+  readonly width: number;
+  readonly height: number;
+  /** `width * height` índices na paleta, linha a linha de cima para baixo. */
+  readonly indices: Uint8Array;
+  /** RGB de cada cor (`3 × cores` bytes, 1..256 cores). */
+  readonly palette: Uint8Array;
+  /**
+   * Alfa das primeiras cores (o chunk tRNS; as que faltam são opacas). Ausente ou vazio = tudo opaco. Ponha as cores
+   * com alfa no começo da paleta: o tRNS só cobre um prefixo dela.
+   */
+  readonly alpha?: Uint8Array;
+}
+
+/**
+ * M13: PNG de paleta (tipo 3, 8 bits por índice, sem entrelaçamento), com PLTE e o tRNS quando há alfa. Filtro 0 em
+ * toda linha (a especificação recomenda "nenhum" para paleta: o índice não é grandeza contínua). Determinístico: a
+ * mesma imagem gera sempre os mesmos bytes (sem data, gama ou texto). Usado nas páginas das miniaturas (`thumbgen`):
+ * 128 cores por página saem com ~40% do RGB.
+ */
+export function encodeIndexedPng(image: IndexedImage, options: Pick<PngEncodeOptions, 'level'> = {}): Uint8Array {
+  const { width, height, indices, palette } = image;
+  const alpha = image.alpha ?? new Uint8Array(0);
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    throw new Error(`PNG: dimensões inválidas (${width}×${height})`);
+  }
+  if (width > PNG_MAX_SIDE || height > PNG_MAX_SIDE) throw new Error(`PNG: lado acima de ${PNG_MAX_SIDE}`);
+  if (indices.length !== width * height) throw new Error('PNG: indices precisa ter width × height bytes');
+  const colors = palette.length / 3;
+  if (!Number.isInteger(colors) || colors < 1 || colors > 256)
+    throw new Error('PNG: paleta precisa ter 1..256 cores RGB');
+  if (alpha.length > colors) throw new Error('PNG: alfa com mais entradas que a paleta');
+  for (let i = 0; i < indices.length; i++) {
+    if (indices[i]! >= colors) throw new Error(`PNG: índice ${indices[i]} fora da paleta de ${colors} cores`);
+  }
+  const raw = new Uint8Array((width + 1) * height);
+  for (let y = 0; y < height; y++) raw.set(indices.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);
+  const idat = zlibSync(raw, { level: options.level ?? 9 });
+
+  // O tRNS só leva o prefixo até a última cor não opaca (as seguintes são opacas por definição).
+  let trnsLength = alpha.length;
+  while (trnsLength > 0 && alpha[trnsLength - 1] === 255) trnsLength--;
+  const total =
+    PNG_SIGNATURE.length +
+    (12 + 13) +
+    (12 + palette.length) +
+    (trnsLength > 0 ? 12 + trnsLength : 0) +
+    (12 + idat.length) +
+    12;
+  const png = new Uint8Array(total);
+  png.set(PNG_SIGNATURE, 0);
+  let o = PNG_SIGNATURE.length;
+  const chunk = (name: string, body: Uint8Array): void => {
+    writeU32(png, o, body.length);
+    for (let i = 0; i < 4; i++) png[o + 4 + i] = name.charCodeAt(i);
+    png.set(body, o + 8);
+    const crc = (crc32Update(0xffffffff, png, o + 4, o + 8 + body.length) ^ 0xffffffff) >>> 0;
+    writeU32(png, o + 8 + body.length, crc);
+    o += 12 + body.length;
+  };
+  const ihdr = new Uint8Array(13);
+  writeU32(ihdr, 0, width);
+  writeU32(ihdr, 4, height);
+  ihdr[8] = 8;
+  ihdr[9] = PNG_COLOR_TYPE.palette;
+  chunk('IHDR', ihdr);
+  chunk('PLTE', palette);
+  if (trnsLength > 0) chunk('tRNS', alpha.subarray(0, trnsLength));
+  chunk('IDAT', idat);
+  chunk('IEND', new Uint8Array(0));
+  return png;
+}

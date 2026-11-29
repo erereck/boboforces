@@ -1,6 +1,7 @@
 // Gancho de depuração da casca web (`window.__bfDebug`). Só a casca toca no `window`: o teste de fumaça, os prints
 // automáticos (`scripts/prints.ts`), o bench do PC (`scripts/bench.ts`) e o console leem o estado do jogo por aqui,
 // sem tocar no código compartilhado. Nada disso existe no Switch.
+import type { MatchRecipe } from '@boboforces/format';
 import type { BenchConfig, GameDebugApi, GameHandle } from '@boboforces/game';
 import type { MemoryUsage } from '@boboforces/platform-api';
 import type { BenchReportSink, ReportDelivery } from './bench/report.ts';
@@ -35,6 +36,33 @@ export interface WebDebugHook {
   log(maxLines?: number): readonly string[];
   /** M5 (fase 4e): a sala do Online aberta agora (o teste das duas abas, `npm run online:web`); `null` fora dela. */
   readonly online: WebOnlineState | null;
+  /**
+   * M13 (frente B, as miniaturas da UI): joga uma receita do título (`GameHandle.playForPrint`), com a semente dada e,
+   * com `spectate`, no Aquário; o `scripts/miniaturas.ts` espera o `print` ficar pronto, congela no tick
+   * (`print.freezeAtTick`), põe a câmera (`print.setCameraPose`) e tira o print. `false` fora do título.
+   */
+  playForPrint(recipe: MatchRecipe, options?: { readonly spectate?: boolean; readonly seed?: number }): boolean;
+  /**
+   * M13 (frente B): os bobos e zumbis vivos agora na sim (pés em metros, yaw, time, tipo e vida), para o roteiro das
+   * miniaturas achar onde está a ação no tick congelado. Vazio fora da partida.
+   */
+  actors(): readonly WebActor[];
+}
+
+/** Um bobo ou zumbi vivo (`WebDebugHook.actors`). */
+export interface WebActor {
+  readonly index: number;
+  /** `ENTITY_KIND` da sim (1 = bobo, 6 = zumbi…). */
+  readonly kind: number;
+  readonly team: number;
+  readonly controller: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly health: number;
+  /** Bits de `ENTITY_FLAG` (morto = 128, atirando = 32…). */
+  readonly flags: number;
 }
 
 /** O estado da sala que o teste das duas abas lê. */
@@ -104,6 +132,29 @@ export function createDebugHook(sources: DebugHookSources): WebDebugHook {
         mySlot: room.mySlot,
         members: room.view?.members.length ?? 0,
       };
+    },
+    playForPrint: (recipe, options) => game.playForPrint?.(recipe, options) ?? false,
+    actors() {
+      const v = game.match?.sim.view();
+      if (!v) return [];
+      const out: WebActor[] = [];
+      for (let i = 0; i < v.count; i++) {
+        // Só bobos e zumbis (projéteis, portas, gatilhos e coletáveis ficam de fora).
+        if (v.alive[i] !== 1 || (v.kind[i] !== 1 && v.kind[i] !== 6)) continue;
+        out.push({
+          index: i,
+          kind: v.kind[i]!,
+          team: v.team[i]!,
+          controller: v.controller[i]!,
+          x: v.position[i * 3]!,
+          y: v.position[i * 3 + 1]!,
+          z: v.position[i * 3 + 2]!,
+          yaw: v.yaw[i]!,
+          health: v.health[i]!,
+          flags: v.flags[i]!,
+        });
+      }
+      return out;
     },
   };
 }

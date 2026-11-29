@@ -3,7 +3,7 @@ import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { crc32 } from './crc32.ts';
 import { decodePng, PngError } from './decode.ts';
-import { encodePng } from './encode.ts';
+import { encodeIndexedPng, encodePng } from './encode.ts';
 import { PNG_SIGNATURE } from './types.ts';
 
 function ascii(s: string): Uint8Array {
@@ -239,5 +239,58 @@ describe('decodePng: erros', () => {
       ['IEND', new Uint8Array(0)],
     ]);
     expect(() => decodePng(short)).toThrow(PngError);
+  });
+});
+
+describe('encodeIndexedPng (M13: as páginas das miniaturas)', () => {
+  const palette = Uint8Array.from([0, 0, 0, 255, 0, 0, 0, 255, 0, 10, 20, 30]);
+
+  it('ida e volta pelo decodificador: os índices viram as cores da paleta', () => {
+    const rng = createRng(13);
+    const width = 23;
+    const height = 7;
+    const indices = new Uint8Array(width * height);
+    for (let i = 0; i < indices.length; i++) indices[i] = Math.floor(rng.next() * 4);
+    const png = encodeIndexedPng({ width, height, indices, palette });
+    expect(png[25]).toBe(3); // tipo de cor 3 (paleta) no IHDR
+    const back = decodePng(png);
+    expect([back.width, back.height]).toEqual([width, height]);
+    for (let i = 0; i < indices.length; i++) {
+      const c = indices[i]! * 3;
+      expect([...back.data.subarray(i * 4, i * 4 + 4)]).toEqual([palette[c], palette[c + 1], palette[c + 2], 255]);
+    }
+  });
+
+  it('o alfa vai no tRNS só até a última cor não opaca', () => {
+    const indices = Uint8Array.from([0, 1, 2, 3]);
+    const png = encodeIndexedPng({ width: 2, height: 2, indices, palette, alpha: Uint8Array.from([0, 255, 255]) });
+    const d = decodePng(png).data;
+    expect([d[3], d[7], d[11], d[15]]).toEqual([0, 255, 255, 255]);
+    expect(String.fromCharCode(...png).includes('tRNS')).toBe(true);
+    // Tudo opaco: sem tRNS.
+    const opaque = encodeIndexedPng({ width: 2, height: 2, indices, palette, alpha: Uint8Array.from([255, 255]) });
+    expect(String.fromCharCode(...opaque).includes('tRNS')).toBe(false);
+  });
+
+  it('determinístico e menor que o RGB numa imagem de poucas cores', () => {
+    const width = 64;
+    const height = 32;
+    const indices = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) indices[y * width + x] = (x >> 3) & 3;
+    const a = encodeIndexedPng({ width, height, indices, palette });
+    expect([...encodeIndexedPng({ width, height, indices, palette })]).toEqual([...a]);
+    expect(a.length).toBeLessThan(encodePng(decodePng(a), { dropOpaqueAlpha: true }).length);
+  });
+
+  it('recusa índice fora da paleta, paleta vazia e tamanhos errados', () => {
+    const one = new Uint8Array(1);
+    expect(() => encodeIndexedPng({ width: 2, height: 1, indices: Uint8Array.from([0, 4]), palette })).toThrow(
+      /fora da paleta/,
+    );
+    expect(() => encodeIndexedPng({ width: 1, height: 1, indices: one, palette: new Uint8Array(0) })).toThrow(/paleta/);
+    expect(() => encodeIndexedPng({ width: 2, height: 2, indices: new Uint8Array(3), palette })).toThrow(/indices/);
+    expect(() => encodeIndexedPng({ width: 1, height: 1, indices: one, palette, alpha: new Uint8Array(5) })).toThrow(
+      /alfa/,
+    );
   });
 });

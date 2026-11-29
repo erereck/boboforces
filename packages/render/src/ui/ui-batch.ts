@@ -7,7 +7,8 @@ import { DRAW_FLOATS_PER_COMMAND, DRAW_OP, type DrawList } from '@boboforces/ui'
  *
  * Vértice: 12 floats (`UI_FLOATS_PER_VERTEX`) + cor RGBA8 num buffer à parte.
  *   0-1 posição (px do alvo) · 2-3 uv (sprite/glifo) ou coordenada local em px (retângulo)
- *   4-7 data0: modo, camada, (retângulo: largura, altura | glifo: faixa MSDF em px de tela)
+ *   4-7 data0: modo, camada, (retângulo: largura, altura | glifo: faixa MSDF em px de tela | sprite: largura e
+ *       altura da página em texels)
  *   8-11 data1: retângulo: chanfro, contorno, faixa zebrada, 0
  */
 
@@ -172,6 +173,9 @@ export function buildUiBatch(list: DrawList, atlas: UiAtlasInfo | null, batch: U
       layer = atlas.spriteBase + (textures[i] as number);
       if (layer >= atlas.layers) continue;
       mode = UI_MODE.sprite;
+      // M13 (frente A): o tamanho da página em texels, para o filtro nítido do shader (sem `textureSize`).
+      d2 = atlas.width;
+      d3 = atlas.height;
     } else continue;
 
     // Recorte na CPU: corta o quad e interpola uv/coordenada local na mesma proporção.

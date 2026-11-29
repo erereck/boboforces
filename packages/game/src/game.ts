@@ -82,6 +82,7 @@ import {
   type UiFonts,
 } from '@boboforces/ui';
 import { loadGameAssets } from './assets.ts';
+import type { UiThumbsLoader } from './thumbs.ts';
 import type { BenchConfig, GameDebugApi, TestItem, TestRunner } from './bench/types.ts';
 import type { SceneDriver } from './scene/scene-driver.ts';
 import type { EndSeat, LocalSeat } from './scene/seats.ts';
@@ -293,6 +294,12 @@ export interface GameHandle extends Disposable {
    * receber abre quando o jogador estiver no título (no meio da partida, ao sair dela).
    */
   receiveLink(hash: string): void;
+  /**
+   * M13 (frente B, as miniaturas da UI): joga a receita agora, do título, com a semente dada (a mesma semente repete a
+   * partida: a sim é determinística) e, com `spectate`, no Aquário (só bots). Não vira a última partida. Só para os
+   * scripts de captura (`scripts/miniaturas.ts`, pelo `window.__bfDebug`); `false` fora do título.
+   */
+  playForPrint?(recipe: MatchRecipe, options?: { readonly spectate?: boolean; readonly seed?: number }): boolean;
   /** M2 (fase 7b): os contadores do mixer e o estado do contexto (`'none'` sem áudio), para o F2 e os scripts. */
   readonly audio: {
     readonly stats: MixerStats;
@@ -929,6 +936,8 @@ export function startGame(deps: GameDeps): GameHandle {
   let runner: TestRunner | null = null;
   const testModel = createTestScreenModel();
   let matches = 0;
+  /** M13 (frente B): a semente pedida pelo `playForPrint` (vale para a próxima cena só). */
+  let printSeed: number | null = null;
   let frames = 0;
   let frameHandle = -1;
   /** Timestamp do rAF do frame anterior (-1 antes do primeiro). */
@@ -1338,7 +1347,7 @@ export function startGame(deps: GameDeps): GameHandle {
       kind,
       bench,
       benchWarnings: bench ? (deps.benchWarnings ?? []) : [],
-      seed: online ? online.seed : bench ? bench.seed : (0x6b0b0 + matches * 0x9e37) >>> 0,
+      seed: online ? online.seed : bench ? bench.seed : (printSeed ?? 0x6b0b0 + matches * 0x9e37) >>> 0,
       convention,
       device: p1 ? p1.kind : menuInput.lastDevice,
       gamepad: p1?.kind === 'gamepad' ? p1.index : menuInput.lastGamepad,
@@ -1348,6 +1357,7 @@ export function startGame(deps: GameDeps): GameHandle {
       ...(online ? { online: online.session } : {}),
       ...(spectate ? { spectate: true } : {}),
     };
+    printSeed = null;
     playingOnline = online !== null;
     screen = 'scene';
     pendingLoading.current = 0;
@@ -1436,6 +1446,8 @@ export function startGame(deps: GameDeps): GameHandle {
     scene?.dispose();
     scene = null;
     pendingScene = null;
+    // M13 (frente A): as miniaturas que chegaram durante a partida entram agora.
+    thumbs?.flush();
     if (playingOnline) {
       // M5 (fase 4c): da partida online, de volta à sala (o amigo que saiu pela pausa sai dela).
       playingOnline = false;
@@ -1991,6 +2003,27 @@ export function startGame(deps: GameDeps): GameHandle {
     checkMenuReady();
   }
 
+  /**
+   * M13 (frente A): as miniaturas da UI chegam depois do menu, pelo carregador do pedaço das telas de edição (fora do
+   * chunk do menu), e trocam o atlas (a cena recebe pelo `swapRenderer`). Com a partida rodando, esperam o
+   * `leaveScene`. O bench mede sem elas (o upload do atlas no meio do loading mudaria o `loading_ms`).
+   */
+  let thumbs: UiThumbsLoader | null = null;
+  function startThumbs(): void {
+    if (disposed || !editors || deps.bench) return;
+    thumbs ??= editors.createUiThumbsLoader(
+      platform.assets,
+      () => uiAtlas,
+      (atlas) => {
+        uiAtlas = atlas;
+        renderer.setUiAtlas(atlas);
+      },
+      log,
+      () => scene?.phase === 'running',
+    );
+    thumbs.start();
+  }
+
   /** O primeiro frame do título (ou do aviso de retrato por cima dele): o splash da casca pode sair. */
   function checkMenuReady(): void {
     if (menuReady || screen !== (localEdition ? 'couch' : 'title')) return;
@@ -2000,6 +2033,7 @@ export function startGame(deps: GameDeps): GameHandle {
     void startSoundFiles();
     pickAutoQuality();
     loadEditors();
+    void editorsPromise?.then(startThumbs);
     // M5 (fase 4d): aberto por um link de sala: direto no Entrar.
     if (deps.onlineLink !== undefined && deps.loadOnline) openOnline(deps.onlineLink);
 
@@ -2090,6 +2124,13 @@ export function startGame(deps: GameDeps): GameHandle {
       }
       pendingShareLink = hash;
     },
+    playForPrint(recipe, options = {}): boolean {
+      if (disposed || screen !== 'title') return false;
+      printSeed = options.seed ?? null;
+      playingPreset = recipe;
+      requestScene('play', null, recipe, false, null, options.spectate === true);
+      return true;
+    },
     get audio() {
       return { stats: mixer.stats, state: mixer.context?.state ?? 'none', sounds: soundCount, music: mixer.music };
     },
@@ -2105,6 +2146,7 @@ export function startGame(deps: GameDeps): GameHandle {
       onlineFlow?.dispose();
       onlineFlow = null;
       if (wantsLock) hooks.releasePointerLock?.();
+      thumbs?.dispose();
       renderer.setUiAtlas(null);
       renderer.dispose();
       setMenuSoundSink(null);

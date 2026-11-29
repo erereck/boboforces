@@ -137,10 +137,21 @@ export interface ButtonNode extends NodeBase {
   readonly focusOverride?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', string>>>;
 }
 
+/**
+ * M13 (frente A): uma miniatura ou um ícone do registro de sprites da UI (`sprites.ts`), pelo id (`mode:<card>`,
+ * `map:<mapa>`, `dest:<destino>`, `icon:<categoria>`). Sem `width`/`height`, mede 168×84 (miniatura) ou 16×16 (ícone);
+ * com um só, o outro segue a proporção. Enquanto a página não chegou (ou o id não existe): a chapa com `fallback` no
+ * meio (o losango sem ele), do mesmo tamanho: a tela não pula quando a miniatura chega.
+ */
 export interface SpriteNode extends NodeBase {
   readonly kind: 'sprite';
   readonly sprite: string;
+  /** Tinta multiplicada (0xRRGGBBAA; padrão branco = a imagem como é). */
   readonly color?: number;
+  /** Id do ícone no meio da chapa enquanto a miniatura falta (o ícone da categoria, `icon:<categoria>`). */
+  readonly fallback?: string;
+  /** Cor do ícone (ou do losango) da chapa. */
+  readonly fallbackColor?: number;
 }
 
 export type UiNode = BoxNode | StackNode | TextNode | ButtonNode | SpriteNode;

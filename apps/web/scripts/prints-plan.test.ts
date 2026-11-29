@@ -103,6 +103,9 @@ const GAME_DEBUG_MEMBERS = {
   setFrozen: true,
   showFontSpecimen: true,
   whenReady: true,
+  // M13 (as miniaturas).
+  setCameraPose: true,
+  freezeAtTick: true,
 } as const satisfies Record<CoreMembers, true>;
 
 const scenes = (plan: readonly PrintShot[]): SceneShot[] => plan.filter((p): p is SceneShot => p.page === 'scene');

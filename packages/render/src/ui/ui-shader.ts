@@ -30,7 +30,38 @@ void main() {
 }
 `;
 
-export const UI_FRAGMENT_SHADER = /* glsl */ `
+/**
+ * M13 (frente A): o filtro dos sprites (as miniaturas de pixel-art). `sharp`: "sharp bilinear" por `fwidth` (dentro
+ * do texel, amostra o centro dele; na costura entre dois texels, mistura numa faixa de 1 px de TELA pelo LINEAR do
+ * atlas): nítido em qualquer escala, sem o serrilhado do nearest na escala fracionária e sem mudar o filtro das
+ * fontes (MSDF pede LINEAR). As derivadas já rodam no Eden (`dFdx` dos blocos). Reserva, se o `fwidth` falhar no
+ * Switch: `nearest` (`texelFetch`, o texel inteiro; serrilha um pouco fora da escala inteira).
+ */
+export type UiSpriteFilter = 'sharp' | 'nearest';
+export const UI_SPRITE_FILTER: UiSpriteFilter = 'sharp';
+
+// As derivadas ficam no topo do `main`, fora de qualquer desvio (fluxo uniforme), e só no `sharp`: a reserva não
+// usa `fwidth` nenhum. Dentro do desvio do sprite, `textureLod` (nível 0) e `texelFetch` não pedem derivada.
+const SPRITE_DERIVATIVES: Record<UiSpriteFilter, string> = {
+  sharp: /* glsl */ `
+  vec2 uvWidth = fwidth(vUv);`,
+  nearest: '',
+};
+
+const SPRITE_SAMPLE: Record<UiSpriteFilter, string> = {
+  sharp: /* glsl */ `
+    vec2 t = vUv * vData0.zw;
+    vec2 seam = floor(t + 0.5);
+    t = seam + clamp((t - seam) / max(uvWidth * vData0.zw, vec2(1e-4)), -0.5, 0.5);
+    color *= textureLod(atlas, vec3(t / vData0.zw, layer), 0.0);`,
+  nearest: /* glsl */ `
+    vec2 t = clamp(floor(vUv * vData0.zw), vec2(0.0), vData0.zw - 1.0);
+    color *= texelFetch(atlas, ivec3(ivec2(t), int(layer)), 0);`,
+};
+
+/** O fragment shader da UI com o filtro de sprite pedido (o jogo usa `UI_FRAGMENT_SHADER`; os testes, os dois). */
+export function uiFragmentShader(filter: UiSpriteFilter): string {
+  return /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
 
@@ -51,7 +82,7 @@ float median3(vec3 s) {
 
 void main() {
   vec4 color = vColor;
-  float layer = floor(vData0.y + 0.5);
+  float layer = floor(vData0.y + 0.5);${SPRITE_DERIVATIVES[filter]}
   if (vData0.x < 0.5) {
     // Retângulo: vUv é a coordenada local em px; distância à borda (positiva dentro), com o chanfro de 45°.
     vec2 p = vUv;
@@ -71,7 +102,7 @@ void main() {
     }
     color.a *= a;
   } else if (vData0.x < 1.5) {
-    color *= texture(atlas, vec3(vUv, layer));
+    // Sprite: vData0.zw = tamanho da página em texels (o ui-batch põe).${SPRITE_SAMPLE[filter]}
   } else {
     // MSDF: mediana dos 3 canais; vData0.z = faixa de distância em px de tela.
     float sd = median3(texture(atlas, vec3(vUv, layer)).rgb) - 0.5;
@@ -81,3 +112,6 @@ void main() {
   fragColor = color;
 }
 `;
+}
+
+export const UI_FRAGMENT_SHADER = uiFragmentShader(UI_SPRITE_FILTER);

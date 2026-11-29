@@ -33,6 +33,11 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   aviso quando o mapa corta bots, "Voltar ao padrão" e um rascunho que não se perde; a Oficina ganhou "+ Novo bot",
   "Jogar contra" e "Colar código"; o Laboratório explica cada linha; o Surpreenda-me lembra o sorteio e volta ao
   anterior no LB; e o Meu Bobo ganhou Desfazer, a câmera na cabeça, o giro à mão e a linha Girar.
+- **As miniaturas (fases 1 e 2):** cada modo, mapa e destino dos menus ganhou uma miniatura tirada do próprio jogo
+  (168×84, pixel nítido em qualquer escala): 36 imagens em 4 páginas de paleta (155 KB, baixadas depois do menu, sem
+  atrasar o JOGAR; enquanto chegam, cada card mostra uma placa com o ícone da categoria no mesmo lugar, para nada
+  pular), feitas por um roteiro que joga cada partida no Edge, congela no tick exato e posiciona a câmera, e que avisa
+  quando um mapa muda e a imagem envelhece.
 
 ### M12: o refino (fechado em 28/11/2026)
 

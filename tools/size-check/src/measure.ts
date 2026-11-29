@@ -9,6 +9,7 @@ import {
   ON_DEMAND_ASSETS,
   ON_DEMAND_CODE,
   RETIRED_ASSETS,
+  THUMB_FILES,
   UI_FONT_FILES,
   type Budget,
   type BudgetId,
@@ -56,6 +57,8 @@ export interface DistReport {
   readonly retired: FileGroup;
   /** Assets sob demanda (só contam no build inteiro). */
   readonly onDemand: readonly FileSize[];
+  /** M13 (frente B): as miniaturas da UI (`THUMB_FILES`, sob demanda; o orçamento `thumbs`). */
+  readonly thumbs: FileGroup;
   readonly total: number;
   readonly largest: FileSize | null;
 }
@@ -202,6 +205,7 @@ export function measureDist(dir: string): DistReport {
     },
     retired: group(retired),
     onDemand,
+    thumbs: group(files.filter((f) => THUMB_FILES.test(f.path))),
     total: sum(files),
     largest,
   };
@@ -236,6 +240,7 @@ export function checkBudgets(report: DistReport, budgets: readonly Budget[] = BU
     construto: report.groups.construto.total,
     textures: report.groups.textures.total,
     sounds: report.groups.sounds.total,
+    thumbs: report.thumbs.total,
     total: report.total,
     largest: report.largest?.transfer ?? 0,
   };
@@ -304,6 +309,7 @@ export function formatReport(report: DistReport, results: readonly BudgetResult[
     list('Primeira partida: texturas', report.groups.textures.files);
     list('Primeira partida: sons', report.groups.sounds.files);
     list('Aposentados pelo porte do boneco (#56)', report.retired.files);
+    list('Miniaturas da UI (sob demanda)', report.thumbs.files);
     list('Sob demanda', report.onDemand);
     list('Todos os arquivos', report.files);
   }

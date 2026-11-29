@@ -25,8 +25,9 @@ import { UI_FRAGMENT_SHADER, UI_VERTEX_SHADER } from './ui-shader.ts';
 
 /**
  * Backend three da DrawList (tecnico.md §9), no formato da costura `UiPassFactory` do renderer: um
- * `RawShaderMaterial` GLSL3, uma malha de quads dinâmica e um `DataArrayTexture` com as fontes MSDF (e, no futuro, as
- * páginas de sprites). 1 draw call por viewport. Viewport e scissor já chegam aplicados pelo renderer.
+ * `RawShaderMaterial` GLSL3, uma malha de quads dinâmica e um `DataArrayTexture` com as fontes MSDF e, depois delas,
+ * as páginas das miniaturas (M13: `withSpritePages` do `ui`; o filtro continua LINEAR e o sprite fica nítido pelo
+ * shader). 1 draw call por viewport. Viewport e scissor já chegam aplicados pelo renderer.
  *
  * Uso: `createRenderer(surface, opts, (three) => (ui = createMsdfUiPass(three)))` e depois `ui.setAtlas(atlas)`.
  */

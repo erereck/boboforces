@@ -1,0 +1,167 @@
+{
+  "dest:meu-bobo": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "102c18464f456259"
+  },
+  "dest:oficina": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "3bedbdf51fd7fbea"
+  },
+  "dest:online": {
+    "map": "moonbase",
+    "mapHash": "e865a8f67254d521",
+    "shotHash": "3def2e9f20d63076"
+  },
+  "dest:sofa": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "d0b9c2631a7488e6"
+  },
+  "map:airbase": {
+    "map": "airbase",
+    "mapHash": "e8c557407e89424b",
+    "shotHash": "88bba4825645f2c6"
+  },
+  "map:archipelago": {
+    "map": "archipelago",
+    "mapHash": "22b32dcf0381e85c",
+    "shotHash": "3c60297ee97fa684"
+  },
+  "map:base": {
+    "map": "base",
+    "mapHash": "c7e3665fa9aefb7b",
+    "shotHash": "061aa2fc55206155"
+  },
+  "map:construction": {
+    "map": "construction",
+    "mapHash": "c7958899de8211e0",
+    "shotHash": "bd1e89b7013e587a"
+  },
+  "map:construto": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "31c7e6b20ae58594"
+  },
+  "map:farm": {
+    "map": "farm",
+    "mapHash": "c7c4841c1ed3af28",
+    "shotHash": "e4d361e3dbc72c09"
+  },
+  "map:island": {
+    "map": "island",
+    "mapHash": "aaeeae70501a6fa5",
+    "shotHash": "23202d6af524570c"
+  },
+  "map:moonbase": {
+    "map": "moonbase",
+    "mapHash": "e865a8f67254d521",
+    "shotHash": "ddcb76b1f184db15"
+  },
+  "map:paint-hall": {
+    "map": "paint-hall",
+    "mapHash": "5848819fd9fea862",
+    "shotHash": "410d96d945825637"
+  },
+  "map:port": {
+    "map": "port",
+    "mapHash": "e7b066eca1e09407",
+    "shotHash": "ba4691bd43ce7fe4"
+  },
+  "map:posto": {
+    "map": "posto",
+    "mapHash": "e8f4e6b56f9130aa",
+    "shotHash": "fc929607c6ff04e6"
+  },
+  "map:ringue": {
+    "map": "ringue",
+    "mapHash": "81263740f390741f",
+    "shotHash": "672a17a8d31e4733"
+  },
+  "mode:chaos": {
+    "map": "moonbase",
+    "mapHash": "e865a8f67254d521",
+    "shotHash": "e1eb60f57c89364b"
+  },
+  "mode:gunGame": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "c5a99db8ac6e03a0"
+  },
+  "mode:infection": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "b953e8cb548bed9a"
+  },
+  "mode:juggernaut": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "ec8c1642ffcef394"
+  },
+  "mode:juggernautFixed": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "fb0533ff03639e86"
+  },
+  "mode:paintball": {
+    "map": "paint-hall",
+    "mapHash": "5848819fd9fea862",
+    "shotHash": "39d778f091fcc03b"
+  },
+  "mode:royale": {
+    "map": "island",
+    "mapHash": "aaeeae70501a6fa5",
+    "shotHash": "26f69bf5b746c3b4"
+  },
+  "mode:royaleGrande": {
+    "map": "archipelago",
+    "mapHash": "22b32dcf0381e85c",
+    "shotHash": "3b33623b3ccae4bb"
+  },
+  "mode:sandbox": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "fd4ab5ec17052508"
+  },
+  "mode:strike": {
+    "map": "airbase",
+    "mapHash": "e8c557407e89424b",
+    "shotHash": "665cfb928a3b12d0"
+  },
+  "mode:training": {
+    "map": "ringue",
+    "mapHash": "81263740f390741f",
+    "shotHash": "b28e378d40f5d8aa"
+  },
+  "mode:warfare.domination": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "d85114c58fb896d2"
+  },
+  "mode:warfare.ffa": {
+    "map": "port",
+    "mapHash": "e7b066eca1e09407",
+    "shotHash": "8e36f3cbdf2eea9a"
+  },
+  "mode:warfare.tdm": {
+    "map": "construto",
+    "mapHash": "353f1f44b68d9697",
+    "shotHash": "37725d39914f6f6a"
+  },
+  "mode:zombies": {
+    "map": "base",
+    "mapHash": "c7e3665fa9aefb7b",
+    "shotHash": "21afc9eca66ebde3"
+  },
+  "mode:zombiesArmed": {
+    "map": "base",
+    "mapHash": "c7e3665fa9aefb7b",
+    "shotHash": "c627d9303642dc69"
+  },
+  "mode:zombiesFortress": {
+    "map": "farm",
+    "mapHash": "c7c4841c1ed3af28",
+    "shotHash": "83ea197cc48dc4cf"
+  }
+}

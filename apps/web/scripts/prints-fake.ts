@@ -127,7 +127,10 @@ export function fakePrintsPage(): string {
     showResult: function () { state.result = true; },
     setFrozen: function (v) { state.frozen = !!v; },
     showFontSpecimen: function (v) { state.specimen = !!v; },
-    whenReady: whenReady
+    whenReady: whenReady,
+    // M13 (as miniaturas): a pose livre e o congelar no tick.
+    setCameraPose: function () { state.camera = 'pose'; return true; },
+    freezeAtTick: function (t) { state.frozen = true; return Promise.resolve(t); }
   };
   window.__bfDebug = {
     screen: scene ? 'scene' : 'title', paused: false, simTick: 0,

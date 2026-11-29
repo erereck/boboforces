@@ -14,7 +14,7 @@ export const KB = 1000;
 export const MB = 1000 * KB;
 
 export type BudgetId =
-  'html' | 'initial' | 'fonts' | 'firstMatch' | 'construto' | 'textures' | 'sounds' | 'total' | 'largest';
+  'html' | 'initial' | 'fonts' | 'firstMatch' | 'construto' | 'textures' | 'sounds' | 'thumbs' | 'total' | 'largest';
 
 export interface Budget {
   readonly id: BudgetId;
@@ -78,6 +78,14 @@ export const BUDGETS: readonly Budget[] = [
     limit: 150 * KB,
     source: 'tecnico.md §16.4 (sons essenciais ≤ 150 KB)',
     parent: 'firstMatch',
+  },
+  {
+    id: 'thumbs',
+    // M13 (frente B, as miniaturas da UI; ARCHITECTURE §24.2): as páginas de paleta e o manifesto. Sob demanda, depois
+    // do menu (`ON_DEMAND_ASSETS`): não contam no menu nem na primeira partida, só aqui e no build inteiro.
+    label: 'Miniaturas da UI (sob demanda)',
+    limit: 160 * KB,
+    source: 'M13 (DESENHO das miniaturas: ~140 KB em 4 páginas de 128 cores; pergunta AN5)',
   },
   { id: 'total', label: 'Build inteiro', limit: 15 * MB, source: 'tecnico.md §16.4 (jogo completo)' },
   {
@@ -162,4 +170,9 @@ export const ON_DEMAND_ASSETS: readonly RegExp[] = [
   /^assets\/audio\/t0-/,
   /^assets\/music\//,
   /^assets\/maps\/(?!construto\.bfmap$)/,
+  // M13 (frente B): as miniaturas da UI (o orçamento `thumbs`, `THUMB_FILES`).
+  /^assets\/ui\/miniaturas/,
 ];
+
+/** M13 (frente B): as páginas e o manifesto das miniaturas da UI (o orçamento `thumbs`). */
+export const THUMB_FILES = /^assets\/ui\/miniaturas[^/]*\.(?:png|json)$/;

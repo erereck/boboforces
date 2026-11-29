@@ -3,6 +3,11 @@
   "files": {
     "fonts/ui-fonts.json": "fonts/generated/ui-fonts.generated.json",
     "fonts/ui-fonts.png": "fonts/generated/ui-fonts.generated.png",
+    "ui/miniaturas.json": "ui/generated/miniaturas.generated.json",
+    "ui/miniaturas-0.png": "ui/generated/miniaturas-0.png",
+    "ui/miniaturas-1.png": "ui/generated/miniaturas-1.png",
+    "ui/miniaturas-2.png": "ui/generated/miniaturas-2.png",
+    "ui/miniaturas-3.png": "ui/generated/miniaturas-3.png",
     "textures/blocos16.json": "textures/generated/blocos16.json",
     "textures/blocos16.png": "textures/generated/blocos16.png",
     "textures/modelos64-materiais.json": "textures/generated/modelos64-materiais.json",

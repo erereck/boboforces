@@ -17,6 +17,9 @@ export * from './tree.ts';
 export * from './layout.ts';
 export * from './focus.ts';
 export * from './draw.ts';
+// M13 (frente A): os sprites da UI (miniaturas e ícones das categorias) e o registro deles.
+export * from './sprites.ts';
+export * from './sprite-sheet.ts';
 export * from './screens/title.ts';
 // M12 (fase 3, #43): o logotipo em blocos do título (o mesmo do splash da web).
 export * from './screens/logo.ts';

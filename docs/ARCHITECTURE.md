@@ -6262,3 +6262,85 @@ de chegada.
   Renomear, a Oficina que não se refazia, a ficha larga demais a ×1,3), corrigidos antes da junção. Fica para o Erick:
   no Switch, a partida apagada ou renomeada que veio da pasta `oficina/` volta no próximo boot.
 - **Custo:** menu 338,7 → 337,4 KB; primeira partida +8 KB (955,2 sozinha). Nenhum golden mudou.
+
+### 24.1 Os sprites na UI (29/11/2026)
+
+- **O desenho** (`ui/src/sprites.ts`, `paintSprite`): o `SpriteNode` passa a ser desenhado. A miniatura cobre o
+  retângulo cortando o excesso no centro (sem distorcer); o ícone (`icon:<categoria>`) sai inteiro e centrado em escala
+  inteira. Sem o sprite (página que não chegou ou id que não existe), desenha-se a chapa (`COLORS.chapa`) com o
+  `fallback` (o ícone da categoria) a 40% do menor lado, no mesmo retângulo: o layout mede 168×84 (16×16 no ícone) ou
+  segue a proporção com um lado só, e a tela não pula quando a miniatura chega. O ícone sai da página se ela chegou;
+  senão, da forma em retângulos dos 6 ícones de categoria (`paintCategoryIcon`: `icon:continue` ▶, `classics` mira,
+  `party` estrela, `survival` escudo, `create` ✚, `ready` raio; no chunk do menu, +0,2 KB); sem forma, o losango
+  (`paintIcon` ◆). O ícone sozinho, como no cabeçalho das fileiras, segue a mesma ordem.
+- **O registro e as páginas:** o registro (`setUiSprites`, id → página, UV e tamanho) é um só para o jogo inteiro, como
+  o atlas. As páginas (512×256, RGBA) entram no mesmo `TEXTURE_2D_ARRAY` das fontes, depois delas (`withSpritePages` em
+  `ui/src/sprite-sheet.ts`; `spriteBase` = camadas de fonte; +512 KB de VRAM por página). O manifesto é o
+  `boboforces/thumbs@1` (`format/src/thumbs.ts`: páginas `{ path, width: 512, height: 256 }`, até 8; entradas
+  `{ id, page, x, y, w, h }`; ids `prefixo:nome` com o nome do id de conteúdo, maiúsculas e ponto aceitos,
+  `mode:gunGame`); a entrada quebrada é descartada com uma linha no log (`onDropped`; o `thumbgen` a trata como erro), e
+  formato e páginas quebrados lançam.
+- **O shader:** o ramo do sprite no shader da UI usa "sharp bilinear" (`fwidth(vUv)` no topo do `main`, fora dos
+  desvios, só no filtro `sharp`; o sprite lê com `textureLod` nível 0; o `ui-batch` manda o tamanho da página em
+  `data0.zw`): pixel nítido em qualquer escala com o LINEAR das fontes, nos mesmos 7 programas. A reserva
+  `UI_SPRITE_FILTER = 'nearest'` usa `texelFetch`, sem derivada nenhuma, se o Switch reclamar.
+- **O carregador** (`game/src/thumbs.ts`, no pedaço `editors`, fora do menu) roda quando esse pedaço chega, logo depois
+  do `checkMenuReady`: lê `ui/miniaturas.json` e as páginas por `platform.assets`, decodifica com `decodePng` e chama
+  `setUiAtlas` uma vez (a cena recebe pelo `swapRenderer`). Se chegarem com a partida rodando, atlas e registro esperam
+  o `leaveScene` (`flush`), para não dar soluço. É tolerante a falta: sem manifesto fica a chapa, e página que falta
+  fica vazia com os sprites dela na chapa. O bench pula as miniaturas.
+- **Revisão (Opus):** 1 achado alto (o validador recusava os ids reais em camelCase e derrubava o manifesto inteiro) e
+  os médios e baixos (os ícones de categoria sem forma, o `fwidth` também na reserva, a leitura do sprite sem
+  `textureLod`, o atlas trocado no meio da partida, a promessa sem `catch`), corrigidos antes da junção.
+- **Custo:** menu +1,1 KB; o carregador e o validador vão no `editors` (+1,2 KB).
+
+### 24.2 As miniaturas: a captura, as páginas e o orçamento (29/11/2026)
+
+- **O manifesto das tomadas** (`assets-src/ui/miniaturas.ts`, novo): uma tomada por miniatura (`ThumbShot`: id,
+  receita sem carimbo e semente, semente, tick, câmera `ThumbPose` na convenção da `MapCamera`, hora do dia, zona do
+  Royale, manequins e o grupo de manequins de print), as montadas (`THUMB_COMPOSITES`: `mode:custom` = 4 mapas em 2×2
+  com a chave inglesa; `mode:surprise` = 6 modos escurecidos com o "?" âmbar `SURPRISE_GLYPH`), os 6 ícones 16×16
+  desenhados por código (`iconPixel`; corpo branco, volume cinza e contorno escuro posto pelo thumbgen, para a UI tingir)
+  e as 4 páginas (`THUMB_PAGES`: os modos de dia; o resto dos modos, as montadas e os destinos; os mapas de dia; a noite
+  e os ícones; a paleta é por página, então as noturnas ficam juntas). Ids: `mode:<id do card>` como no código
+  (camelCase: `warfare.tdm`, `gunGame`, `zombiesFortress`, `royaleGrande`…), `map:<id>`,
+  `dest:sofa|online|oficina|meu-bobo`, `icon:<categoria>`.
+- **Os ganchos** (`GameDebugApi`, `bench/types.ts`): `setCameraPose(x, y, z, yaw, pitch, fovYDeg, group?)` (a vista 0
+  numa pose livre, como uma câmera nomeada; `group` = a câmera `print:*` cujos manequins aparecem) e
+  `freezeAtTick(tick, speed = 4)` (`scene/print-freeze.ts`: dá à `FixedStep` exatamente o tempo que falta até o tick,
+  então a sim para NELE em qualquer ritmo de quadros; até 16×, limitado pelos 4 passos por quadro). No `game.ts`,
+  `GameHandle.playForPrint?(recipe, { spectate, seed })` (joga do título com a semente pedida, no Aquário, sem virar a
+  última partida); na web, `__bfDebug.playForPrint` e `__bfDebug.actors()` (os bobos e zumbis vivos: posição, yaw, time,
+  flags). A cola no `match.ts` são 3 linhas no passo da sim e os 2 membros do gancho.
+- **A captura** (`scripts/miniaturas.ts`, Edge headless SEMPRE mudo pelo `launchEdge`): por tomada, um contexto novo de
+  1344×672 (8× a miniatura, 2:1: a redução é a média exata de cada bloco 8×8, sem recorte), o save de quem já jogou e a
+  qualidade Alta fixa; joga, congela no tick, esconde HUD e arma, põe hora, zona, manequins e câmera, espera o
+  `readyForPrint` e 8 quadros, tira o print (o grande fica em `local/m13/miniaturas/`), reduz na luz linear
+  (`downscaleBox`) e grava `assets-src/ui/miniaturas/<kind>-<nome>.png` (o `:` vira `-`: o Windows não aceita) e a trava
+  `capturas.json` (o sha-256 do `.bfmap` e da tomada). Ferramentas de afinar: `--varrer de:até:passo` (congela em cada
+  tick da faixa e lista os de briga mais quente; `--perto x,z` conta quem está num lugar) e `--explorar` (a vista de
+  cima, os bobos vivos e câmeras candidatas: `scripts/miniaturas-camera.ts` lê a grade do `.bfmap` e procura, em volta
+  dos duelos, poses com raio livre até o peito e a cabeça de cada bobo; `--foco t<n>` centra num time, o Jugg).
+- **As tomadas:** ação real congelada onde a partida mostra o modo (Times, TcT no Porto, Domination, Jugg, Jugg Fixo,
+  Chaos com os cabeções, Paintball, Fortaleza, Horda Armada ao entardecer, BoboStrike com a fila na porta, Royale com a
+  parede da zona, Royale Grande do alto, Sandbox com as 4 cores, Zombies); encenadas com os manequins do Construto
+  onde a partida espalha demais (Gun Game: a escada das armas na vitrine; Infection: 3 infectados contra 3
+  sobreviventes; Sofá: 4 bobos das 4 cores; Oficina: a fila `linha:*` com os 8 visuais dos bots de fábrica; Meu Bobo:
+  o manequim `densidade`); os mapas numa vista alta de 3/4 que reconhece o lugar, sem neblina.
+- **O `tools/thumbgen`** (novo; `npm run thumbgen`, `-- --check` também no `assets:check`, `-- --folha <pasta>`): lê as
+  168×84, monta as montadas e os ícones, põe cada miniatura no seu lugar da página 512×256 (3×3; x = 2, 172, 342 e
+  y = 0, 86, 172; 2 px entre elas com a borda esticada 1 px para o filtro LINEAR não pegar a vizinha; as bordas da página
+  ficam no CLAMP_TO_EDGE), quantiza cada página em 128 cores (o índice 0 transparente, para a volta dos ícones; 127 por
+  corte mediano pesado pelo olho e pela população, mais 4 passos de k-médias; sem pontilhado; o pixel repete o índice do
+  vizinho quando a cor fica perto, `RUN_SLACK` = 9·9², o que leva as páginas de 186 a 154 KB com PSNR de 32,7 a 34,0
+  dB), grava o PNG de paleta (`encodeIndexedPng`, novo no `format`: tipo 3, filtro 0, PLTE e o tRNS só do prefixo com
+  alfa) e o manifesto `thumbs@1` (`ui/miniaturas.json`, com o campo a mais `maps`: o hash de cada mapa na captura). O
+  `--check` reprova página ou manifesto desatualizado, captura que falta e o `runtime-assets.json` sem as 5 entradas, e
+  AVISA da miniatura velha (o mapa ou a tomada mudou depois do print).
+- **O orçamento:** grupo `thumbs` "Miniaturas da UI (sob demanda)" no `tools/size-check` (teto 160 KB; `THUMB_FILES`;
+  `^assets/ui/miniaturas` em `ON_DEMAND_ASSETS`: fora do menu e da primeira partida, dentro do build inteiro): 36
+  miniaturas em 4 páginas, 154,8 KB. O Switch leva as páginas no RomFS pelo `runtime-assets.json` (o `bundle.ts` copia
+  tudo dele; RomFS 8,13 MB). As 33 capturas de origem (168×84, RGB) somam ~800 KB no repositório e não vão para o build.
+  Nenhum golden mudou.
+
+

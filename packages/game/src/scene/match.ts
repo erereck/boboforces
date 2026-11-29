@@ -362,6 +362,7 @@ import {
   type DeathState,
 } from './death.ts';
 import { createFigureClip, type FigureClipRun } from './figure-clip.ts';
+import { createPrintFreeze } from './print-freeze.ts';
 import * as hf from './hud-feel.ts';
 import { projectToEdge, projectToView, type ProjectCamera, type ProjectRect } from './markers.ts';
 import {
@@ -3427,6 +3428,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   let heapCheckS = 0;
   let paused = false;
   let frozen = false;
+  // M13 (frente B): o congelar no tick do gancho dos prints (as miniaturas).
+  const printFreeze = createPrintFreeze();
   // M12 (fase 5): a pré-rodada e a cortina da entrada (fora do online: lá a sim não pode esperar).
   const curtain = createCurtain(driver.online ? 0 : CURTAIN.prerollFrames);
   let disposed = false;
@@ -3655,6 +3658,23 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       frozen = true;
       changed();
       return true;
+    },
+    // M13 (frente B, as miniaturas): a pose livre e o congelar no tick (`print-freeze.ts`).
+    setCameraPose(x, y, z, yaw, pitch, fovYDeg, group): boolean {
+      if (![x, y, z, yaw, pitch, fovYDeg].every(Number.isFinite) || fovYDeg < 0) return false;
+      overrideCamera = { name: 'print:pose', x, y, z, yaw, pitch, fovYDeg };
+      overrideRoute = null;
+      printFocus = group === undefined ? MANNEQUIN_GROUP.always : cameraGroup(group);
+      lineTurn = 0;
+      lineExpressions = false;
+      changed();
+      return true;
+    },
+    freezeAtTick(tick, speed = 4): Promise<number> {
+      if (disposed) return Promise.resolve(-1);
+      frozen = false;
+      changed();
+      return printFreeze.request(tick, speed, sim.tick);
     },
   };
 
@@ -8537,7 +8557,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         // do dono (só offline) desacelera do mesmo jeito.
         // M12 (fase 2, AM9): o fim da partida em câmera lenta (~0,35× por 0,8 s), pelo mesmo caminho; só offline.
         const endSlow = hf.endSlowFactor(matchFeel, !driver.online && !aquarium && humans > 0 && !benchState);
-        lastTicks = driver.update((aquarium && pilot < 0 ? dt * aqSpeed : dt) * (ownerTools?.slow ?? 1) * endSlow);
+        lastTicks = driver.update(
+          printFreeze.active
+            ? printFreeze.frameSeconds(sim.tick, dt, sim.hz)
+            : (aquarium && pilot < 0 ? dt * aqSpeed : dt) * (ownerTools?.slow ?? 1) * endSlow,
+        );
+        // M13 (frente B): chegou no tick do print, congela.
+        if (printFreeze.settle(sim.tick)) frozen = true;
         feelTicks += lastTicks;
         trace('sim e IA');
         timeS += dt;
@@ -8814,6 +8840,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       platform.lifecycle.setInMatch(false);
       for (const w of waiters) w.resolve();
       waiters.length = 0;
+      printFreeze.cancel();
       driver.dispose();
       matchSound.dispose();
       zombieMusic?.dispose();

@@ -2,6 +2,7 @@ import { popClip, pushClip, pushRect, pushShape, type DrawList } from './draw-li
 import { optionArrows } from './focus.ts';
 import { drawText } from './font.ts';
 import { paintIcon } from './paint.ts';
+import { paintSprite } from './sprites.ts';
 import type { LayoutResult, ScrollInfo } from './layout.ts';
 import { BUTTON, CHAMFER, COLORS, OPTION, withAlpha } from './tokens.ts';
 import type { ButtonNode, Rect, TextNode, UiNode } from './tree.ts';
@@ -195,9 +196,12 @@ function drawNode(layout: LayoutResult, node: UiNode, focusedId: string | null, 
       drawButton(layout, node, r, node.id !== undefined && node.id === focusedId, out);
       return;
     case 'sprite':
+      // M13 (frente A): a miniatura (ou a chapa com o ícone da categoria enquanto ela não chegou).
+      paintSprite(out, node.sprite, r.x, r.y, r.w, r.h, node.color, node.fallback, node.fallbackColor);
+      return;
     case 'row':
     case 'column':
-      // Sprites chegam com o atlas de sprites (M1+); linhas e colunas só posicionam.
+      // Linhas e colunas só posicionam.
       return;
   }
 }

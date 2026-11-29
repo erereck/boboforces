@@ -204,6 +204,7 @@ describe('size-check', () => {
       'construto',
       'textures',
       'sounds',
+      'thumbs',
       'total',
       'largest',
     ]);
@@ -254,6 +255,35 @@ describe('size-check', () => {
       expect(formatReport(report, checkBudgets(report), false)).toContain('ESTOUROU');
     } finally {
       rmSync(big, { recursive: true, force: true });
+    }
+  });
+
+  it('M13: as miniaturas da UI são sob demanda (fora do menu e da partida) e têm o teto delas', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bf-size-check-miniaturas-'));
+    try {
+      writeFileSync(
+        join(dir, 'index.html'),
+        '<!doctype html><script type="module" src="./assets/index-a.js"></script>',
+      );
+      mkdirSync(join(dir, 'assets', 'ui'), { recursive: true });
+      writeFileSync(join(dir, 'assets', 'index-a.js'), 'export const a=1;');
+      writeFileSync(join(dir, 'assets', 'ui', 'miniaturas-0.png'), noise(90_000, 31));
+      writeFileSync(join(dir, 'assets', 'ui', 'miniaturas-1.png'), noise(80_000, 32));
+      writeFileSync(join(dir, 'assets', 'ui', 'miniaturas.json'), '{"format":"boboforces/thumbs@1"}');
+      const report = measureDist(dir);
+      const thumbs = report.thumbs.files.map((f) => f.path).sort();
+      expect(thumbs).toEqual(['assets/ui/miniaturas-0.png', 'assets/ui/miniaturas-1.png', 'assets/ui/miniaturas.json']);
+      expect(report.onDemand.map((f) => f.path).sort()).toEqual(thumbs);
+      expect(report.firstMatch.some((f) => f.path.startsWith('assets/ui/'))).toBe(false);
+      const budget = BUDGETS.find((b) => b.id === 'thumbs');
+      expect(budget).toMatchObject({ limit: 160 * KB });
+      expect(budget?.parent).toBeUndefined();
+      // 170 KB de páginas estouram só o teto delas.
+      const failed = checkBudgets(report).filter((r) => !r.ok);
+      expect(failed.map((r) => r.budget.id)).toEqual(['thumbs']);
+      expect(formatReport(report, checkBudgets(report), true)).toContain('Miniaturas da UI (sob demanda)');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

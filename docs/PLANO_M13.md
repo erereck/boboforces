@@ -64,8 +64,12 @@ Primeira onda (em paralelo):
 
 1. **Os sprites na UI** (A): o `SpriteNode` desenhado (com a chapa e o ícone da categoria enquanto a página não chega),
    as páginas de miniatura no atlas da UI, o ramo do sprite nítido no shader da UI, o carregador sob demanda.
+   - **feita em 29/11** (ARCHITECTURE §24.1): o SpriteNode desenhado (miniatura, ícone e a chapa), as páginas no atlas
+     da UI, o sharp bilinear e o carregador sob demanda.
 2. **As miniaturas** (B): o manifesto das tomadas, os ganchos de câmera, o roteiro de captura, o `tools/thumbgen`
    (paleta e páginas), o grupo sob demanda no `size-check`, o RomFS do Switch; a captura feita e afinada.
+   - **feita em 29/11** (ARCHITECTURE §24.2): as 36 miniaturas capturadas no Edge, o tools/thumbgen (paleta de 128
+     cores, 4 páginas, 154,8 KB) e o grupo sob demanda.
 3. **O hub de Modos e o briefing** (C): o catálogo dos modos (puro), as telas novas, o nível que segue entre os modos.
    - **feita em 29/11** (ARCHITECTURE §24.3): o catálogo, o hub e o briefing (ligados ao menu na fase 9).
 4. **O título, o loading e o sofá** (D): a casa nova, o loading com a ficha do mapa e a dica do modo, o sofá da web com

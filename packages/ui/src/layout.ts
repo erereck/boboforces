@@ -1,5 +1,6 @@
 import { measureText, textBoxHeight, type UiFonts } from './font.ts';
 import { t } from './text.ts';
+import { UI_ICON, UI_ICON_PREFIX, UI_THUMB } from './sprites.ts';
 import { BUTTON, BUTTON_COMPACT, OPTION, SCREEN_MARGIN, TYPE, uiScale, type FontRole } from './tokens.ts';
 import type { Anchor, ButtonNode, Insets, Rect, StackNode, TextContent, TextNode, UiNode } from './tree.ts';
 
@@ -199,8 +200,17 @@ function measure(node: UiNode, ctx: Ctx): Size {
       }
       break;
     }
-    case 'sprite':
+    case 'sprite': {
+      // M13 (frente A): o tamanho nunca depende de a miniatura ter chegado (a tela não pula); com um lado só, o outro
+      // segue a proporção (2:1 da miniatura, 1:1 do ícone).
+      const icon = node.sprite.startsWith(UI_ICON_PREFIX);
+      const iw = icon ? UI_ICON : UI_THUMB.width;
+      const ih = icon ? UI_ICON : UI_THUMB.height;
+      const k = node.width !== undefined ? node.width / iw : node.height !== undefined ? node.height / ih : 1;
+      w = iw * k * s;
+      h = ih * k * s;
       break;
+    }
     case 'box': {
       for (const child of childrenOf(node)) {
         const c = measure(child, ctx);

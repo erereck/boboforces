@@ -34,5 +34,7 @@ export * from './layers.ts';
 // M12 (§23.9): os mips das camadas, gerados no carregamento (e na folha de contato das ferramentas).
 export * from './layer-mips.ts';
 export * from './audio-loop.ts';
+// M13 (frente A): o manifesto das miniaturas da UI.
+export * from './thumbs.ts';
 export * from './map/index.ts';
 export * from './model/index.ts';
