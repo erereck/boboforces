@@ -18,6 +18,12 @@ import { SPAWN_FACING } from './config/rules.ts';
  * dois rumos vizinhos (±22,5°), acaba antes de `SPAWN_FACING.keepM`, o yaw vira o do lado mais aberto (a maior
  * abertura entre `directions` rumos, medida pelo pior de 3 vizinhos, com um bônus para o rumo do marcador). Só conta o
  * que tapa a vista (revisão: a cerca, o vidro e a prop fina não). Determinístico (só raios na grade e nas props).
+ *
+ * M13 (Q5): na LARGADA, o humano que nasceria olhando a nuca de um aliado de verdade (outro do time já posto num ponto)
+ * a menos de `keepM` vira para outro rumo (`startYawAwayFromMates`): no Construto, o humano do time A nascia virado para
+ * o aliado a 3,2 m, a 7° do centro da mira. Só entre os rumos cuja vista do cenário não é pior que a do rumo da 7b (até
+ * `keepM`); sem nenhum, fica o da 7b. O respawn e os bots ficam com o rumo da 7b (revisão: com os aliados contados no
+ * mapa, as colunas de pontos do Ringue voltavam a olhar a mureta do abrigo).
  */
 
 /** A área jogável (as paredes invisíveis contam como parede). */
@@ -28,8 +34,30 @@ interface FacingArea {
   readonly maxZ: number;
 }
 
+/** Os pés de um aliado já posto na largada. */
+export interface FacingMate {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+const NO_MATES: readonly FacingMate[] = [];
 const hit = createRayHit();
 const free = new Float64Array(SPAWN_FACING.directions);
+const sceneFree = new Float64Array(SPAWN_FACING.directions);
+const mateFree = new Float64Array(SPAWN_FACING.directions);
+
+/** Distância (m) no plano até o cilindro de raio `r` em (cx, cz), saindo de (x, z) no rumo (dx, dz); `Infinity` se não toca. */
+function rayCylinder(x: number, z: number, dx: number, dz: number, cx: number, cz: number, r: number): number {
+  const ox = cx - x;
+  const oz = cz - z;
+  const along = ox * dx + oz * dz;
+  if (along <= 0) return Infinity;
+  const side2 = ox * ox + oz * oz - along * along;
+  const r2 = r * r;
+  if (side2 > r2) return Infinity;
+  return Math.max(0, along - Math.sqrt(r2 - side2));
+}
 
 /** Distância livre (m) do olho em (x, y, z) no rumo `yaw` (frente = −sin, −cos), até a parede ou a borda da área. */
 function freeAhead(
@@ -59,6 +87,25 @@ function freeAhead(
     : range;
 }
 
+/** Distância (m) até o aliado mais perto (no mesmo piso) no rumo `yaw`; `Infinity` se nenhum. */
+function mateAhead(mates: readonly FacingMate[], x: number, y: number, z: number, yaw: number): number {
+  const dx = -Math.sin(yaw);
+  const dz = -Math.cos(yaw);
+  let d = Infinity;
+  for (let i = 0; i < mates.length; i++) {
+    const m = mates[i]!;
+    if (Math.abs(m.y - y) > SPAWN_FACING.mateFloorM) continue;
+    d = Math.min(d, rayCylinder(x, z, dx, dz, m.x, m.z, SPAWN_FACING.mateRadiusM));
+  }
+  return d;
+}
+
+/** O pior de 3 rumos vizinhos (o leque de ±22,5°). */
+function wideAt(arr: Float64Array, k: number): number {
+  const n = arr.length;
+  return Math.min(arr[(k + n - 1) % n]!, arr[k]!, arr[(k + 1) % n]!);
+}
+
 /**
  * O yaw de nascimento do ponto (pés em x, y, z) com o yaw do marcador `yaw`: o mesmo, com a vista livre à frente; senão
  * o rumo mais aberto (ver `SPAWN_FACING`).
@@ -85,8 +132,53 @@ export function openSpawnYaw(
   let best = 0;
   let bestValue = -Infinity;
   for (let k = 0; k < n; k++) {
-    const wide = Math.min(free[(k + n - 1) % n]!, free[k]!, free[(k + 1) % n]!);
+    const wide = wideAt(free, k);
     const value = wide + SPAWN_FACING.bonusM * Math.cos(k * step);
+    if (value > bestValue + 1e-9) {
+      bestValue = value;
+      best = k;
+    }
+  }
+  return best === 0 ? yaw : wrapAngle(yaw + best * step);
+}
+
+/**
+ * M13 (Q5): o yaw da LARGADA de um humano em (x, y, z), partindo do rumo `yaw` do ponto (o da 7b), com os aliados já
+ * postos `mates`. Fica o mesmo se nenhum aliado do mesmo piso está no leque (±22,5°) antes de `keepM` (ou antes da
+ * parede, se ela vem antes). Senão, o rumo mais aberto entre os que: (a) têm a vista do cenário pelo menos tão boa quanto
+ * a do rumo de partida (até `keepM`) e (b) não têm aliado no leque antes de `keepM` (ou da parede); sem nenhum, o de
+ * partida. Nunca deixa a vista do cenário pior que a da 7b.
+ */
+export function startYawAwayFromMates(
+  grid: WorldGrid,
+  blocks: BlockRegistry,
+  colliders: StaticColliders | null,
+  area: FacingArea | null,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  mates: readonly FacingMate[] = NO_MATES,
+): number {
+  if (mates.length === 0) return yaw;
+  const n = SPAWN_FACING.directions;
+  const step = (Math.PI * 2) / n;
+  const keep = SPAWN_FACING.keepM;
+  for (let k = 0; k < n; k++) {
+    const a = yaw + k * step;
+    sceneFree[k] = freeAhead(grid, blocks, colliders, area, x, y, z, a);
+    mateFree[k] = Math.min(sceneFree[k]!, mateAhead(mates, x, y, z, a));
+  }
+  // O aliado tapa o leque quando chega antes da parede e antes de `keepM`.
+  const blocked = (k: number): boolean => wideAt(mateFree, k) < Math.min(keep, wideAt(sceneFree, k));
+  if (!blocked(0)) return yaw;
+  const need = Math.min(keep, wideAt(sceneFree, 0));
+  let best = 0;
+  let bestValue = -Infinity;
+  for (let k = 1; k < n; k++) {
+    const scene = wideAt(sceneFree, k);
+    if (scene < need || blocked(k)) continue;
+    const value = scene + SPAWN_FACING.bonusM * Math.cos(k * step);
     if (value > bestValue + 1e-9) {
       bestValue = value;
       best = k;

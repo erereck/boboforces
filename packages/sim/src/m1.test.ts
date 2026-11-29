@@ -361,6 +361,58 @@ describe('mapa do M1: marcadores, área jogável e plano de morte', () => {
     expect(() => spawnPointsFromMarkers({ spawns: [{ x: 1, y: 1, z: Number.NaN, yaw: 0, team: 0 }] })).toThrow();
   });
 
+  it('M13 (Q5): com mais gente que pontos no time, quem sobra nunca nasce no ponto de um humano', () => {
+    const team0: SpawnPoint[] = [
+      { x: 10.25, y: FLOOR, z: 40.25, yaw: 0, team: 0 },
+      { x: 14.25, y: FLOOR, z: 40.25, yaw: 0, team: 0 },
+      { x: 18.25, y: FLOOR, z: 40.25, yaw: 0, team: 0 },
+    ];
+    const map = flat([...team0, { x: 20.25, y: FLOOR, z: 5.25, yaw: Math.PI, team: 1 }]);
+    const bot = { ref: builtinBotRef('normal'), count: 5 };
+    // 2 humanos e 5 bots no time 0 (7 para 3 pontos): os humanos nos 2 primeiros, os bots todos no 3º.
+    const sim = createSim({
+      recipe: recipe([
+        { humans: 2, bots: [bot] },
+        { humans: 0, bots: [] },
+      ]),
+      map,
+      humans: 2,
+    });
+    const v = sim.view();
+    for (const h of [0, 1]) expect(posOf(sim, sim.controllerEntity(h))[0]).toBe(team0[h]!.x);
+    let onHumans = 0;
+    for (let e = 0; e < v.count; e++) {
+      if (v.alive[e] !== 1 || v.kind[e] !== ENTITY_KIND.bobo || v.controller[e]! < 4) continue;
+      const x = v.position[e * 3]!;
+      if (x === team0[0]!.x || x === team0[1]!.x) onHumans++;
+    }
+    expect(onHumans).toBe(0);
+    sim.dispose();
+    // Tantos humanos quanto pontos (só por receita: 3 humanos e 2 bots para 3 pontos): os bots vão para o ponto sem
+    // time; sem ele, o limite é o `k % n` (o bot divide o ponto com um humano).
+    const free: SpawnPoint = { x: 30.25, y: FLOOR, z: 30.25, yaw: 0, team: -1 };
+    const crowded = (spawns: SpawnPoint[]): number[] => {
+      const s = createSim({
+        recipe: recipe([
+          { humans: 3, bots: [{ ref: builtinBotRef('normal'), count: 2 }] },
+          { humans: 0, bots: [] },
+        ]),
+        map: flat(spawns),
+        humans: 3,
+      });
+      const w = s.view();
+      const xs: number[] = [];
+      for (let e = 0; e < w.count; e++) {
+        if (w.alive[e] === 1 && w.kind[e] === ENTITY_KIND.bobo && w.controller[e]! >= 4) xs.push(w.position[e * 3]!);
+      }
+      s.dispose();
+      return xs;
+    };
+    const enemy: SpawnPoint = { x: 20.25, y: FLOOR, z: 5.25, yaw: Math.PI, team: 1 };
+    expect(crowded([...team0, enemy, free])).toEqual([free.x, free.x]);
+    expect(crowded([...team0, enemy])).toEqual([team0[0]!.x, team0[1]!.x]);
+  });
+
   it('a borda da área jogável é parede invisível em X e Z', () => {
     const grid = createWorldGrid(40, 16, 60);
     fillBox(grid, 0, 0, 0, 39, 0, 59, concrete);

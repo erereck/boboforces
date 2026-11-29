@@ -72,6 +72,7 @@ import {
   spawnFigureCorpse,
   stepFigureCorpses,
 } from './figure-corpses.ts';
+import { buildLightHalos, HALO, HALO_FLOATS, haloNight } from './light-halos.ts';
 import {
   clearParticleRing,
   createParticleRing,
@@ -203,6 +204,14 @@ export function createFxPass(ctx: PassContext): FxPass {
     [rings.zone, createParticleMesh(quad, rings.zone.data, additive, 'fx-zona')],
   ];
   for (const [, pm] of ringMeshes) root.add(pm.mesh);
+  // M13 (Q5): os halos das luzes à noite (montados no `setMap`, parados; fora dos anéis: a troca de mapa refaz).
+  const haloRing = createParticleRing(HALO.capacity);
+  const haloMesh = createParticleMesh(quad, haloRing.data, additive, 'fx-halos');
+  root.add(haloMesh.mesh);
+  /** O mapa trocou e os halos dele ainda não foram montados (esperam o 1º quadro de noite). */
+  let haloPending = false;
+  /** O aviso do teto de halos sai uma vez só. */
+  let warnedHaloCap = false;
 
   // --- clarão do viewmodel (desenhado por cima, depois do viewmodel, com a câmera dele) ---
   const vmRing = createParticleRing(2);
@@ -1145,8 +1154,42 @@ export function createFxPass(ctx: PassContext): FxPass {
     debrisMesh,
     figureCorpseMesh,
     ...ringMeshes.map(([, pm]) => pm.mesh),
+    haloMesh.mesh,
     vmMesh.mesh,
   ];
+
+  /** M13 (Q5): um halo por balde de luz do mapa (`light-halos.ts`), parado para sempre (o fade nem começa). */
+  function buildHalos(next: RenderMap | null): void {
+    clearParticleRing(haloRing);
+    if (!next) return;
+    const halos = buildLightHalos(next.grid, next.blocks, next.lightEmitters ?? []);
+    if (halos.dropped > 0 && !warnedHaloCap) {
+      warnedHaloCap = true;
+      console.warn(`render: ${halos.dropped} halos de luz além do teto de ${HALO.capacity} ficaram de fora`);
+    }
+    for (let k = 0; k < halos.count; k++) {
+      const o = k * HALO_FLOATS;
+      resetParticleSpec(spec);
+      spec.kind = PARTICLE_KIND.halo;
+      spec.x = halos.data[o]!;
+      spec.y = halos.data[o + 1]!;
+      spec.z = halos.data[o + 2]!;
+      // O quad vai de −0,5 a 0,5 do tamanho: o tamanho é o diâmetro.
+      spec.size = halos.data[o + 3]! * 2;
+      // O quanto anda para a câmera vai no lugar da velocidade (`pB.x`); o shader não usa a velocidade do halo.
+      spec.vx = HALO.pullM;
+      spec.r = halos.data[o + 4]!;
+      spec.g = halos.data[o + 5]!;
+      spec.b = halos.data[o + 6]!;
+      spec.a = halos.data[o + 7]!;
+      // A normal da luz no lugar do fim do traçante (`pC`): zero = dos dois lados.
+      spec.x1 = halos.data[o + 8]!;
+      spec.y1 = halos.data[o + 9]!;
+      spec.z1 = halos.data[o + 10]!;
+      spec.life = 1e9;
+      emitParticle(haloRing, spec, clock);
+    }
+  }
 
   const pass: FxPass = {
     programs: 1,
@@ -1171,6 +1214,10 @@ export function createFxPass(ctx: PassContext): FxPass {
       map = next;
       // Troca de mapa: nada do mapa anterior sobrevive (regra 21).
       clearAll();
+      // M13 (Q5): os halos são montados no 1º quadro de noite (o mapa de dia nem paga a varredura; ~10–25 ms nos de
+      // noite, atrás da cortina da entrada).
+      clearParticleRing(haloRing);
+      haloPending = next !== null;
     },
 
     setZone(cx, cz, r) {
@@ -1259,6 +1306,18 @@ export function createFxPass(ctx: PassContext): FxPass {
         uploadRange(pm.buffer, pm.range, PARTICLE_FLOATS, ring.dirtyMin, ring.dirtyMax);
         markParticlesUploaded(ring);
       }
+      // M13 (Q5): os halos só são desenhados quando a hora é noite (de dia, zero draw call); o shader faz a transição.
+      const u = ctx.uniforms;
+      const sky = u.uSkyLightColor.value;
+      const night = haloNight(sky.x, sky.y, sky.z, u.uSkyStrength.value);
+      if (haloPending && night > 0.01) {
+        haloPending = false;
+        buildHalos(map);
+      }
+      haloMesh.mesh.count = haloRing.written;
+      haloMesh.mesh.visible = haloRing.written > 0 && night > 0.01;
+      uploadRange(haloMesh.buffer, haloMesh.range, PARTICLE_FLOATS, haloRing.dirtyMin, haloRing.dirtyMax);
+      markParticlesUploaded(haloRing);
     },
 
     beforeView(v: ViewContext) {

@@ -56,7 +56,7 @@ export function simMapFromMarkers(source: SimMapSource): SimMap {
   assert(area.minX < area.maxX && area.minZ < area.maxZ, 'mapa: área jogável vazia');
   assert(Number.isFinite(area.killPlaneY), 'mapa: plano de morte inválido');
   // M12 (fase 7b): o nascido olha para o lado aberto quando o marcador aponta para uma parede logo à frente (o ponto
-  // não muda; `spawn-facing.ts`).
+  // não muda; `spawn-facing.ts`). Os aliados da largada contam só no `faceStartAwayFromMates` (M13, Q5).
   const colliders = source.colliders ?? null;
   const spawns = markerSpawns.map((sp) => ({
     ...sp,

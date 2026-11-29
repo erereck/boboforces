@@ -77,11 +77,14 @@ export const MAP_WEAPONS = {
 /**
  * M12 (fase 7b): para onde o bobo olha ao nascer (`spawn-facing.ts`): com a vista à frente (e a ±22,5°) livre até
  * `keepM`, o yaw do marcador; senão o rumo mais aberto de `directions` (raios de até `rangeM`), com `bonusM · cos` para o
- * rumo do marcador.
+ * rumo do marcador. M13 (Q5): os outros pontos do mesmo time tapam como um corpo de raio `mateRadiusM` (só os do mesmo
+ * piso, até `mateFloorM` de diferença): ninguém nasce olhando para a nuca do aliado do ponto vizinho.
  */
 export const SPAWN_FACING = {
   keepM: 4,
   directions: 16,
   rangeM: 24,
   bonusM: 2,
+  mateRadiusM: 0.5,
+  mateFloorM: 1,
 } as const;

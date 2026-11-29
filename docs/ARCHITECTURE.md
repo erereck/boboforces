@@ -6600,3 +6600,45 @@ de chegada.
   assumir do Aquário, a retícula na folhagem e na neblina, o placar sobre o seletor, a legenda do Paintball, o USAR que
   piscava, o golden do Treino, o anel e o preço da loja), corrigidos antes da junção.
 - **Custo:** menu 344,9 → 345,5 KB; primeira partida 948,3 → 953,5 KB.
+
+### 24.12 O mundo (29/11/2026)
+
+- **Os interiores do Construto** (`construto.ts` `interiorLights`): o céu entra pelas portas e perde 1 de 15 a cada 0,5
+  m; por isso o 1º andar do Prédio 3 (sem janela) e os cômodos do fundo dos Prédios 1 e 2, do Bloco Leste e do mezanino
+  do galpão ficavam em luz 0, pretos de dia. Luminárias embutidas na laje e painéis embutidos nas paredes, na altura do
+  olho, com as mesmas flags do concreto: colisão, bala, visão e navegação iguais. O 1º andar do Prédio 3 foi de 100%
+  para 2,4% de pixels pretos (luminância 4,1 → 44,8); o `print:dia` não mudou (153,5 → 153,6). As luminárias da laje
+  são o `block:lamp-ceiling` (id novo: luz só na face de baixo, concreto em cima e nos lados, som de concreto: o
+  telhado não acende). Câmeras `print:interior-*`; o mapa foi de 10.434 para 10.830 bytes.
+- **O Porto** (`port.ts` `ffaSpawns`): o 1º ponto de FFA saiu de dentro da guarita para o canto nordeste do pátio do
+  portão, olhando o corredor (25 m livres). A lista alterna os lados: a largada do FFA põe o k-ésimo no k-ésimo ponto, e
+  antes os 8 nasciam todos no oeste. Os cantos do armazém ficaram onde estavam, porque o TDM e o Domination também
+  renascem nos pontos sem time.
+- **A largada sem aliado na cara** (`sim/src/start-spawn.ts`, `spawn-facing.ts` `startYawAwayFromMates`, `sim.ts`
+  `initialSpawn`, `rounds.ts` `roundSpawn`; `SPAWN_FACING.mateRadiusM` 0,5 e `mateFloorM` 1): na largada da partida e na
+  de cada rodada, o humano que nasceria olhando a nuca de um aliado de verdade a menos de 4 m vira para outro rumo. Só
+  vale entre os rumos com a vista do cenário pelo menos tão boa quanto a do rumo do ponto (o da 7b, §23) e sem aliado no
+  leque; sem nenhum, fica o da 7b (`start-facing.test.ts` confere nos 12 mapas). Os bots e o respawn ficam com o rumo da
+  7b; fora do FFA, do Juggernaut e do Royale. Com mais gente que pontos, quem sobra (`startPointSlot`, também nas
+  rodadas) volta para os pontos dos bots, nunca para o de um humano; com tantos humanos quanto pontos, vai para os
+  pontos sem time (sem nenhum, o limite é dividir ponto com um humano). Na contagem, nenhum aliado na frente no
+  Construto; no sofá, o pior caso é o 4º jogador a 2,24 m e 35°.
+- **A rampa do deque da Lua** (`moonbase.ts` `rampRails`): mureta até o topo de cada degrau e corrimão de 1 m dos dois
+  lados das rampas. Sem poleiro novo (linha de visão 47,89 m; 208 nós de pulo em 20 lugares). Os bots no deque foram de
+  756 para 872 amostras em 8 sementes (6 de 8 chegam; eram 5).
+- **O halo das luzes à noite** (`render/src/fx/light-halos.ts`, `fx-pass.ts`, `PARTICLE_KIND.halo` no programa 5,
+  `RenderMap.lightEmitters`): um halo aditivo por balde de 2 m de luz emissiva à mostra e por fonte de prop, montado no
+  1º quadro de noite. A luz de um lado só guarda a normal (em `pC`): o halo só aparece e só é puxado 0,45 m para a
+  câmera do lado de onde ela sai (de trás, em ângulo, vazava pela parede; na Lua, 166 dos 392 são de um lado só); dos
+  dois lados, fica como antes. Apaga a menos de ~1 m e acende pela conta do `BF_LIGHT_FLOOR`: de dia, zero draw; no
+  entardecer (o Posto) a 58%, de propósito (a luz já está acesa). As fontes das props entram antes dos blocos no teto de
+  512, com aviso no log quando corta. Continuam 7 programas; à noite, +1 draw por vista. A montagem custa 5,0 ms na Lua
+  e 10,2 ms na Fazenda (Node; 12–14 ms na 1ª chamada), na pré-rodada.
+- **Goldens:** só o das armas no mapa (FFA do Porto) mudou, `05f17f4c` (212 s, 75 abates, 45 armas pegas): o ponto da
+  guarita e a lista alternada.
+- **Revisão (Opus):** 1 achado alto (o rumo com aliados no mapa fazia o Ringue, o Porto e a Base Bobo nascerem de cara
+  para a parede de novo) e 2 médios (as rodadas sem a reserva dos pontos dos humanos, o halo que vazava pela parede),
+  mais os baixos (o excedente de humanos, a luminária acesa no telhado, as notas dos goldens, o custo do halo),
+  corrigidos antes da junção. **Custo:** primeira partida ~+3 KB.
+- **Contratos:** `RenderMap.lightEmitters?`, `PARTICLE_KIND.halo = 9`, `startYawAwayFromMates`/`FacingMate`,
+  `SPAWN_FACING.mateRadiusM`/`mateFloorM`, `startPointSlot`, `block:lamp-ceiling`.

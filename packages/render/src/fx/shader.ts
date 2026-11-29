@@ -27,6 +27,12 @@ export const PARTICLE_KIND = {
    * com a largura `2 × pA.w` na direção `pC.xyz` (a tangente do círculo); faixas diagonais que somem para o alto.
    */
   wall: 8,
+  /**
+   * M13 (Q5): o halo de uma luz à noite (o "bloom falso", `light-halos.ts`): disco aditivo de queda quadrática que encara
+   * a câmera e anda `pB.x` m para ela (sai da frente da parede em que a luz está embutida); o alfa vai com o quanto a
+   * hora é noite (de dia, fora do recorte) e apaga a menos de ~1 m da lente.
+   */
+  halo: 9,
 } as const;
 
 export const PARTICLE_UNIFORM_NAMES = ['uFxTime', 'uHideSlot', 'uAdditive', 'uBlobMaxDist', 'uNearCut'] as const;
@@ -41,6 +47,7 @@ const int BF_P_BLOB = 5;
 const int BF_P_STAR = 6;
 const int BF_P_PAINT = 7;
 const int BF_P_WALL = 8;
+const int BF_P_HALO = 9;
 `;
 
 export const PARTICLE_VERTEX = /* glsl */ `
@@ -98,6 +105,7 @@ void main() {
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 pos = pA.xyz + pB.xyz * age - vec3(0.0, 0.5 * pB.w * age * age, 0.0);
   vec3 world;
+  bool haloOff = false;
   if (kind == BF_P_STREAK) {
     // Traçante: a cabeça vai de p0 a p1 durante a vida; a cauda vem atrás (comprimento pB.x).
     vec3 d = pC.xyz - pA.xyz;
@@ -124,6 +132,21 @@ void main() {
     vec3 tang = normalize(pC.xyz + vec3(1e-5, 0.0, 0.0));
     vNormal = normalize(cross(tang, vec3(0.0, 1.0, 0.0)));
     world = pA.xyz + tang * (c.x * 2.0 * size) + vec3(0.0, (c.y + 0.5) * pB.x, 0.0);
+  } else if (kind == BF_P_HALO) {
+    // M13 (Q5): a mesma conta do BF_LIGHT_FLOOR (o quanto a hora é noite); de dia o halo nem chega ao rasterizador.
+    float night = clamp((0.5 - dot(uSkyLightColor, vec3(0.299, 0.587, 0.114)) * uSkyStrength) * 5.0, 0.0, 1.0);
+    vec3 toCam = cameraPosition - pA.xyz;
+    float dc = length(toCam);
+    vec3 dir = toCam / max(dc, 1e-3);
+    // M13 (Q5, revisão): a luz de um lado só (pC = a normal dela) só é vista e só é puxada do lado de onde sai: de trás,
+    // em ângulo, a parte do disco que passava do plano da parede vazava para dentro do cômodo. Dos dois lados, pC = 0.
+    float sided = step(0.5, length(pC.xyz));
+    float facing = mix(1.0, dot(normalize(pC.xyz + vec3(1e-6)), dir), sided);
+    vec3 p = pA.xyz + dir * min(pB.x * clamp(facing * 3.0, 0.0, 1.0), dc * 0.5);
+    vNormal = dir;
+    vColor.a *= night * smoothstep(0.8, 2.2, dc) * smoothstep(0.05, 0.35, facing);
+    world = p + (camRight * c.x + camUp * c.y) * size;
+    haloOff = vColor.a <= 0.004;
   } else {
     vNormal = normalize(cameraPosition - pos);
     world = pos + (camRight * rc.x + camUp * rc.y) * size;
@@ -133,7 +156,7 @@ void main() {
   bool cutProp = kind == BF_P_BLOB && pC.x > 0.5 && length(pA.xyz - cameraPosition) > uBlobMaxDist;
   bool billboard = kind == BF_P_ROUND || kind == BF_P_SQUARE || kind == BF_P_STAR;
   bool nearCut = uNearCut > 0.0 && billboard && length(pos - cameraPosition) < uNearCut;
-  if (!cutProp && !nearCut) clip = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  if (!cutProp && !nearCut && !haloOff) clip = projectionMatrix * viewMatrix * vec4(world, 1.0);
   }
   gl_Position = clip;
 }
@@ -202,6 +225,13 @@ void main() {
     // A parede da zona: faixas diagonais (em pixels de 1/8 do pedaço), mais forte embaixo e sumindo para o alto.
     float band = mod(floor(pq.x * 8.0 + pq.y * 8.0), 2.0);
     shape = (0.45 + 0.35 * band) * clamp(0.65 - q.y, 0.0, 1.0);
+    fadeStart = 0.999;
+  } else if (vKind == BF_P_HALO) {
+    // M13 (Q5): o brilho em degraus de 1/16 (o halo é grande: com 1/8 os degraus viravam quadrados de 25 cm), miolo
+    // forte e queda quadrática até a borda.
+    vec2 hq = (floor((q + 0.5) * 16.0) + 0.5) / 16.0 - 0.5;
+    float k = clamp(1.0 - length(hq) * 2.0, 0.0, 1.0);
+    shape = k * k;
     fadeStart = 0.999;
   } else if (vKind == BF_P_STAR) {
     float ax = abs(q.x) * 2.0;

@@ -543,10 +543,16 @@ function points(b: MapBuilder): void {
   }
 }
 
-function ffaSpawns(k: Side): void {
+function ffaSpawns(b: MapBuilder): void {
   // 10 de cada lado (20 no total), escolhidos pela conta do mapc: nenhum vê outro (nem o par do outro lado).
-  const spots: [number, number][] = [
-    [14, 46.5],
+  // M13 (Q5): o 1º era DENTRO da guarita (o levantamento nasceu encaixotado: 2 m de parede para todo lado, a porta
+  // atrás) e foi para o canto nordeste do pátio do portão, olhando o corredor do pátio de contêineres (25 m livres). E a
+  // lista alterna os lados (oeste, leste, oeste…): a largada do FFA põe o k-ésimo no k-ésimo ponto, e com os 10 do oeste
+  // primeiro os 8 da partida nasciam todos na metade oeste. Os dois dos cantos do armazém ficam (a 0,5 e a 1,5 m da
+  // parede, mas olhando o salão aberto): afastá-los mudava o Domination (o time também renasce nos pontos sem time) e a
+  // semente 7 do teste de cena ficava sem placar.
+  const spots: [number, number, number?, number?][] = [
+    [14.5, 35.5, 40, 36],
     [8.5, 26],
     [33, 27.5],
     [43.5, 34],
@@ -557,7 +563,9 @@ function ffaSpawns(k: Side): void {
     [7, 84.5],
     [32, 85],
   ];
-  for (const [x, z] of spots) k.spawn(x, z, -1);
+  for (const [x, z, lookX, lookZ] of spots) {
+    for (const mirror of [false, true]) new Side(b, mirror).spawn(x, z, -1, G, lookX ?? MID, lookZ ?? 47);
+  }
 }
 
 function cameras(b: MapBuilder): void {
@@ -596,8 +604,8 @@ const port: MapScript = {
       yard(k);
       gate(k);
       south(k);
-      ffaSpawns(k);
     }
+    ffaSpawns(b);
     points(b);
     cameras(b);
   },

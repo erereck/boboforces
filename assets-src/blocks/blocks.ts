@@ -547,6 +547,16 @@ export const BLOCK_DEFS: readonly BlockSourceDef[] = [
   ...M10_PAINTBALL_BLOCKS,
   ...M10_MOON_BLOCKS,
   ...M10_FARM_BLOCKS,
+  // M13 (Q5): a luminária de teto, embutida na laje: a luz só na face de baixo (a de cima, no telhado, é concreto; a
+  // `lamp` embutida virava ladrilho aceso no telhado, visto da cabine da torre, e tocava som de metal no passo).
+  def({
+    key: 'lamp-ceiling',
+    shape: 'cube',
+    faces: sides('concrete', 'concrete', 'lamp'),
+    flags: [...SOLID, 'emissive'],
+    emissive: 15,
+    stepSound: 'concrete',
+  }),
 ];
 
 /** Blocos novos desta frente que a integração precisa registrar em `CONTENT_IDS` (`block:<key>`). */

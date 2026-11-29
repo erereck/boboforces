@@ -1,5 +1,7 @@
 import type { SimContext } from '../context.ts';
+import { BOT_CONTROLLER_BASE } from '../constants.ts';
 import { ENTITY_FLAG, ENTITY_KIND } from '../entity.ts';
+import { faceStartAwayFromMates, startPointSlot } from '../start-spawn.ts';
 import { finishMatch, respawn } from './life.ts';
 import { juggRoundReset, juggRoundStart, juggRoundWinner } from './party.ts';
 import { strikeRoundEnd, strikeRoundReset, strikeRoundStart, strikeRoundWinner, strikeTimeWinner } from './strike.ts';
@@ -115,6 +117,14 @@ function startRound(ctx: SimContext, swapped = false): void {
   let n0 = 0;
   let n1 = 0;
   let n = 0;
+  // M13 (Q5): os humanos de cada time (vêm antes dos bots na ordem das entidades): os pontos deles não recebem quem sobra.
+  let h0 = 0;
+  let h1 = 0;
+  for (let e = 0; e < s.count; e++) {
+    if (s.alive[e] !== 1 || s.kind[e] !== ENTITY_KIND.bobo || s.controller[e]! >= BOT_CONTROLLER_BASE) continue;
+    if (s.team[e] === 1) h1++;
+    else h0++;
+  }
   for (let e = 0; e < s.count; e++) {
     if (s.alive[e] !== 1 || s.kind[e] !== ENTITY_KIND.bobo) continue;
     const team = s.team[e]!;
@@ -122,8 +132,9 @@ function startRound(ctx: SimContext, swapped = false): void {
     n++;
     // M7 (fase 2): os pontos de spawn são do lado (atacantes nos do time 0 do mapa); trocados, cada time no do outro.
     const side = team <= 1 ? team ^ d[ROUND.swapped]! : team;
-    respawn(ctx, e, roundSpawn(ctx, side, k, anyPoint));
+    respawn(ctx, e, roundSpawn(ctx, side, k, anyPoint, anyPoint ? 0 : team === 1 ? h1 : h0));
   }
+  faceStartAwayFromMates(ctx);
   if (ctx.party.jugg !== null) juggRoundStart(ctx, d[ROUND.round]!);
   if (ctx.strike !== null) strikeRoundStart(ctx);
   const buy = st.rules.buyTicks;
@@ -135,7 +146,7 @@ function startRound(ctx: SimContext, swapped = false): void {
  * O ponto `k` (girando) para quem nasce na largada da rodada: os do time (sem nenhum, os sem time; sem esses, todos);
  * com `anyPoint`, os sem time (ou todos).
  */
-function roundSpawn(ctx: SimContext, team: number, k: number, anyPoint: boolean): number {
+function roundSpawn(ctx: SimContext, team: number, k: number, anyPoint: boolean, humans = 0): number {
   const sp = ctx.spawns;
   let own = 0;
   let free = 0;
@@ -145,7 +156,10 @@ function roundSpawn(ctx: SimContext, team: number, k: number, anyPoint: boolean)
   }
   const mode = own > 0 ? 0 : free > 0 ? 1 : 2;
   const count = mode === 0 ? own : mode === 1 ? free : sp.length;
-  let j = k % count;
+  // M13 (Q5): quem sobra não nasce no ponto de um humano (startPointSlot; os humanos são os primeiros humans).
+  const slot = startPointSlot(k, count, humans);
+  if (slot < 0 && mode === 0 && free > 0) return roundSpawn(ctx, -1, k - count, false);
+  let j = slot >= 0 ? slot : k % count;
   for (let i = 0; i < sp.length; i++) {
     const t = sp[i]!.team;
     const ok = mode === 0 ? t === team : mode === 1 ? t === -1 : true;

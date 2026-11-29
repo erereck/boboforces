@@ -1,4 +1,4 @@
-import { MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
+import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
 import { BUTTON, type InputFrame } from '@boboforces/input';
 import { BitReader, BitWriter } from '@boboforces/shared';
 import { cellCenter, createTestBlocks, createWorldGrid, fillBox, makeCell, type MapSpawn } from '@boboforces/world';
@@ -202,4 +202,56 @@ describe('BoboStrike na sim: a revisão (M7 fase 2)', () => {
     expect(st[STRIKE_DATA.carrier]! >>> 0).toBe(sim.controllerEntity(other === a0 ? 0 : 1));
     sim.dispose();
   });
+});
+
+describe('BoboStrike: a largada da rodada (M13, Q5)', () => {
+  it('com mais gente que pontos, nenhum bot nasce no ponto de um humano, em toda rodada e depois da troca de lado', () => {
+    // 3 pontos por lado; o time 0 com 2 humanos (o sofá) e 3 bots, o 1 com 4 bots: sobra gente dos dois lados.
+    const bots = (count: number) => [{ ref: builtinBotRef('normal'), count }];
+    const base = flatMap();
+    const map: SimMap = {
+      ...base,
+      spawns: [
+        ...base.spawns,
+        { x: cellCenter(48), y: 0.5, z: cellCenter(100), yaw: 0, team: 0 },
+        { x: cellCenter(48), y: 0.5, z: cellCenter(20), yaw: Math.PI, team: 1 },
+      ],
+    };
+    const sim = createSim({
+      recipe: {
+        ...recipe,
+        teams: [
+          { humans: 2, bots: bots(3) },
+          { humans: 0, bots: bots(4) },
+        ],
+      },
+      map,
+      humans: 2,
+    });
+    const v = sim.view();
+    const r = v.rounds!.data;
+    const f = createInputFrames();
+    const humans = [entity(sim, 0), entity(sim, 1)];
+    let checked = 0;
+    let lastRound = -1;
+    for (let t = 0; t < 1200 * SIM_HZ && v.match.phase !== 'ended' && r[ROUND.round]! < 8; t++) {
+      sim.step(f);
+      if (r[ROUND.round] === lastRound || r[ROUND.phase] !== ROUND_PHASE.buy) continue;
+      lastRound = r[ROUND.round]!;
+      for (const h of humans) {
+        for (let e = 0; e < v.count; e++) {
+          if (e === humans[0] || e === humans[1] || v.alive[e] !== 1 || v.team[e] !== v.team[h]) continue;
+          const d = Math.hypot(
+            v.position[e * 3]! - v.position[h * 3]!,
+            v.position[e * 3 + 2]! - v.position[h * 3 + 2]!,
+          );
+          expect(d, `rodada ${lastRound}: o bot ${e} no ponto do humano ${h}`).toBeGreaterThan(0.5);
+        }
+      }
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(2);
+    expect(r[ROUND.swapped]).toBe(1);
+    sim.dispose();
+  }, 60_000);
 });

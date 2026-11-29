@@ -736,6 +736,51 @@ function testBuilding3(k: Kit): void {
   k.crates(73, 56, 1, 2, 1);
 }
 
+/**
+ * M13 (Q5): a luz dos interiores fundos. O céu entra pelas portas e perde 1 de 15 a cada 0,5 m (`world/src/light.ts`):
+ * o 1º andar do Prédio 3 (sem janela) e os cômodos do fundo dos prédios ficavam em luz 0, preto de dia (o levantamento
+ * passou um minuto perdido no breu). Luminárias de teto (`lamp-ceiling`: a luz só embaixo, concreto no telhado) EMBUTIDAS
+ * na laje do teto e painéis luminosos EMBUTIDOS nas paredes
+ * (na altura do olho, como os do galpão): só trocam bloco cheio por bloco cheio com as mesmas flags (sólido, para bala,
+ * tapa a visão), então a colisão, a bala, a visão e a navegação não mudam. O painel numa parede de fora aparece por
+ * fora como janela acesa; o da parede de tijolo de dentro acende os dois cômodos.
+ */
+function interiorLights(k: Kit): void {
+  const panel = (x0: number, z0: number, x1: number, z1: number, y = G + 1.5): void =>
+    k.box(x0, y, z0, x1, y + 1, z1, 'light-panel');
+  const lamp = (x: number, z: number, ceiling: number): void =>
+    k.box(x, ceiling, z, x + 0.5, ceiling + 0.5, z + 0.5, 'lamp-ceiling');
+  // Prédio 1: o cômodo norte (o da escada) pela parede de tijolo e pela parede norte; o 1º andar pela laje do teto.
+  panel(9.5, 13, 10.5, 13.5);
+  panel(15, 13, 16, 13.5);
+  panel(18.5, 8, 19.5, 8.5);
+  lamp(13, 10.5, F3 - 0.5);
+  lamp(18, 10.5, F3 - 0.5);
+  lamp(18, 16, F3 - 0.5);
+  // Prédio 2 (térreo de 4 m): o lado leste, longe das portas, pela laje do teto e pela parede leste.
+  lamp(68, 10.5, G + 4);
+  lamp(68, 15, G + 4);
+  panel(71.5, 12, 72, 13);
+  // Galpão: o fundo sul do mezanino (o painel de cima da parede oeste só chegava ao meio dele).
+  panel(4, 66, 4.5, 68, F2 + 1);
+  // Prédio 3: o cômodo norte pela parede de tijolo, pela norte e pela leste (a faixa da escada); o cômodo sul pela leste;
+  // o 1º andar (sem janela) pela laje do teto.
+  panel(59.5, 64, 60.5, 64.5);
+  panel(65.5, 64, 66.5, 64.5);
+  panel(67, 58, 68, 58.5);
+  panel(71.5, 59.5, 72, 60.5);
+  panel(71.5, 67, 72, 68);
+  lamp(61, 61, F3 - 0.5);
+  lamp(61, 68.5, F3 - 0.5);
+  lamp(65, 65, F3 - 0.5);
+  lamp(68.5, 68.5, F3 - 0.5);
+  lamp(69, 60, F3 - 0.5);
+  // Bloco Leste: o térreo pela parede norte; o 1º andar pela laje do teto.
+  panel(54, 42, 55, 42.5);
+  lamp(54.5, 47, F3 - 0.5);
+  lamp(57.5, 47.5, F3 - 0.5);
+}
+
 /** Pontos de Domination (M6+, já marcados): anel de painéis luminosos no chão. */
 function domination(k: Kit): void {
   const points: [string, number, number][] = [
@@ -864,6 +909,21 @@ function printMarkers(k: Kit): void {
   k.camera('print:setores-norte', 56.25, G + EYE, 53.7, 56.25, G, 52.25);
   k.camera('print:setores-sul', 56.25, G + EYE, 46.8, 56.25, G, 48.25);
   k.camera('print:setores-4-5', 26.25, G + EYE, 42.75, 26.25, G, 40.25);
+  interiorCameras(k);
+}
+
+/**
+ * M13 (Q5): os interiores que ficavam escuros de dia (o levantamento se perdeu no breu do 1º andar do Prédio 3), na
+ * altura do olho, para o antes/depois da luz. Só câmeras (os prints pedem por nome; nenhum roteiro oficial as usa).
+ */
+function interiorCameras(k: Kit): void {
+  k.camera('print:interior-p1', 20.5, G + EYE, 12, 9, G + 1, 10);
+  k.camera('print:interior-p1-andar', 20.5, F2 + EYE, 9.5, 9.5, F2 + 1, 17.5);
+  k.camera('print:interior-p2', 59, G + EYE, 9.5, 71, G + 1, 16);
+  k.camera('print:interior-p3', 59.5, G + EYE, 70.5, 71, G + 1, 65);
+  k.camera('print:interior-p3-norte', 59, G + EYE, 59.5, 71, G + 1, 63);
+  k.camera('print:interior-p3-andar', 59.5, F2 + EYE, 59.5, 70.5, F2 + 1, 70.5);
+  k.camera('print:interior-leste', 52.75, F2 + EYE, 43, 59.5, F2 + 1, 49.5);
 }
 
 /**
@@ -1028,6 +1088,7 @@ const construto: MapScript = {
     eastSector(k);
     southSector(k);
     testBuilding3(k);
+    interiorLights(k);
     domination(k);
     spawns(k);
     printMarkers(k);

@@ -345,6 +345,8 @@ export function createConstrutoLoader(host: SceneHost, mapId = 'construto', aiIn
       blocks: registry,
       props,
       blockFaceLayers: faceLayers,
+      // M13 (Q5): as fontes das props (holofote, poste) também ganham halo à noite.
+      lightEmitters: doc!.light.emitters,
     };
   }
 

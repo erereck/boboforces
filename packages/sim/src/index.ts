@@ -128,3 +128,5 @@ export {
   type SimOwnerConfig,
 } from './systems/owner.ts';
 export * from './owner-script.ts';
+// M13 (Q5): o rumo da largada (a cena confere nos mapas de verdade).
+export { openSpawnYaw, startYawAwayFromMates, type FacingMate } from './spawn-facing.ts';

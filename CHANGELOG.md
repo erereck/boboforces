@@ -66,6 +66,10 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   nascer protegido aparece com um brilho leve, e você vê quanto falta da sua proteção; a retícula fica vermelha quando
   passa sobre um inimigo à vista; o seletor de arma mostra o tipo e a munição; os alvos da calibração aparecem inteiros
   na tela; o clique que prende o mouse não dispara mais um tiro; e o Treino ganhou "Trocar arma".
+- **O mundo (fase 12):** os prédios do Construto ganharam luminárias e painéis de luz, e ninguém mais se perde no breu
+  do 1º andar em pleno dia; no Porto, ninguém nasce mais trancado na guarita, e o FFA começa espalhado pelo mapa todo;
+  na largada, ninguém nasce olhando a nuca de um aliado nem com um bot dentro da câmera; as rampas do deque da antena da
+  Lua ganharam corrimão; e à noite, luminárias, neon e janelas acesas brilham de verdade.
 
 ### M12: o refino (fechado em 28/11/2026)
 

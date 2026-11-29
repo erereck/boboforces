@@ -118,6 +118,16 @@ export interface RenderMap {
   readonly props: readonly RenderProp[];
   /** Por id local de bloco: 6 camadas (ordem de `FACE`), `blockFaceLayers[id · 6 + face]`. */
   readonly blockFaceLayers: Uint8Array;
+  /**
+   * M13 (Q5): as fontes de luz das props (`MapDocument.light.emitters`: a célula de 0,5 m e o nível), para o halo das
+   * luzes à noite (`fx/light-halos.ts`). Sem o campo, só os blocos emissivos ganham halo.
+   */
+  readonly lightEmitters?: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly level: number;
+  }[];
 }
 
 /**

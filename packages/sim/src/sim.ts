@@ -68,6 +68,7 @@ import type { SimEvent } from './events.ts';
 import { expandRecipe, isFfaMode, isWarfareMode, matchLimits } from './recipe.ts';
 import { hashState, readState, writeState } from './snapshot.ts';
 import { REWIND_HISTORY, REWIND_MAX_S, RewindState } from './rewind.ts';
+import { faceStartAwayFromMates, startPointSlot } from './start-spawn.ts';
 import { SimState } from './state.ts';
 import { damageSystem, finishMatch, respawn, rulesSystem, spawnSystem } from './systems/life.ts';
 import { createSignalState, signalSystem } from './systems/signals.ts';
@@ -502,8 +503,17 @@ function zombieSpawnOrder(spawns: readonly SpawnPoint[], s: SimState): number[] 
 /**
  * Spawn inicial: o k-ésimo membro do time vai para o k-ésimo ponto do time (sem empilhar ninguém no tick 0). M2 (fase
  * 5d): no Bobo Training, os bots (fora do time do jogador) usam os pontos sem time, espalhados como no respawn.
+ * M13 (Q5): com mais gente que pontos, quem sobra segue `startPointSlot` (os pontos dos bots; com tantos humanos quanto
+ * pontos, os sem time): `humans` = os primeiros `humans` membros.
  */
-function initialSpawn(spawns: readonly SpawnPoint[], team: number, ffa: boolean, k: number, spread = false): number {
+function initialSpawn(
+  spawns: readonly SpawnPoint[],
+  team: number,
+  ffa: boolean,
+  k: number,
+  spread = false,
+  humans = 0,
+): number {
   const own: number[] = [];
   const any: number[] = [];
   spawns.forEach((sp, i) => {
@@ -511,7 +521,11 @@ function initialSpawn(spawns: readonly SpawnPoint[], team: number, ffa: boolean,
     if (sp.team === -1) any.push(i);
   });
   const list = spread && any.length > 0 ? any : own.length > 0 ? own : any.length > 0 ? any : spawns.map((_, i) => i);
-  return list[k % list.length]!;
+  const n = list.length;
+  const slot = startPointSlot(k, n, humans);
+  if (slot >= 0) return list[slot]!;
+  // Mais humanos que pontos do time: o excedente nos sem time (os da lista não são eles), ou o limite `k % n`.
+  return list !== any && any.length > 0 ? any[(k - n) % any.length]! : list[k % n]!;
 }
 
 /**
@@ -814,6 +828,14 @@ export function createSim(config: SimConfig): Sim {
   // Os modificadores fixos valem desde o tick 0.
   applyChaos(ctx);
   const perTeam = new Int32Array(MAX_TEAMS);
+  // M13 (Q5): os humanos de cada time (vêm antes dos bots na `expandRecipe`): os pontos deles não recebem quem sobra.
+  const humansPerTeam = new Int32Array(MAX_TEAMS);
+  let humanSlots = 0;
+  for (const slot of slots) {
+    if (slot.bot !== null) continue;
+    humansPerTeam[zombieArmed ? 0 : slot.team]!++;
+    humanSlots++;
+  }
   let controllerCount = 0;
   // M7 (fase 6): no Royale, cada esquadrão nasce num ponto sorteado (sem repetir enquanto houver ponto).
   const royaleSpots = ctx.royale !== null ? royaleSpawnOrder(spawns, ctx) : null;
@@ -846,7 +868,9 @@ export function createSim(config: SimConfig): Sim {
       s.flags[id & 0xffff] = ENTITY_FLAG.dead;
       s.respawnTicks[id & 0xffff] = 0;
     } else {
-      respawn(ctx, id & 0xffff, initialSpawn(spawns, team, spread, spread ? i : k, ctx.training && slot.team !== 0));
+      const training = ctx.training && slot.team !== 0;
+      const humansAhead = spread ? humanSlots : humansPerTeam[team]!;
+      respawn(ctx, id & 0xffff, initialSpawn(spawns, team, spread, spread ? i : k, training, humansAhead));
     }
     controllerCount = Math.max(controllerCount, slot.controller + 1);
   });
@@ -889,6 +913,8 @@ export function createSim(config: SimConfig): Sim {
       controllerCount = controller + 1;
     }
   }
+  // M13 (Q5): o humano que nasceria de cara para a nuca de um aliado vira (só na largada; os bots e o respawn não).
+  faceStartAwayFromMates(ctx);
   // M7 (fase 6): o loot do Royale no chão e o 1º círculo da zona.
   if (ctx.royale !== null) {
     spawnRoyaleLoot(ctx);

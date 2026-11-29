@@ -1486,8 +1486,11 @@ describe('golden do Arcade (M8, fechamento) com bots no Construto', () => {
  * 36 spawns do Porto): `03a735d7` (213 s, 76 abates, o 1º com 15; 47 armas pegas, 39 depois da volta).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `f52131cc` (212 s, 74 abates, o 1º com 15; 46 armas pegas, 38
  * depois da volta).
+ * M13 (Q5, 29/11/2026): o ponto de FFA de dentro da guarita do Porto foi para o pátio do portão e a lista dos pontos
+ * sem time alterna os lados (a largada do FFA espalha nas duas metades); os rumos dos pontos de time são os da 7b:
+ * `05f17f4c` (212 s, 75 abates, o 1º com 15; 45 armas pegas, 37 depois da volta).
  */
-const GOLDEN_PICKUPS_HASH = 'f52131cc';
+const GOLDEN_PICKUPS_HASH = '05f17f4c';
 
 interface PickupsGoldenRun {
   hash: string;

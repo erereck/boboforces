@@ -148,6 +148,8 @@ const LOCKED_IDS = [
   'block:farmland',
   'block:crops',
   'block:wood-rail-fence',
+  // M13 (Q5): a luminária de teto (só acrescentado, regra 20)
+  'block:lamp-ceiling',
   'bot:vibe-bob',
   'bot:chill-bob',
   'bot:normal-bob',

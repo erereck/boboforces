@@ -1,7 +1,7 @@
 import { angleDelta } from '@boboforces/shared';
 import { cellCenter, createTestBlocks, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
-import { openSpawnYaw } from './spawn-facing.ts';
+import { openSpawnYaw, startYawAwayFromMates } from './spawn-facing.ts';
 
 /**
  * M12 (fase 7b): o nascido olha para o lado aberto. Chão de 40 × 40 m (piso a 0,5 m); o ponto em (10, 20) olhando
@@ -47,6 +47,42 @@ describe('o yaw de nascimento (M12, fase 7b)', () => {
     });
     const yaw = openSpawnYaw(grid, blocks, null, AREA, X, 0.5, Z, EAST);
     expect(Math.abs(angleDelta(yaw, Math.PI / 2))).toBeLessThan(0.01);
+  });
+
+  it('M13 (Q5): na largada, o humano não nasce de cara para a nuca do aliado posto à frente', () => {
+    const grid = field();
+    // Sem aliado, campo aberto: o rumo do ponto.
+    expect(startYawAwayFromMates(grid, blocks, null, AREA, X, 0.5, Z, EAST, [])).toBe(EAST);
+    // O aliado a 3 m bem na frente (leste) e o outro a 2 m, a 20°: o rumo sai de cima dos dois.
+    const mates = [
+      { x: X + 3, y: 0.5, z: Z },
+      { x: X + 2 * Math.cos(0.35), y: 0.5, z: Z - 2 * Math.sin(0.35) },
+    ];
+    const yaw = startYawAwayFromMates(grid, blocks, null, AREA, X, 0.5, Z, EAST, mates);
+    expect(Math.abs(angleDelta(yaw, EAST))).toBeGreaterThan(Math.PI / 6);
+    for (const m of mates) {
+      const dx = m.x - X;
+      const dz = m.z - Z;
+      const cos = (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / Math.hypot(dx, dz);
+      expect(cos).toBeLessThan(Math.cos(Math.PI / 6));
+    }
+    // O de outro andar (2 m acima) não conta; o que está a mais de 4 m também não.
+    expect(startYawAwayFromMates(grid, blocks, null, AREA, X, 0.5, Z, EAST, [{ x: X + 3, y: 2.5, z: Z }])).toBe(EAST);
+    expect(startYawAwayFromMates(grid, blocks, null, AREA, X, 0.5, Z, EAST, [{ x: X + 5, y: 0.5, z: Z }])).toBe(EAST);
+  });
+
+  it('M13 (Q5, revisão): o aliado nunca leva o rumo para uma vista do cenário pior (a coluna atrás do abrigo)', () => {
+    // O abrigo do Ringue: parede de 3 m a 2,5 m a leste e a borda da área a 2 m a oeste; o único corredor aberto (norte e
+    // sul) tem aliados em coluna a 3 m. Nenhum rumo com a vista tão boa quanto a do corredor fica livre de aliado: fica
+    // o rumo de partida (o da 7b), em vez de virar para a parede.
+    const grid = field((g) => fillBox(g, 25, 1, 0, 25, 6, 79, concrete));
+    const area = { minX: X - 2, maxX: 40, minZ: 0, maxZ: 40 };
+    const NORTH = 0;
+    const column = [
+      { x: X, y: 0.5, z: Z - 3 },
+      { x: X, y: 0.5, z: Z + 3 },
+    ];
+    expect(startYawAwayFromMates(grid, blocks, null, area, X, 0.5, Z, NORTH, column)).toBe(NORTH);
   });
 
   it('determinístico e no intervalo (−π, π]', () => {

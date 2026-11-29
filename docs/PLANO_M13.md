@@ -118,6 +118,8 @@ Segunda onda (depois das telas novas):
      tipo, o clique que prende o mouse sem atirar e o Trocar arma do Treino.
 12. **O mundo** (Q5): o corredor escuro de dia no Construto, o nascer apertado no Porto, o aliado na cara na largada, a
     rampa do deque da Lua, o brilho das luzes à noite.
+   - **feita em 29/11** (ARCHITECTURE §24.12): os interiores do Construto iluminados, o Porto sem nascer na guarita, a
+     largada dos humanos sem aliado na cara, o corrimão das rampas da Lua e o halo das luzes à noite.
 13. **Fechamento:** o portão, a rodada de prints 37, os consertos que ela achar, o `CHANGELOG`, a `ARCHITECTURE` (§24) e
     o `PERF`.
 

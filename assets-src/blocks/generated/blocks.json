@@ -966,6 +966,16 @@
       "frames": 1,
       "variants": 1,
       "stepSound": "wood"
+    },
+    {
+      "key": "lamp-ceiling",
+      "shape": "cube",
+      "faces": ["concrete", "concrete", "concrete", "lamp", "concrete", "concrete"],
+      "flags": ["solid", "blocksBullets", "blocksSight", "walkable", "emissive"],
+      "emissive": 15,
+      "frames": 1,
+      "variants": 1,
+      "stepSound": "concrete"
     }
   ]
 }

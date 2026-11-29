@@ -494,6 +494,22 @@ function antenna(b: MapBuilder): void {
   rail(66, 42.5, 68, 42.5);
   rail(62, 37, 62, 43);
   rail(67.5, 37, 67.5, 43);
+  // M13 (Q5): o corrimão dos dois lados das rampas (a rampa de 2 m, 1:1, não tinha guarda: quem brigava ou cortava a
+  // curva no alto caía 3 m ao lado dela e ficava pulando no pé da parede do deque, que o pulo lunar de 2,9 m não vence).
+  // Por degrau da rampa: a mureta de painel até o topo do degrau (a mesma altura da rampa ali: nenhum topo novo) e o
+  // corrimão de 1 m em cima, que fecha no do deque (o corrimão não é piso nem tapa a vista).
+  const rampRails = (lowZ: number, step: number): void => {
+    for (let i = 0; i < 6; i++) {
+      const z = lowZ + i * step;
+      const top = c(G) + i;
+      for (const x of [c(63.5), c(66)]) {
+        for (let y = c(G); y <= top; y++) b.set(x, y, z, 'metal-panel');
+        for (let y = top + 1; y <= top + 2; y++) b.set(x, y, z, 'railing', 1);
+      }
+    }
+  };
+  rampRails(c(46) - 1, -1);
+  rampRails(c(34), 1);
 }
 
 // --- Marcadores ---------------------------------------------------------------------------------------------------
@@ -542,6 +558,11 @@ function cameras(b: MapBuilder): void {
   camera('print:atrio', 31, UPPER + 1.55, 50, 44, G + 1, 36);
   camera('print:cratera', 26.5, G + 3.5, 47.5, 15, G - 1, 37);
   camera('print:antena', 55, G + 4.5, 53, 65, G + 2, 39);
+  // M13 (Q5): a rampa sul do deque da antena de perto (o antes/depois do corrimão), e de cima do deque.
+  camera('print:antena-rampa', 66.5, G + 1.8, 50.5, 65, G + 1.5, 44);
+  camera('print:antena-deque', 63, G + 3 + 1.55, 41.5, 66, G + 1, 49);
+  // M13 (Q5, revisão): de trás de um neon de um lado só (o da borda da sacada), em ângulo: o halo não pode vazar.
+  camera('print:halo-parede', 34, G + 3.25, 44.5, 31.75, G + 3, 47.3);
 }
 
 const moonbase: MapScript = {

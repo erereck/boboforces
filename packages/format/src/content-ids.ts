@@ -190,6 +190,8 @@ export const CONTENT_IDS: readonly ContentId[] = [
   'block:farmland',
   'block:crops',
   'block:wood-rail-fence',
+  // M13 (Q5): a luminária de teto (só acrescentado, regra 20)
+  'block:lamp-ceiling',
   // Bots de fábrica (um por nível rápido)
   'bot:vibe-bob',
   'bot:chill-bob',
