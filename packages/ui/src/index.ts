@@ -15,6 +15,8 @@ export * from './motion.ts';
 export * from './font.ts';
 export * from './tree.ts';
 export * from './layout.ts';
+// M13 (Q3b): as colunas que usam a altura que sobra (só as telas que as usam ligam; fora do menu da web).
+export * from './layout-fill.ts';
 export * from './focus.ts';
 export * from './draw.ts';
 // M13 (frente A): os sprites da UI (miniaturas e ícones das categorias) e o registro deles.

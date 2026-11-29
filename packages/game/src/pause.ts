@@ -158,6 +158,8 @@ export const pauseScreen: Screen<PauseState | null> = {
           align: 'stretch',
           width: 380,
           gap: 12,
+          // M13 (Q3b): ↓ no Sair volta ao Continuar; ↑ no Continuar (sem as Ferramentas do Dono em cima) vai ao Sair.
+          wrap: true,
           children: [
             {
               kind: 'text',
@@ -288,6 +290,7 @@ export const challengeScreen: Screen<BotLevel> = {
           align: 'stretch',
           width: 380,
           gap: 12,
+          wrap: true,
           children: [
             {
               kind: 'text',

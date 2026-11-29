@@ -57,6 +57,9 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   modo" do resultado e o Sair voltam aos Modos no card da partida, a sala do Online escolhe a partida pelos mesmos
   cards, o loading mostra a imagem do mapa e a Cena-vitrine foi para Ajustes › Sobre. Do título a qualquer modo são no
   máximo 8 apertos (o Gun Game em 5), e no toque 3 toques.
+- **A navegação dos menus (fase 10):** o controle e o teclado andam para o vizinho certo (sem saltar seções nem voltar
+  para trás, lembrando a coluna e voltando para onde estavam), as listas dão a volta do fim ao começo, rolam pela roda do
+  mouse e arrastando o dedo, usam a altura da tela inteira, e o mouse parado não rouba mais o foco.
 
 ### M12: o refino (fechado em 28/11/2026)
 

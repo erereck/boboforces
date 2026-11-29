@@ -35,9 +35,12 @@ export interface ScrollInfo {
   readonly node: StackNode;
   /** Janela da coluna (px reais), deslocamento, altura do conteúdo e da janela. */
   readonly rect: Rect;
-  readonly offset: number;
+  /** M13 (Q3b): muda no lugar quando a roda ou o dedo rolam (`scrollLayoutBy`). */
+  offset: number;
   readonly total: number;
   readonly view: number;
+  /** M13 (Q3b): o recorte dos filhos (o mesmo objeto de `LayoutResult.clips` de cada um deles). */
+  readonly clip: Rect;
 }
 
 /** Texto já resolvido (tabela + parâmetros + caixa alta) e medido. */
@@ -73,6 +76,8 @@ export interface LayoutResult {
   /** M2 (fase 4a): o recorte de cada nó dentro de uma coluna com rolagem (a janela dela, com a folga do foco). */
   readonly clips: ReadonlyMap<UiNode, Rect>;
   readonly scrolls: readonly ScrollInfo[];
+  /** M13 (Q3b): o contêiner `wrap` (lista em laço) mais perto de cada botão focável que está dentro de um. */
+  readonly wraps: ReadonlyMap<UiNode, UiNode>;
 }
 
 interface Size {
@@ -96,6 +101,13 @@ interface Ctx {
   readonly scrolls: ScrollInfo[];
   readonly focusedId: string | null;
   readonly scrollState: Map<string, number> | null;
+  readonly wraps: Map<UiNode, UiNode>;
+  /** M13 (Q3b): as colunas `fill` achadas na medida, o pai de cada nó (só com elas) e as alturas da 2ª passada. */
+  readonly fills: StackNode[];
+  parents: Map<UiNode, UiNode> | null;
+  readonly heights: ReadonlyMap<UiNode, number> | null;
+  /** M13 (Q3b): grava o deslocamento no `scrollState` (a 1ª passada das colunas `fill` só lê). */
+  writeScroll: boolean;
 }
 
 function resolveString(content: TextContent): string {
@@ -158,7 +170,8 @@ function childrenOf(node: UiNode): readonly UiNode[] {
   return [];
 }
 
-function measure(node: UiNode, ctx: Ctx): Size {
+/** Mede o nó (com `deep`, os filhos antes; sem, usa o tamanho já medido deles: a 2ª passada das colunas `fill`). */
+function measure(node: UiNode, ctx: Ctx, deep = true): Size {
   const s = ctx.scale;
   const pad = (node.padding ?? 0) * s;
   const gap = (node.gap ?? 0) * s;
@@ -213,7 +226,7 @@ function measure(node: UiNode, ctx: Ctx): Size {
     }
     case 'box': {
       for (const child of childrenOf(node)) {
-        const c = measure(child, ctx);
+        const c = deep ? measure(child, ctx) : (ctx.sizes.get(child) as Size);
         w = Math.max(w, c.w + Math.abs(child.x ?? 0) * s);
         h = Math.max(h, c.h + Math.abs(child.y ?? 0) * s);
       }
@@ -226,7 +239,7 @@ function measure(node: UiNode, ctx: Ctx): Size {
       const children = node.children;
       const row = node.kind === 'row';
       for (const child of children) {
-        const c = measure(child, ctx);
+        const c = deep ? measure(child, ctx) : (ctx.sizes.get(child) as Size);
         if (row) {
           w += c.w;
           h = Math.max(h, c.h);
@@ -245,6 +258,12 @@ function measure(node: UiNode, ctx: Ctx): Size {
   }
   if (node.width !== undefined) w = node.width * s;
   if (node.height !== undefined) h = node.height * s;
+  if (node.kind === 'column' && node.fill !== undefined && node.scroll === true) {
+    // M13 (Q3b): a 2ª passada traz a altura que sobra (px reais).
+    const forced = ctx.heights?.get(node);
+    if (forced !== undefined) h = forced;
+    else ctx.fills.push(node);
+  }
   if (node.kind === 'button') {
     w = Math.max(w, ctx.minTarget);
     h = Math.max(h, ctx.minTarget);
@@ -284,17 +303,31 @@ function containsId(node: UiNode, id: string): boolean {
   return false;
 }
 
-function place(node: UiNode, x: number, y: number, w: number, h: number, ctx: Ctx, content?: Rect, clip?: Rect): void {
+function place(
+  node: UiNode,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  ctx: Ctx,
+  content?: Rect,
+  clip?: Rect,
+  wrap?: UiNode,
+): void {
   const rect: Rect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
   ctx.rects.set(node, rect);
   if (clip) ctx.clips.set(node, clip);
   ctx.order.push(node);
   if (node.id !== undefined && !ctx.byId.has(node.id)) ctx.byId.set(node.id, node);
-  if (node.kind === 'button' && node.id !== undefined && !node.disabled) ctx.focusable.push(node);
+  if (node.kind === 'button' && node.id !== undefined && !node.disabled) {
+    ctx.focusable.push(node);
+    if (wrap !== undefined) ctx.wraps.set(node, wrap);
+  }
 
   const s = ctx.scale;
   const pad = (node.padding ?? 0) * s;
   const inner = content ?? { x: rect.x + pad, y: rect.y + pad, w: rect.w - pad * 2, h: rect.h - pad * 2 };
+  const childWrap = (node.kind === 'box' || node.kind === 'row' || node.kind === 'column') && node.wrap ? node : wrap;
 
   if (node.kind === 'box') {
     for (const child of childrenOf(node)) {
@@ -302,7 +335,8 @@ function place(node: UiNode, x: number, y: number, w: number, h: number, ctx: Ct
       const [fx, fy] = anchorFactors(child.anchor ?? 'topLeft');
       const cx = inner.x + (inner.w - size.w) * fx + (child.x ?? 0) * s;
       const cy = inner.y + (inner.h - size.h) * fy + (child.y ?? 0) * s;
-      place(child, cx, cy, size.w, size.h, ctx, undefined, clip);
+      ctx.parents?.set(child, node);
+      place(child, cx, cy, size.w, size.h, ctx, undefined, clip, childWrap);
     }
     return;
   }
@@ -313,10 +347,10 @@ function place(node: UiNode, x: number, y: number, w: number, h: number, ctx: Ct
     let cursor = row ? inner.x : inner.y;
     let childClip = clip;
     if (!row && node.scroll === true && clip === undefined) {
-      cursor -= scrollOffset(node, inner, gap, ctx);
       // A folga do contorno de foco fica dentro do recorte (o anel não é cortado nas bordas da janela).
       const ring = Math.round((BUTTON.focusGap + BUTTON.focusStroke) * s);
       childClip = { x: inner.x - ring, y: inner.y - ring, w: inner.w + ring * 2, h: inner.h + ring * 2 };
+      cursor -= scrollOffset(node, inner, gap, ctx, childClip);
     }
     for (const child of node.children) {
       const size = ctx.sizes.get(child) as Size;
@@ -326,8 +360,9 @@ function place(node: UiNode, x: number, y: number, w: number, h: number, ctx: Ct
       if (align === 'stretch' && !explicitCross) cross = crossSpace;
       const factor = align === 'center' ? 0.5 : align === 'end' ? 1 : 0;
       const crossPos = (row ? inner.y : inner.x) + (crossSpace - cross) * factor;
-      if (row) place(child, cursor, crossPos, size.w, cross, ctx, undefined, childClip);
-      else place(child, crossPos, cursor, cross, size.h, ctx, undefined, childClip);
+      ctx.parents?.set(child, node);
+      if (row) place(child, cursor, crossPos, size.w, cross, ctx, undefined, childClip, childWrap);
+      else place(child, crossPos, cursor, cross, size.h, ctx, undefined, childClip, childWrap);
       cursor += (row ? size.w : size.h) + gap;
     }
   }
@@ -337,7 +372,7 @@ function place(node: UiNode, x: number, y: number, w: number, h: number, ctx: Ct
  * M2 (fase 4a): o deslocamento de uma coluna com rolagem: o anterior (`scrollState`), mexido o mínimo para o filho
  * com o foco ficar inteiro na janela (com a folga `OPTION.scrollMargin` e a do anel de foco), preso ao conteúdo.
  */
-function scrollOffset(node: StackNode, inner: Rect, gap: number, ctx: Ctx): number {
+function scrollOffset(node: StackNode, inner: Rect, gap: number, ctx: Ctx, clip: Rect): number {
   const s = ctx.scale;
   let total = 0;
   for (const child of node.children) total += (ctx.sizes.get(child) as Size).h;
@@ -359,9 +394,47 @@ function scrollOffset(node: StackNode, inner: Rect, gap: number, ctx: Ctx): numb
     }
   }
   offset = Math.round(Math.max(0, Math.min(offset, total - inner.h)));
-  ctx.scrollState?.set(key, offset);
-  ctx.scrolls.push({ node, rect: { ...inner }, offset, total, view: inner.h });
+  if (ctx.writeScroll) ctx.scrollState?.set(key, offset);
+  ctx.scrolls.push({ node, rect: { ...inner }, offset, total, view: inner.h, clip });
   return offset;
+}
+
+/**
+ * M13 (Q3b): rola uma coluna do layout já feito, no lugar (a roda do mouse e o arrasto do dedo, que andam a cada
+ * quadro): desloca os retângulos dos filhos dela, preso ao conteúdo, e grava em `scrollState`. Sem alocação. Devolve o
+ * quanto andou (px reais).
+ */
+export function scrollLayoutBy(
+  layout: LayoutResult,
+  info: ScrollInfo,
+  delta: number,
+  scrollState: Map<string, number> | null = null,
+): number {
+  const max = Math.max(0, info.total - info.view);
+  const next = Math.round(Math.max(0, Math.min(max, info.offset + delta)));
+  const moved = next - info.offset;
+  if (moved === 0) return 0;
+  info.offset = next;
+  const order = layout.order;
+  for (let i = 0; i < order.length; i++) {
+    const node = order[i]!;
+    if (layout.clips.get(node) !== info.clip) continue;
+    // Os retângulos do layout são objetos próprios de cada nó (mutáveis); o recorte (a janela) fica.
+    (layout.rects.get(node) as Rect).y -= moved;
+  }
+  scrollState?.set(info.node.id ?? '', next);
+  return moved;
+}
+
+/** M13 (Q3b): a coluna com rolagem sob o ponto (px reais; a barrinha à direita conta), ou `null`. */
+export function scrollAt(layout: LayoutResult, x: number, y: number): ScrollInfo | null {
+  const bar = (OPTION.scrollBarGap + OPTION.scrollBar * 2) * layout.scale;
+  for (let i = layout.scrolls.length - 1; i >= 0; i--) {
+    const sc = layout.scrolls[i]!;
+    const r = sc.rect;
+    if (x >= r.x && x < r.x + r.w + bar && y >= r.y && y < r.y + r.h) return sc;
+  }
+  return null;
 }
 
 /**
@@ -370,23 +443,30 @@ function scrollOffset(node: StackNode, inner: Rect, gap: number, ctx: Ctx): numb
  */
 export function layoutTree(root: UiNode, viewport: Rect, scale = 1, options: LayoutOptions = {}): LayoutResult {
   const s = uiScale(viewport.w, viewport.h, scale);
-  const ctx: Ctx = {
+  const pass = (heights: ReadonlyMap<UiNode, number> | null, writeScroll: boolean, measured: Ctx | null): Ctx => ({
     scale: s,
     fonts: options.fonts ?? null,
     minTarget: options.minTarget ?? 0,
     minTextPx: options.minTextPx ?? 0,
-    sizes: new Map(),
+    // A 2ª passada reaproveita as medidas da 1ª (os textos não são medidos de novo).
+    sizes: measured?.sizes ?? new Map(),
     rects: new Map(),
-    texts: new Map(),
+    texts: measured?.texts ?? new Map(),
     order: [],
     focusable: [],
     byId: new Map(),
-    values: new Map(),
+    values: measured?.values ?? new Map(),
     clips: new Map(),
     scrolls: [],
     focusedId: options.focusedId ?? null,
     scrollState: options.scrollState ?? null,
-  };
+    wraps: new Map(),
+    fills: [],
+    parents: null,
+    heights,
+    writeScroll,
+  });
+  let ctx = pass(null, true, null);
   measure(root, ctx);
   const safe = options.safeArea ?? { top: 0, right: 0, bottom: 0, left: 0 };
   const padX = root.padding ?? SCREEN_MARGIN.x;
@@ -401,6 +481,20 @@ export function layoutTree(root: UiNode, viewport: Rect, scale = 1, options: Lay
     w: Math.max(0, viewport.w - left - right),
     h: Math.max(0, viewport.h - top - bottom),
   };
+  if (ctx.fills.length > 0 && fillResolver !== null) {
+    // M13 (Q3b): a 1ª passada só mede onde as colunas `fill` caem (sem gravar a rolagem); a 2ª usa as alturas.
+    const parents = new Map<UiNode, UiNode>();
+    ctx.writeScroll = false;
+    ctx.parents = parents;
+    place(root, viewport.x, viewport.y, viewport.w, viewport.h, ctx, content);
+    const first = { scale: s, fills: ctx.fills, parents, rects: ctx.rects, sizes: ctx.sizes };
+    const heights = fillResolver(root, first, content);
+    ctx = pass(heights, true, ctx);
+    // Revisão (o custo): só a coluna e os pais dela são medidos de novo, sem descer aos filhos.
+    for (const col of heights.keys()) {
+      for (let n: UiNode | undefined = col; n !== undefined && n !== root; n = parents.get(n)) measure(n, ctx, false);
+    }
+  }
   place(root, viewport.x, viewport.y, viewport.w, viewport.h, ctx, content);
   return {
     rects: ctx.rects,
@@ -415,5 +509,27 @@ export function layoutTree(root: UiNode, viewport: Rect, scale = 1, options: Lay
     values: ctx.values,
     clips: ctx.clips,
     scrolls: ctx.scrolls,
+    wraps: ctx.wraps,
   };
+}
+
+/** M13 (Q3b): o que o cálculo das colunas `fill` (`layout-fill.ts`) lê da 1ª passada (px reais). */
+export interface FillPass {
+  readonly scale: number;
+  readonly fills: readonly StackNode[];
+  readonly parents: ReadonlyMap<UiNode, UiNode>;
+  readonly rects: ReadonlyMap<UiNode, Rect>;
+  readonly sizes: ReadonlyMap<UiNode, { readonly w: number; readonly h: number }>;
+}
+
+export type FillResolver = (root: UiNode, pass: FillPass, content: Rect) => ReadonlyMap<UiNode, number>;
+
+/**
+ * M13 (Q3b): o cálculo das colunas `fill` mora em `layout-fill.ts` e é ligado pelas telas que as usam (as de abas, a
+ * Oficina: `enableLayoutFill`), fora do pedaço do menu da web. Sem ele, a coluna fica no `height`.
+ */
+let fillResolver: FillResolver | null = null;
+
+export function setFillResolver(resolver: FillResolver | null): void {
+  fillResolver = resolver;
 }

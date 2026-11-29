@@ -109,6 +109,8 @@ Segunda onda (depois das telas novas):
      Modos, o loading com a miniatura, e o pedaço dos editores fora da primeira partida (AN7).
 10. **A navegação dos menus** (Q3b): o D-pad sem saltos, a volta do fim ao começo, a rolagem por arrasto e pela roda, o
     hover que roubava o foco, as listas que usam a altura da tela.
+   - **feita em 29/11** (ARCHITECTURE §24.10): o D-pad sem saltos e com memória, a volta do fim ao começo, a roda e o
+     arrasto que rolam no lugar, o hover que só mexe no foco quando o mouse anda, e as listas pela altura da tela.
 11. **O toque e a mira** (Q1b): "usar" e o placar no toque, os botões de toque, a calibração, a plaquinha com o botão
     real, o protegido visível, a retícula que reage, o seletor de arma com o tipo, o clique que prende o mouse sem atirar.
 12. **O mundo** (Q5): o corredor escuro de dia no Construto, o nascer apertado no Porto, o aliado na cara na largada, a

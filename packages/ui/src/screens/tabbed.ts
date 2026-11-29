@@ -1,3 +1,4 @@
+import { enableLayoutFill } from '../layout-fill.ts';
 import type { StringKey } from '../strings.pt-BR.ts';
 import type { TextParams } from '../text.ts';
 import { COLORS } from '../tokens.ts';
@@ -71,6 +72,11 @@ export interface TabbedState {
 export const TABBED_LAYOUT = {
   rowsWidth: 800,
   rowsHeight: 348,
+  /**
+   * M13 (Q3b): a janela usa a altura que sobra na tela (`StackNode.fill`), até este teto (8 linhas): no 1280×720 desce
+   * até acima dos botões do canto (ou até o pé da tela, quando eles não cruzam as linhas); no 640×360, encolhe.
+   */
+  rowsMaxHeight: 560,
   /** M2 (fase 6c): no painel à direita (o Meu Bobo), as linhas e a área do valor. */
   panelRowsWidth: 640,
   panelValueWidth: 300,
@@ -119,11 +125,19 @@ function rowNode(row: TabbedRow, width: number, valueWidth: number | null): UiNo
   }
 }
 
+// M13 (Q3b): as linhas usam a altura que sobra (`fill`): o cálculo liga uma vez, quando o pedaço destas telas carrega.
+enableLayoutFill();
+
 export function buildTabbed(state: TabbedState): UiNode {
   // M2 (fase 5b): de qualquer aba, "baixo" vai para a primeira linha (a fileira de abas pode passar da largura das
-  // linhas, e a aba da ponta cairia nos botões do canto).
+  // linhas, e a aba da ponta cairia nos botões do canto). M13 (Q3b): a volta do fim ao começo: "cima" nas abas vai ao
+  // último botão do canto (o Voltar dos Ajustes, o Começar da Personalizada) e "baixo" nos botões, à aba escolhida.
   const first = state.rows.find((r) => r.kind !== 'text');
-  const down = first ? { focusOverride: { down: `${TABBED_ROW_PREFIX}${first.id}` } } : {};
+  const last = state.buttons[state.buttons.length - 1];
+  const tabOverride = {
+    ...(first ? { down: `${TABBED_ROW_PREFIX}${first.id}` } : {}),
+    ...(last ? { up: last.id } : {}),
+  };
   const tabs: UiNode[] = state.tabs.map((key, i) => ({
     kind: 'button',
     id: `${TABBED_TAB_PREFIX}${i}`,
@@ -132,7 +146,7 @@ export function buildTabbed(state: TabbedState): UiNode {
     variant: 'tab',
     compact: true,
     selected: i === state.tab,
-    ...down,
+    focusOverride: tabOverride,
   }));
   const line = state.note !== '' ? state.note : state.summary;
   const panel = state.panel === true;
@@ -163,7 +177,14 @@ export function buildTabbed(state: TabbedState): UiNode {
         gap: 12,
         width,
         height: TABBED_LAYOUT.rowsHeight,
-        children: state.rows.map((r) => rowNode(r, width, panel ? TABBED_LAYOUT.panelValueWidth : null)),
+        fill: TABBED_LAYOUT.rowsMaxHeight,
+        children: state.rows.map((r) => {
+          const node = rowNode(r, width, panel ? TABBED_LAYOUT.panelValueWidth : null);
+          // M13 (Q3b): da 1ª linha, "cima" volta à aba escolhida (não à aba que estiver mais perto do meio das linhas).
+          return r === first && node.kind === 'button' && state.tabs.length > 0
+            ? { ...node, focusOverride: { up: `${TABBED_TAB_PREFIX}${state.tab}` } }
+            : node;
+        }),
       },
       ...(state.help !== undefined
         ? ([
@@ -194,6 +215,11 @@ export function buildTabbed(state: TabbedState): UiNode {
           action: b.id,
           variant: b.variant,
           ...(b.autofocus ? { autofocus: true } : {}),
+          // M13 (Q3b): "cima" entra nas linhas pela de baixo à vista (não pula para uma aba alinhada lá em cima).
+          focusOverride: {
+            up: 'rows',
+            ...(state.tabs.length > 0 ? { down: `${TABBED_TAB_PREFIX}${state.tab}` } : {}),
+          },
         })),
       },
     ],

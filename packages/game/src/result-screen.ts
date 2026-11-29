@@ -410,63 +410,74 @@ export const resultScreen: Screen<ResultScreenData> = {
             ...(d.online === true
               ? [onlineActions(lock, d.onlineReturn)]
               : [
+                  // M13 (Q3b): as duas fileiras de botões num laço: ↓ na de baixo volta à de cima (o Jogar de novo), ↑ na
+                  // de cima vai à de baixo (o Salvar na Oficina e o Calibrar mira, mais em cima, ficam fora da volta).
                   {
-                    kind: 'row',
-                    id: 'actions',
-                    gap: 12,
+                    kind: 'column',
+                    id: 'buttonRows',
+                    align: 'center',
+                    gap: tight ? 4 : 8,
+                    wrap: true,
                     children: [
-                      button(
-                        'again',
-                        'result.again',
-                        RESULT_ACTION.again,
-                        { variant: 'primary', autofocus: !d.focusEasier && !harder },
-                        lock,
-                      ),
-                      button(
-                        'easier',
-                        'result.easier',
-                        RESULT_ACTION.easier,
-                        // M13 (Q4, revisão): um foco só (o passeio ganha da dica da derrota feia de antes).
-                        { disabled: !d.canEasier, autofocus: d.focusEasier && d.canEasier && !harder },
-                        lock,
-                      ),
-                      d.openLab
-                        ? button('harder', 'result.openLab', RESULT_ACTION.lab, {}, lock)
-                        : button(
-                            'harder',
-                            'result.harder',
-                            RESULT_ACTION.harder,
-                            { disabled: !d.canHarder, autofocus: harder },
+                      {
+                        kind: 'row',
+                        id: 'actions',
+                        gap: 12,
+                        children: [
+                          button(
+                            'again',
+                            'result.again',
+                            RESULT_ACTION.again,
+                            { variant: 'primary', autofocus: !d.focusEasier && !harder },
                             lock,
                           ),
-                      // M13 (Q4): outro modo sem passar pelo título (a frente E liga ao hub de Modos). Na fileira de
-                      // cima, a de jogar de novo: na de baixo, com 4 botões, passava da tela.
-                      ...(d.otherMode === true
-                        ? [button('otherMode', 'result.otherMode', RESULT_ACTION.otherMode, {}, lock)]
-                        : []),
-                    ],
-                  } as UiNode,
-                  {
-                    kind: 'row',
-                    id: 'more',
-                    gap: 12,
-                    children: [
-                      button('changeRules', 'result.changeRules', RESULT_ACTION.changeRules, {}, lock),
-                      d.presetSaved
-                        ? button(
-                            'savePreset',
-                            d.scenario === true ? 'result.scenarioSaved' : 'result.presetSaved',
-                            RESULT_ACTION.savePreset,
-                            { disabled: true },
-                          )
-                        : button(
-                            'savePreset',
-                            d.scenario === true ? 'result.saveScenario' : 'result.savePreset',
-                            RESULT_ACTION.savePreset,
-                            {},
+                          button(
+                            'easier',
+                            'result.easier',
+                            RESULT_ACTION.easier,
+                            // M13 (Q4, revisão): um foco só (o passeio ganha da dica da derrota feia de antes).
+                            { disabled: !d.canEasier, autofocus: d.focusEasier && d.canEasier && !harder },
                             lock,
                           ),
-                      button('quit', 'result.quit', RESULT_ACTION.quit, { variant: 'danger' }, lock),
+                          d.openLab
+                            ? button('harder', 'result.openLab', RESULT_ACTION.lab, {}, lock)
+                            : button(
+                                'harder',
+                                'result.harder',
+                                RESULT_ACTION.harder,
+                                { disabled: !d.canHarder, autofocus: harder },
+                                lock,
+                              ),
+                          // M13 (Q4): outro modo sem passar pelo título (a frente E liga ao hub de Modos). Na fileira de
+                          // cima, a de jogar de novo: na de baixo, com 4 botões, passava da tela.
+                          ...(d.otherMode === true
+                            ? [button('otherMode', 'result.otherMode', RESULT_ACTION.otherMode, {}, lock)]
+                            : []),
+                        ],
+                      } as UiNode,
+                      {
+                        kind: 'row',
+                        id: 'more',
+                        gap: 12,
+                        children: [
+                          button('changeRules', 'result.changeRules', RESULT_ACTION.changeRules, {}, lock),
+                          d.presetSaved
+                            ? button(
+                                'savePreset',
+                                d.scenario === true ? 'result.scenarioSaved' : 'result.presetSaved',
+                                RESULT_ACTION.savePreset,
+                                { disabled: true },
+                              )
+                            : button(
+                                'savePreset',
+                                d.scenario === true ? 'result.saveScenario' : 'result.savePreset',
+                                RESULT_ACTION.savePreset,
+                                {},
+                                lock,
+                              ),
+                          button('quit', 'result.quit', RESULT_ACTION.quit, { variant: 'danger' }, lock),
+                        ],
+                      } as UiNode,
                     ],
                   } as UiNode,
                 ]),

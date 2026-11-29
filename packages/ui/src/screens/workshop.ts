@@ -1,3 +1,4 @@
+import { enableLayoutFill } from '../layout-fill.ts';
 import type { StringKey } from '../strings.pt-BR.ts';
 import { COLORS } from '../tokens.ts';
 import type { Screen, UiNode } from '../tree.ts';
@@ -59,6 +60,12 @@ export const WORKSHOP_LAYOUT = {
   cardWidth: 600,
   cardHeight: 520,
   actionWidth: 280,
+  /**
+   * M13 (Q3b): a lista e o card usam a altura que sobra (`StackNode.fill`) até estes tetos: a lista desce até o pé da
+   * tela (os botões ficam à direita), o card até acima deles; no 640×360 e no celular, os dois encolhem.
+   */
+  listMaxHeight: 640,
+  cardMaxHeight: 640,
 } as const;
 
 /** O id do botão do escolhido na lista (a primeira vez que ele aparece: nos favoritos, se estiver lá). */
@@ -109,6 +116,9 @@ function list(state: WorkshopState): UiNode[] {
   }
   return nodes;
 }
+
+// M13 (Q3b): a lista e o card usam a altura que sobra (`fill`): o cálculo liga uma vez, quando o pedaço carrega.
+enableLayoutFill();
 
 export const workshopScreen: Screen<WorkshopState> = {
   id: 'workshop',
@@ -180,6 +190,8 @@ export const workshopScreen: Screen<WorkshopState> = {
       kind: 'box',
       id: 'root',
       color: COLORS.bunker,
+      // M13 (Q3b): ↓ no fim volta ao começo (do Voltar, ao 1º da lista) e ↑ no 1º da lista vai ao último.
+      wrap: true,
       children: [
         {
           kind: 'column',
@@ -197,6 +209,7 @@ export const workshopScreen: Screen<WorkshopState> = {
               gap: 8,
               width: WORKSHOP_LAYOUT.listWidth,
               height: WORKSHOP_LAYOUT.listHeight,
+              fill: WORKSHOP_LAYOUT.listMaxHeight,
               children: list(state),
             },
           ],
@@ -210,6 +223,7 @@ export const workshopScreen: Screen<WorkshopState> = {
           gap: 8,
           width: WORKSHOP_LAYOUT.cardWidth,
           height: WORKSHOP_LAYOUT.cardHeight,
+          fill: WORKSHOP_LAYOUT.cardMaxHeight,
           children: [
             // O nome como o jogador escreveu, na fonte do HUD (a display só tem maiúsculas no atlas): 24 letras cabem.
             {

@@ -55,6 +55,40 @@ describe('foco espacial (D-pad)', () => {
     expect(moveFocus(l, 'from', 'down')).toBe('far');
   });
 
+  it('M13 (Q3b): na mesma lista, quem está fora do feixe mas inteiro mais perto ganha do alinhado lá longe', () => {
+    // A fileira curta do hub: o card da seção de baixo (fora do feixe) ganha do alinhado duas seções abaixo.
+    const tree: UiNode = {
+      kind: 'box',
+      padding: 0,
+      children: [
+        {
+          kind: 'column',
+          id: 'lista',
+          scroll: true,
+          height: 700,
+          gap: 40,
+          children: [
+            { kind: 'row', children: [{ kind: 'box', width: 400 }, btn('de')] },
+            { kind: 'row', children: [btn('curta')] },
+            { kind: 'row', children: [{ kind: 'box', width: 400 }, btn('alinhado')] },
+          ],
+        },
+      ],
+    };
+    const l = layoutTree(tree, viewport, 1, { scrollState: new Map() });
+    expect(moveFocus(l, 'de', 'down')).toBe('curta');
+    // De lado, estar no feixe sempre ganha (como no Android).
+    const side = layoutTree(
+      {
+        kind: 'box',
+        padding: 0,
+        children: [btn('a', { x: 0, y: 0 }), btn('perto', { x: 220, y: 70 }), btn('alinhado', { x: 600, y: 0 })],
+      },
+      viewport,
+    );
+    expect(moveFocus(side, 'a', 'right')).toBe('alinhado');
+  });
+
   it('exceção declarada ganha da geometria; desabilitado é pulado', () => {
     const tree: UiNode = {
       kind: 'column',

@@ -77,6 +77,11 @@ export interface RawInputState {
   mouseDY: number;
   /** Rolagem acumulada desde o último poll, em passos (positivo = para baixo). */
   wheel: number;
+  /**
+   * M13 (Q3b): a mesma rolagem desde o último poll, em frações de passo (o trackpad anda de pouco em pouco): os menus
+   * rolam por ela; o `wheel` (passos inteiros) continua nas ações.
+   */
+  wheelFine: number;
   /** Bits de `MOUSE_BUTTON`. */
   mouseButtons: number;
   pointerLocked: boolean;
@@ -121,6 +126,7 @@ export function createRawInputState(): RawInputState {
     mouseDX: 0,
     mouseDY: 0,
     wheel: 0,
+    wheelFine: 0,
     mouseButtons: 0,
     pointerLocked: false,
     gamepads,

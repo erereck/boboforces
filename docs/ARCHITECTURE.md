@@ -6490,3 +6490,58 @@ de chegada.
   `BriefingState.startLabel?`, `SettingsDeps.vitrine?`, `CouchState.opening?`, `entryChips(…, maxBots?)`; saíram
   `GameScreen` 'quick' e 'more' e as exportações das telas apagadas.
 - **Custo:** menu da web 344,9 → 343,2 KB; primeira partida 992,4 → 946,0 KB. Nenhum golden mudou.
+
+### 24.10 A navegação dos menus (29/11/2026)
+
+- **O D-pad sem saltos** (`ui/src/focus.ts`): as regras do FocusFinder do Android inteiras, com uma diferença: no ↑/↓, o
+  item fora da faixa e "inteiro mais perto" só ganha do alinhado lá longe dentro da mesma lista com rolagem (no hub, o
+  card da fileira curta logo abaixo, e não o alinhado duas seções depois); fora disso, o alinhado ganha (do Voltar, ↑
+  não cai numa lista que corre ao lado). Entrar de fora numa lista por um item fora da faixa fica por último (depois da
+  volta do laço). ←/→ só andam na fileira (a faixa do botão ou a lembrada): no fim dela, a borda (o hub para; LB/RB
+  pulam fileira). O `focusOverride` pode nomear uma coluna com rolagem (entra-se pelo item à vista mais perto): o Voltar
+  das telas de abas usa `up: 'rows'`. A busca anda em passadas: 0 = só a lista que a exceção nomeia; 1 = todos, menos
+  entrar de fora numa lista por item fora da faixa; 2 = esses também, mas só inteiros do lado de lá (do Editar da
+  Oficina, ↑ entra na lista pelo item à vista); então a volta do laço; 3 = todos. A exceção que aponta para a frente
+  vale sempre; a que dá a volta (↑ nas abas) cede ao passo de volta.
+- **A memória do D-pad** (`FocusMemory`, uma por `createMenuController`, sem alocar): a faixa da coluna estreita para a
+  parte comum com o alvo; sem parte comum, fica a de antes só dentro da mesma lista (a fileira curta do hub); de fora
+  para dentro vale a do alvo. O passo contrário volta para onde estava só se ele está à vista ou na direção (a tela
+  refeita, como outra aba, não leva ao item de mesmo id escondido). Só vale com o foco onde o passo parou (o ponteiro e
+  o `focus()` a invalidam).
+- **A volta do fim ao começo:** `wrap` num contêiner (pausa, desafio, Oficina e o resultado, só as fileiras `actions` e
+  `more`, numa coluna `buttonRows`: o Salvar na Oficina e o Calibrar ficam fora): ↑/↓ sem vizinho vão à fileira da outra
+  ponta, no item mais perto da faixa (numa fileira só, a borda fica borda; o som de borda continua nas grades). Nas
+  telas de abas (`buildTabbed`), por exceções: ↑ nas abas vai ao último botão do canto, ↓ nos botões à aba escolhida, ↑
+  na 1ª linha à aba escolhida. A volta só acontece num aperto novo: segurada, a auto-repetição para na ponta até 1 s
+  solto. No briefing, a última linha desce ao COMEÇAR.
+- **A roda e o dedo** (`menu.ts`, `scrollLayoutBy`/`scrollAt` no `layout.ts`): rolam no lugar a lista debaixo do
+  ponteiro (os retângulos dos filhos andam, sem refazer o layout), pela fração do quadro (`RawInputState.wheelFine`,
+  novo; 68 px de referência por passo; a fração de pixel fica para o quadro seguinte). O dedo leva a lista pela âncora
+  do começo do arrasto (10 px de limiar, `DRAG_SLOP`); o toque mostra o foco no item e o arrasto o devolve (o toque
+  curto confirma, o arrasto não). Depois da roda ou do dedo, o 1º aperto (confirmar ou direção) só traz o foco escondido
+  à vista; com o mouse mandando, a roda põe o foco no item debaixo dele.
+- **O hover em toda tela** (`menu.ts`): o ponteiro só mexe no foco depois de andar 6 px de layout (`HOVER_SLOP`) desde
+  que o portão fechou, ou de um clique; fecha na tela que abre ou volta (outro controlador andou no meio), com pointer
+  lock ou fora da tela, e a cada ação do D-pad ou do teclado, ou quando a tela pulou quadros (`tickMenuFrame`, chamado
+  1x por quadro no `game.ts`: a pausa que reabre). O `createHoverGate` do resultado (§24.9) fica por cima.
+- **As listas pela altura da tela:** `StackNode.fill` (teto em px de referência) numa coluna com rolagem: o layout faz
+  uma 1ª passada e dá à coluna a altura que leva o filho da raiz até o pé da área útil, ou até 16 px acima do que está
+  ancorado embaixo e cruza a faixa dela e do que vem embaixo (os botões do canto); com filhos da mesma altura, em linhas
+  inteiras. O cálculo mora em `ui/src/layout-fill.ts` (ligado uma vez, no carregamento de `tabbed.ts` e `workshop.ts`,
+  fora do menu da web); a 2ª passada reaproveita as medidas e só mede de novo a coluna e os pais (Personalizada 20,6 →
+  27,1 µs, Oficina 27,2 → 44,3 µs no Node). Tetos: linhas das abas 560 (6 linhas inteiras nos Ajustes em 1280×720; a
+  Personalizada fica nas 5, pelos 4 botões), lista e card da Oficina 640 (a lista desce até o pé da tela).
+- **Testes:** `ui/src/focus-memory.test.ts` (grades irregulares, memória, laço, abas, alturas em 5 alvos, rolagem no
+  lugar e a busca em largura de que nenhuma tela prende o foco: casa, abas, Oficina, hub, briefing e Personalizada, em 3
+  tamanhos; conferido também no Edge com o hub e o briefing ligados) e o `menu.test.ts` (portão do hover, roda, arrasto,
+  memória pelo controlador).
+- **Contratos (aditivos):** `StackNode.fill`, `wrap` em caixa, linha e coluna, `focusOverride` com o nome de uma lista,
+  `LayoutResult.wraps`, `ScrollInfo.clip` (e o `offset` que muda), `moveFocus`/`navigateMenu` com `memory`,
+  `FocusMemory`, `scrollLayoutBy`, `scrollAt`, `setFillResolver`, `enableLayoutFill`, `TABBED_LAYOUT.rowsMaxHeight`,
+  `WORKSHOP_LAYOUT.listMaxHeight`/`cardMaxHeight`, `HOVER_SLOP`, `DRAG_SLOP`, `WHEEL_STEP`, `RawInputState.wheelFine`,
+  `tickMenuFrame()`, `FocusMemory.noWrap/wrapped`.
+- **Revisão (Opus):** nenhum achado alto; 3 médios (o ↑ do Editar da Oficina que pulava ao fim da lista, o foco
+  escondido pela roda que agia numa linha fora da vista, a volta do resultado na fileira errada) e 8 baixos (a memória
+  numa tela refeita, a exceção das abas, a volta na auto-repetição, o arrasto lento, o custo do `fill`, a ligação dele,
+  o portão na pausa que reabre, a roda fora da lista), corrigidos antes da junção.
+- **Custo:** menu da web 343,2 → 344,9 KB; primeira partida 946,0 → 948,3 KB. Nenhum golden mudou.

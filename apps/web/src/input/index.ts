@@ -117,6 +117,8 @@ export function createWebInputSource(target: HTMLElement, options: WebInputOptio
   let mouseDX = 0;
   let mouseDY = 0;
   let wheelAcc = 0;
+  // M13 (Q3b): a rolagem do quadro em frações de passo (os menus rolam por ela, sem os saltos do passo inteiro).
+  let wheelFine = 0;
   let pointerX = 0;
   let pointerY = 0;
   let pointerInside = false;
@@ -238,6 +240,7 @@ export function createWebInputSource(target: HTMLElement, options: WebInputOptio
     // Um "passo" da roda: 100 px (Chrome/Edge), 3 linhas (Firefox) ou 1 página. Trackpad acumula frações.
     const unit = e.deltaMode === 1 ? 3 : e.deltaMode === 2 ? 1 : 100;
     wheelAcc += e.deltaY / unit;
+    wheelFine += e.deltaY / unit;
   }
 
   // --- toque e caneta (Pointer Events) ---
@@ -405,6 +408,8 @@ export function createWebInputSource(target: HTMLElement, options: WebInputOptio
       const steps = Math.trunc(wheelAcc);
       out.wheel = steps;
       wheelAcc -= steps;
+      out.wheelFine = wheelFine;
+      wheelFine = 0;
       out.pointerLocked = locked;
       out.pointerX = pointerX;
       out.pointerY = pointerY;

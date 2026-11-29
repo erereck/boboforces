@@ -121,9 +121,12 @@ describe('mouse', () => {
     src.poll(raw);
     expect(raw.mouseButtons).toBe(0);
     expect([raw.mouseDX, raw.wheel]).toEqual([0, 0]);
+    // M13 (Q3b): a fração do quadro (o trackpad) chega no `wheelFine`, sem esperar o passo inteiro.
+    expect(raw.wheelFine).toBeCloseTo(1 / 3, 6);
     canvas.dispatchEvent(ev('wheel', { deltaY: 2, deltaMode: 1 }));
     src.poll(raw);
     expect(raw.wheel).toBe(1);
+    expect(raw.wheelFine).toBeCloseTo(2 / 3, 6);
   });
 
   it('bloqueia voltar/avançar e o menu de contexto', () => {

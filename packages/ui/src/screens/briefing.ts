@@ -213,7 +213,7 @@ export function briefingTree(state: BriefingState): UiNode {
     captionNode('caption', fitLine(m, 'hud', state.caption, BRIEF.captionSize, 0.02, leftW), COLORS.textoBaixo),
     ...(m.infoRight ? [] : info),
   ];
-  const rows: UiNode[] = state.rows.map((r) => ({
+  const rows: UiNode[] = state.rows.map((r, i) => ({
     kind: 'button',
     id: BRIEF_ROW_PREFIX + r.id,
     text: r.label,
@@ -223,6 +223,8 @@ export function briefingTree(state: BriefingState): UiNode {
     variant: 'secondary',
     width: m.rightW,
     valueWidth: BRIEF.valueWidth,
+    // M13 (Q3b): descer da última linha vai ao COMEÇAR (o botão da tela), não ao vizinho de baixo (o ASSISTIR).
+    ...(i === state.rows.length - 1 ? { focusOverride: { down: BRIEF_ACTION.start } } : {}),
   }));
   const right: UiNode[] = [
     { kind: 'column', id: 'rows', gap: BRIEF.rowGap, children: rows },

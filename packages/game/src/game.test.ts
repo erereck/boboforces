@@ -492,7 +492,8 @@ describe('startGame (NullRenderer)', () => {
     platform.tap('Enter');
     platform.tap('Escape');
     expect([game.screen, game.paused]).toEqual(['scene', true]);
-    platform.tap('ArrowUp');
+    // M13 (Q3b): a pausa volta com o foco no Continuar e dá a volta (o cima de antes, parado na borda, agora iria ao
+    // Sair): 4 baixos até o Sair.
     for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
     // M12 (fase 3): o Sair da partida pede dois apertos; o 1º só arma (e outra tecla desarma).
     platform.tap('Enter');
@@ -1900,17 +1901,14 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     platform.tap('ArrowLeft');
     platform.tap('Enter');
     expect(game.screen).toBe('custom');
-    // E (próxima aba): Jogadores (7 linhas desde a fase 6b: Movimento em cima, Câmera embaixo). Do COMEÇAR: esquerda
-    // (Salvar), esquerda (Voltar), esquerda (uma linha); cima até a aba e baixo 2 (Movimento, Vida); direita: 150. De
-    // volta: baixo 6 vezes (até o Voltar) e direita 2 (COMEÇAR).
+    // E (próxima aba): Jogadores (7 linhas desde a fase 6b: Movimento em cima, Câmera embaixo). M13 (Q3b): do COMEÇAR,
+    // baixo dá a volta para a aba escolhida; baixo 2 (Movimento, Vida); direita: 150. De volta: cima 2 (a aba) e cima
+    // de novo (a volta para o último botão do canto, o COMEÇAR).
     platform.tap('KeyE');
-    for (let k = 0; k < 3; k++) platform.tap('ArrowLeft');
-    for (let k = 0; k < 8; k++) platform.tap('ArrowUp');
+    platform.tap('ArrowDown');
     for (let k = 0; k < 2; k++) platform.tap('ArrowDown');
     platform.tap('ArrowRight');
-    // M13 (Q3a): com a vida mexida, o "Voltar ao padrão" no fim da aba (mais um para baixo).
-    for (let k = 0; k < 7; k++) platform.tap('ArrowDown');
-    for (let k = 0; k < 2; k++) platform.tap('ArrowRight');
+    for (let k = 0; k < 3; k++) platform.tap('ArrowUp');
     platform.tap('Enter');
     expect(game.screen).toBe('scene');
     await untilRunning(platform, game);
@@ -1940,9 +1938,9 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     platform.tap('ArrowLeft');
     platform.tap('Enter');
     expect(game.screen).toBe('custom');
-    // Do COMEÇAR até a 1ª linha (o Modo) e esquerda: o Sandbox (o último do ciclo).
-    for (let k = 0; k < 3; k++) platform.tap('ArrowLeft');
-    for (let k = 0; k < 8; k++) platform.tap('ArrowUp');
+    // Do COMEÇAR até a 1ª linha (o Modo; M13 Q3b: baixo dá a volta para a aba) e esquerda: o Sandbox (o último do
+    // ciclo).
+    platform.tap('ArrowDown');
     platform.tap('ArrowDown');
     platform.tap('ArrowLeft');
     // E: a aba Times; baixo: a linha Times (+2: 4 times); baixo 3 (M13: Seu time, Editando): o nome do Laranja; o
@@ -1959,8 +1957,9 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     kb.listener!.onChange('Os Bobões', 9);
     kb.listener!.onSubmit('Os Bobões');
     platform.pump(2);
-    // Baixo até sair das linhas: o Salvar Cenário.
-    for (let k = 0; k < 24; k++) platform.tap('ArrowDown');
+    // M13 (Q3b): cima 4 até a aba, cima de novo (a volta: o COMEÇAR) e esquerda 2: o Salvar Cenário.
+    for (let k = 0; k < 5; k++) platform.tap('ArrowUp');
+    for (let k = 0; k < 2; k++) platform.tap('ArrowLeft');
     platform.tap('Enter');
     const saved = game.save.presets.saved[0]!;
     expect(saved.name).toMatch(/^Cenário /);
@@ -2357,9 +2356,9 @@ describe('Pontes do Laboratório (M2, fase 5e)', () => {
     platform.tap('Enter');
     platform.tap('Enter');
     expect(game.screen).toBe('lab');
-    // Da aba (o foco inicial), baixo cai na 1ª linha; mais baixo, no Voltar (o da esquerda do canto); direita: Testar.
-    for (let i = 0; i < 20; i++) platform.tap('ArrowDown');
-    platform.tap('ArrowRight');
+    // Da aba (o foco inicial), cima dá a volta para o último botão do canto (Salvar; M13 Q3b); esquerda: Testar.
+    platform.tap('ArrowUp');
+    platform.tap('ArrowLeft');
     platform.tap('Enter');
     expect(game.screen).toBe('scene');
     await untilRunning(platform, game);

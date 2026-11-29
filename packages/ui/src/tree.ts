@@ -51,7 +51,16 @@ interface NodeBase {
   readonly gap?: number;
 }
 
-export interface BoxNode extends NodeBase {
+/** M13 (Q3b): contêineres (caixa, linha, coluna). */
+interface ContainerBase extends NodeBase {
+  /**
+   * M13 (Q3b): lista em laço: ↑/↓ de um botão daqui que não acha vizinho na direção dão a volta para a fileira da outra
+   * ponta deste contêiner (←/→ nunca). Vale o contêiner `wrap` mais perto do botão.
+   */
+  readonly wrap?: boolean;
+}
+
+export interface BoxNode extends ContainerBase {
   readonly kind: 'box';
   readonly color?: number;
   /** Contorno (cor e espessura em px de referência). */
@@ -70,15 +79,22 @@ export interface BoxNode extends NodeBase {
   readonly children?: readonly UiNode[];
 }
 
-export interface StackNode extends NodeBase {
+export interface StackNode extends ContainerBase {
   readonly kind: 'row' | 'column';
   /** Alinhamento dos filhos no eixo cruzado (padrão `start`). */
   readonly align?: CrossAlign;
   /**
    * M2 (fase 4a): coluna com rolagem (precisa de `height` e de `id`): a janela segue o foco com o menor deslocamento,
    * o que sai dela é recortado e não recebe toque, e uma barrinha à direita mostra onde está. Só coluna, sem aninhar.
+   * M13 (Q3b): também rola pela roda do mouse e pelo arrasto do dedo (`scrollLayoutBy`, no controlador do menu).
    */
   readonly scroll?: boolean;
+  /**
+   * M13 (Q3b): a coluna com rolagem usa a altura que sobra na tela, com este teto (px de referência): desce até o fim
+   * da área útil, ou até acima do que está ancorado embaixo da tela e cruza a largura dela (os botões do canto), sem
+   * passar do teto e sem ficar mais baixa que o filho mais alto. O `height` vale só para a 1ª medida.
+   */
+  readonly fill?: number;
   readonly children: readonly UiNode[];
 }
 
@@ -133,7 +149,10 @@ export interface ButtonNode extends NodeBase {
   readonly selected?: boolean;
   /** M2 (fase 4e): botão compacto (texto menor, 48 de altura, sem largura mínima): abas e barras de ferramentas. */
   readonly compact?: boolean;
-  /** Exceções de foco declaradas: id do vizinho por direção. */
+  /**
+   * Exceções de foco declaradas: id do vizinho por direção. M13 (Q3b): ou o id de uma coluna com rolagem (entra-se nela
+   * pelo item à vista mais perto na direção).
+   */
   readonly focusOverride?: Readonly<Partial<Record<'up' | 'down' | 'left' | 'right', string>>>;
 }
 

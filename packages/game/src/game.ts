@@ -78,7 +78,7 @@ import type { UiThumbsLoader } from './thumbs.ts';
 import type { BenchConfig, GameDebugApi, TestItem, TestRunner } from './bench/types.ts';
 import type { SceneDriver } from './scene/scene-driver.ts';
 import type { EndSeat, LocalSeat } from './scene/seats.ts';
-import { createMenuController, setMenuSoundSink, type UiFrame } from './menu.ts';
+import { createMenuController, setMenuSoundSink, tickMenuFrame, type UiFrame } from './menu.ts';
 import { createMenuEntry } from './menu-entry.ts';
 import { createCustomDraft, startButtonHeld } from './menu-memory.ts';
 import type { SettingsFlow } from './settings-flow.ts';
@@ -1710,6 +1710,8 @@ export function startGame(deps: GameDeps): GameHandle {
     updateMusic();
     platform.input.poll(raw);
     menuInput.update(raw, dt);
+    // M13 (Q3b): o quadro dos menus (a tela que pulou quadros, como a pausa que reabre, fecha o portão do hover).
+    tickMenuFrame();
     frameMs = intervalMs;
     // M12 (fase 3): o +/Start (borda de subida) começa a Personalizada e o Surpreenda-me (M13: e o card ou o briefing do
     // hub de Modos). Só lido nessas telas; fora delas conta como apertado, para o + que entrou segurado não começar nada.

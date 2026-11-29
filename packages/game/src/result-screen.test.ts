@@ -8,6 +8,7 @@ import {
   layoutTree,
   MIN_TEXT,
   MIN_TOUCH_TARGET,
+  moveFocus,
   parseFontPack,
   type ButtonNode,
   type UiNode,
@@ -27,6 +28,27 @@ import {
 } from './result-screen.ts';
 
 /** M2, fase 5e: os botões do resultado que levam ao Laboratório. */
+
+describe('M13 (Q3b): a volta do resultado fica nas fileiras de botões', () => {
+  it('↓ na fileira de baixo volta à de cima; os compactos de cima (Salvar na Oficina, Calibrar) ficam fora da volta', () => {
+    const tree = resultScreen.build({ ...base, canHarder: true, calibrate: true });
+    const l = layoutTree(tree, { x: 0, y: 0, w: 1280, h: 720 });
+    expect(l.byId.has('saveWorkshop')).toBe(true);
+    expect(moveFocus(l, 'quit', 'down')).toBe('harder');
+    expect(moveFocus(l, 'changeRules', 'down')).toBe('again');
+    for (const id of ['saveWorkshop', 'calibrate']) {
+      expect(['changeRules', 'savePreset', 'quit']).not.toContain(moveFocus(l, id, 'up'));
+    }
+    // Sem nada acima das fileiras (o online não conta), ↑ na de cima dá a volta para a de baixo.
+    const plain = layoutTree(resultScreen.build({ ...base, canHarder: true, watching: true }), {
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 720,
+    });
+    expect(moveFocus(plain, 'again', 'up')).toBe('changeRules');
+  });
+});
 
 const base: ResultScreenData = {
   title: 'Derrota',
@@ -251,7 +273,8 @@ describe('M13 (Q4): a primeira hora no resultado', () => {
     const tree = resultScreen.build({ ...win, otherMode: true, calibrate: true, average: 'Média: 3,1 abates · 31%' });
     const kidsOf = (n: UiNode): readonly UiNode[] => ('children' in n && n.children ? n.children : []);
     const main = kidsOf(tree)[0]!;
-    const actions = kidsOf(main).find((c) => c.id === 'actions')!;
+    // M13 (Q3b): as fileiras de botões ficam numa coluna em laço dentro da `main`.
+    const actions = kidsOf(kidsOf(main).find((c) => c.id === 'buttonRows')!).find((c) => c.id === 'actions')!;
     expect(find(actions, 'otherMode')).toMatchObject({ action: RESULT_ACTION.otherMode });
     expect(find(tree, 'calibrate')).toMatchObject({ action: RESULT_ACTION.calibrate, compact: true });
     expect(ids(tree)).toContain('average');

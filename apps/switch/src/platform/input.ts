@@ -127,6 +127,7 @@ export function createSwitchInput(opts: SwitchInputOptions): SwitchInput {
       out.mouseDX = 0;
       out.mouseDY = 0;
       out.wheel = 0;
+      out.wheelFine = 0;
       out.mouseButtons = 0;
       out.pointerLocked = false;
       for (let t = 0; t < MAX_TOUCHES; t++) {
