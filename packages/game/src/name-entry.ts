@@ -40,6 +40,8 @@ export interface NameEntryOptions {
   readonly allowEmpty?: boolean;
   /** M9 (fase 3, revisão): o cancelar chama isto no lugar de `set(initial)` (a tela de trás volta inteira). */
   cancel?(): void;
+  /** M13 (Q3a, revisão): o filtro do campo (ausente = o do nome, `cleanTypedName`); o nome da partida aceita × e :. */
+  clean?(text: string): string;
 }
 
 function anyInputHeld(raw: Readonly<RawInputState>): boolean {
@@ -53,7 +55,7 @@ function anyInputHeld(raw: Readonly<RawInputState>): boolean {
 }
 
 export function startNameEntry(o: NameEntryOptions): NameEntry {
-  const clean = (text: string): string => cleanTypedName(text, o.maxLength);
+  const clean = (text: string): string => (o.clean ? o.clean(text) : cleanTypedName(text, o.maxLength));
   let session: TextInputSession | null = null;
   let keyboard: OnscreenKeyboard | null = null;
   /** O aperto que abriu (ou fechou) ainda está segurado: até soltar tudo, ninguém navega. */

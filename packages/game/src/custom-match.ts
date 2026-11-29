@@ -1,17 +1,23 @@
 import {
   AMMO_MODES,
   BOT_LEVELS,
+  botLevelFromRef,
   builtinBotRef,
+  BUILTIN_BOTS,
+  DEBUT_PRESET,
   FRIENDLY_FIRE_LEVELS,
   ENGINE_MAX_TEAMS,
   MAP_GRAVITY_RANGE,
   MODIFIERS,
   modifiersConflict,
+  presetLevel,
   REGEN_RULES,
   SANDBOX_DEFAULTS,
+  withPresetLevel,
   ZOMBIES_DEFAULTS,
   ZOMBIES_WAVE_CHOICES,
   type BotDocument,
+  type BotLevel,
   type SquadDocument,
   type BotRef,
   type MatchRecipe,
@@ -32,7 +38,9 @@ import {
   type TextParams,
 } from '@boboforces/ui';
 import { mapBotCap, mapForMode, mapGravity, mapName, mapsForMode, mapWeaponsInEffect, type MenuMap } from './maps.ts';
-import { fortressName } from './more-modes.ts';
+import { botCardLines } from './bot-card.ts';
+import { mapFactLines } from './map-card.ts';
+import { fortressName, moreCardFor, moreModePreset } from './more-modes.ts';
 import { teamColor, teamColorIndex } from './team-colors.ts';
 import { teamColorName, teamName } from './team-names.ts';
 
@@ -88,6 +96,24 @@ export interface CustomLimits {
   readonly savedBots?: readonly BotDocument[];
   /** M8 (fase 2): os esquadrões, que também entram na escolha (o time recebe as entradas dele). */
   readonly squads?: readonly SquadDocument[];
+  /**
+   * M13 (Q3a): o teto de bots do Bobo Royale Grande neste aparelho (`royaleGrandeMaxParticipants - 1`: 47 no PC); 0 ou
+   * ausente = o aparelho não roda o modo (ele sai da linha Modo).
+   */
+  readonly grandeBots?: number;
+  /**
+   * M13 (Q3a, revisão): aberta pela sala do Online: a linha Modo só com os modos que a sala já tinha (os 5 da tela e o
+   * Royale da "Partida da sala"); os outros cards ficam fora até haver teste online.
+   */
+  readonly room?: boolean;
+}
+
+/**
+ * M13 (Q3a): o que a tela mostra e a receita não guarda: o time aberto na aba Times do Sandbox ("Editando: Time Azul";
+ * as 6 linhas são só dele).
+ */
+export interface CustomView {
+  readonly team: number;
 }
 
 interface RowDef {
@@ -105,7 +131,10 @@ interface RowDef {
   step(r: MatchRecipe, delta: number, limits: CustomLimits): MatchRecipe;
 }
 
-/** Bots que dá para pôr num time: os 5 níveis e os especiais de fábrica. */
+/**
+ * Bots que dá para pôr num time: os 5 níveis e os especiais de fábrica. M13 (Q3a, revisão): os níveis continuam aqui (o
+ * nível por time); a linha "Nível dos bots" da aba Partida muda todos de uma vez.
+ */
 export const CUSTOM_BOTS: readonly BotRef[] = [
   ...BOT_LEVELS.map(builtinBotRef),
   'builtin:jorge-the-immortal',
@@ -203,8 +232,27 @@ const withZombies = (r: MatchRecipe, z: Partial<ZombiesRules>): MatchRecipe => (
   zombies: { ...zombies(r), ...z },
 });
 const botsOf = (r: MatchRecipe, team: number): number => (r.teams[team]?.bots ?? []).reduce((n, b) => n + b.count, 0);
-const refOf = (r: MatchRecipe, team: number): BotRef => r.teams[team]?.bots[0]?.ref ?? builtinBotRef('normal');
+/** O bot do time; o time zerado volta com o nível da partida (M13, revisão: antes, sempre o Normal Bob). */
+const refOf = (r: MatchRecipe, team: number): BotRef => r.teams[team]?.bots[0]?.ref ?? builtinBotRef(recipeLevel(r));
 const sandbox = (r: MatchRecipe): boolean => r.mode === 'sandbox';
+
+/**
+ * M13 (Q3a, revisão): o 2º time que o modo enche sozinho (o Infection começa todos de sobreviventes; o Juggernaut sorteia
+ * o Jugg): ele nasce vazio e a tela não põe bot nele.
+ */
+const modeFillsSecond = (r: MatchRecipe): boolean => r.infection !== undefined || r.mode === 'juggernaut';
+
+/**
+ * M13 (Q3a, revisão): os modos em que o tempo e a meta da receita não valem (o BoboStrike joga por rodadas; o Royale, pela
+ * zona; o Jugg Fixo, por rodadas de 3 min): a aba Partida não mostra as duas linhas.
+ */
+const noLimits = (r: MatchRecipe): boolean =>
+  r.mode === 'strike' || r.mode === 'royale.mini' || r.mode === 'royale.grande' || r.juggernaut?.variant === 'fixed';
+
+/** M13 (Q3a, revisão): o teto de bots da partida: o do mapa com o do aparelho; no Royale Grande, o dele (47 no PC). */
+function botCap(r: MatchRecipe, l: CustomLimits): number {
+  return r.mode === 'royale.grande' ? (l.grandeBots ?? 0) : mapBotCap(r.map, l.maxBots);
+}
 
 /** M9 (fase 3): o time dos humanos (o que tem `humans`; sem nenhum, o 0). */
 export function homeTeam(r: MatchRecipe): number {
@@ -217,20 +265,64 @@ export function homeTeam(r: MatchRecipe): number {
 /** O mínimo de bots do time: o seu time (o 0 nos Times; no Sandbox, o dos humanos) pode ficar só com você. */
 function minBots(r: MatchRecipe, team: number): number {
   if (ffa(r)) return 1;
+  if (team > 0 && modeFillsSecond(r)) return 0;
   return team === (sandbox(r) ? homeTeam(r) : 0) ? 0 : 1;
 }
 
 const EMBEDDED = 'embedded:';
 
-/** O nome do bot de uma ref: de fábrica pela tabela; embutido pelo nome dele (o Normal Bob se sumiu). */
+/**
+ * O nome do bot de uma ref: de fábrica pela tabela; embutido pelo nome dele (o Normal Bob se sumiu). M13 (Q3a): o bot de
+ * nível pelo nome do nível ("De boa", como no resumo; antes, "Chill Bob" na linha e "De boa" embaixo do título).
+ */
 function botName(ref: BotRef, r: MatchRecipe): string {
   if (ref.startsWith(EMBEDDED)) {
     const doc = r.embeddedBots?.find((b) => b.id === ref.slice(EMBEDDED.length));
     if (doc) return doc.name;
     return t('bot.name.normal-bob');
   }
+  const level = botLevelFromRef(ref);
+  if (level !== null) return t(`level.${level}` as StringKey);
   return t(`bot.name.${ref.slice('builtin:'.length)}` as StringKey);
 }
+
+/** M13 (Q3a): os níveis dos bots de nível da receita (todos os times), sem repetir, na ordem dos níveis. */
+export function recipeLevels(r: MatchRecipe): BotLevel[] {
+  const found = new Set<BotLevel>();
+  for (const tm of r.teams) {
+    for (const b of tm.bots) {
+      const level = botLevelFromRef(b.ref);
+      if (level !== null) found.add(level);
+    }
+  }
+  return BOT_LEVELS.filter((l) => found.has(l));
+}
+
+/** M13 (Q3a): o nível que um bot de nível novo recebe (o da partida; sem nenhum, o Normal). */
+function recipeLevel(r: MatchRecipe): BotLevel {
+  return presetLevel(r) ?? recipeLevels(r)[0] ?? 'normal';
+}
+
+/**
+ * M13 (Q3a): o nível dos bots na aba Partida, logo depois do Mapa: um aperto muda todos os bots de nível (os especiais e
+ * os da Oficina ficam). Com mais de um nível, "Misto": o 1º aperto deixa todos no nível dos adversários.
+ */
+const LEVEL_ROW: RowDef = {
+  id: 'level',
+  labelKey: 'custom.row.level',
+  value: (r) => {
+    const levels = recipeLevels(r);
+    if (levels.length === 0) return t('custom.level.none');
+    return levels.length === 1 ? t(`level.${levels[0]!}` as StringKey) : t('custom.level.mixed');
+  },
+  step: (r, d) => {
+    const levels = recipeLevels(r);
+    if (levels.length === 0) return r;
+    if (levels.length > 1) return withPresetLevel(r, recipeLevel(r));
+    const i = BOT_LEVELS.indexOf(levels[0]!);
+    return withPresetLevel(r, BOT_LEVELS[cycleIndex(BOT_LEVELS.length, i, d)]!);
+  },
+};
 
 const SQUAD = 'squad:';
 /** M8 (fase 2): o time com mais de um bot que não é um esquadrão salvo ("Normal Bob +2"). */
@@ -323,7 +415,7 @@ function setTeam(r: MatchRecipe, team: number, ref: BotRef, count: number): Matc
 /** M2 (fase 5c): os bots cabem no mapa (o Ringue leva 7): corta os inimigos primeiro até a metade, depois os aliados. */
 function fitMap(r: MatchRecipe, l: CustomLimits): MatchRecipe {
   if (r.mode === 'zombies') return r;
-  const cap = mapBotCap(r.map, l.maxBots);
+  const cap = botCap(r, l);
   if (ffa(r)) return botsOf(r, 0) > cap ? setTotal(r, 0, cap) : r;
   if (sandbox(r)) {
     // M9 (fase 3): corta um bot por vez do time com mais bots acima do mínimo dele (no empate, o de depois).
@@ -346,8 +438,31 @@ function fitMap(r: MatchRecipe, l: CustomLimits): MatchRecipe {
   return setTotal(setTotal(r, 1, enemies), 0, allies);
 }
 
-/** M3 (fase 6b): os modos da linha Modo, na ordem do ciclo. M9 (fase 3): o Bobo Sandbox no fim. */
-const CUSTOM_MODES = ['warfare.tdm', 'warfare.ffa', 'warfare.domination', 'zombies', 'sandbox'] as const;
+/**
+ * M3 (fase 6b): os modos da linha Modo, na ordem do ciclo. M9 (fase 3): o Bobo Sandbox no fim. M13 (Q3a): todos os modos
+ * dos cards (antes só estes 5: aberta num BoboStrike, a linha não voltava a ele); os 5 de antes mudam a receita de agora
+ * (`switchTo`), os outros começam da receita do card com o nível e a visão de agora (`toCard`).
+ */
+export const CUSTOM_CARDS = [
+  'warfare.tdm',
+  'warfare.ffa',
+  'warfare.domination',
+  'gunGame',
+  'infection',
+  'juggernaut',
+  'juggernautFixed',
+  'chaos',
+  'paintball',
+  'strike',
+  'royale',
+  'royaleGrande',
+  'zombies',
+  'zombiesFortress',
+  'zombiesArmed',
+  'sandbox',
+] as const;
+/** Os modos que a Partida personalizada transforma (os outros são cards com receita própria). */
+const BASE_MODES: readonly string[] = ['warfare.tdm', 'warfare.ffa', 'warfare.domination', 'zombies', 'sandbox'];
 /** M6 (fase 1): a meta e o tempo do Domination (GDD §4.1.2; os da sim, `DOMINATION`). */
 const DOMINATION_MATCH = { timeLimitS: 600, scoreLimit: 200 } as const;
 
@@ -356,10 +471,122 @@ const ZOMBIES_MAP = 'base';
 /** M3 (fase 6b): os bots de apoio completam o time até 4 (gameplay.md "Bobo Zombies": humanos e aliados 1–4). */
 export const ZOMBIES_SUPPORT_MAX = 3;
 
-/** Um passo no ciclo de modos. Do Bobo Zombies para o Warfare nasce um TDM do JOGAR (10 min, 75 abates). */
+/** M13 (Q3a): o card da receita (o modo como o jogador vê: o Gun Game é um FFA com a escada, a Fortaleza um Zombies). */
+export function customCard(r: MatchRecipe): string {
+  return moreCardFor(r) ?? r.mode;
+}
+
+/** M13 (Q3a): o nome do card, um só por modo (o mesmo da linha Modo e do começo do resumo da tela). */
+export function customCardName(card: string): string {
+  switch (card) {
+    case 'warfare.tdm':
+    case 'warfare.ffa':
+      return t(`mode.name.${card}` as StringKey);
+    case 'warfare.domination':
+      return t('mode.name.domination');
+    case 'zombies':
+      return t('mode.name.zombies');
+    case 'sandbox':
+      return t('mode.sandbox');
+    case 'royaleGrande':
+      return t('mode.royale.grande');
+    default:
+      return t(`mode.name.${card}` as StringKey);
+  }
+}
+
+/** M13 (Q3a): o resumo embaixo do título com o nome do card no começo ("Gun Game · Normal · 8 bobos · Construto"). */
+export function customSummaryFirst(r: MatchRecipe, summary: string, separator: string): string {
+  const at = summary.indexOf(separator);
+  const name = customCardName(customCard(r));
+  return at < 0 ? name : name + summary.slice(at);
+}
+
+/**
+ * M13 (Q3a): a receita de antes do card, sem o que é dele (a escada e a munição do Gun Game, a infecção, a Roleta, a
+ * variante do Zombies). Os modos com regra própria (Juggernaut, BoboStrike, Paintball, Royale, Training) voltam aos Times
+ * do JOGAR, com o nível, a visão e a tela de agora.
+ */
+function plainOf(r: MatchRecipe, l: CustomLimits): MatchRecipe {
+  const { name: _name, infection: _infection, chaos: _chaos, ...rest } = r;
+  if (r.mode === 'warfare.tdm' || r.mode === 'warfare.ffa' || r.mode === 'warfare.domination') {
+    if (r.weapons?.ladder === undefined) return r.infection === undefined && r.chaos === undefined ? r : rest;
+    // Revisão: a munição infinita é do card (a escada), não da partida de antes.
+    const { ladder: _ladder, ammo: _ammo, ...weaponRest } = r.weapons;
+    return Object.keys(weaponRest).length > 0
+      ? { ...rest, weapons: weaponRest }
+      : withBlock(rest, 'weapons', undefined);
+  }
+  if (r.mode === 'zombies') {
+    if (r.zombies?.variant === undefined) return r;
+    const { variant: _variant, ...zombieRest } = r.zombies;
+    return { ...rest, zombies: zombieRest, teams: r.teams.slice(0, 1) };
+  }
+  if (r.mode === 'sandbox') return r;
+  const view = r.match?.viewDistanceM;
+  return fitMap(
+    {
+      ...withPresetLevel(DEBUT_PRESET, recipeLevel(r)),
+      ...(r.hud !== undefined ? { hud: r.hud } : {}),
+      ...(view !== undefined ? { match: { ...DEBUT_PRESET.match, viewDistanceM: view } } : {}),
+    },
+    l,
+  );
+}
+
+/**
+ * M13 (Q3a): um card com receita própria, com o nível e a visão de agora (o teto do aparelho e do mapa por cima).
+ * Revisão: o card com mais de um nível de série (a Horda Armada: os Chill entram primeiro) fica como é.
+ */
+function toCard(r: MatchRecipe, card: string, l: CustomLimits): MatchRecipe {
+  const base = moreModePreset(card);
+  if (base === null) return r;
+  const leveled =
+    recipeLevels(r).length > 0 && recipeLevels(base).length === 1 ? withPresetLevel(base, recipeLevel(r)) : base;
+  const view = r.match?.viewDistanceM;
+  const out = view !== undefined ? { ...leveled, match: { ...leveled.match, viewDistanceM: view } } : leveled;
+  return out.mode === 'zombies' ? out : fitMap(out, l);
+}
+
+/** M13 (Q3a, revisão): os cards da linha Modo neste aparelho (o Grande só onde roda; na sala, só os de antes e o Royale). */
+function cardsFor(l: CustomLimits): readonly string[] {
+  return CUSTOM_CARDS.filter(
+    (c) => (c !== 'royaleGrande' || (l.grandeBots ?? 0) > 0) && (l.room !== true || ROOM_CARDS.includes(c)),
+  );
+}
+
+/** M13 (Q3a, revisão): os modos da sala do Online (os que ela já tinha e o Royale da "Partida da sala"). */
+const ROOM_CARDS: readonly string[] = [...BASE_MODES, 'royale'];
+
+/** Um passo no ciclo de modos (M13: os cards). Do Bobo Zombies para o Warfare nasce um TDM do JOGAR (10 min, 75 abates). */
 function stepMode(r: MatchRecipe, delta: number, l: CustomLimits): MatchRecipe {
-  const i = Math.max(0, (CUSTOM_MODES as readonly string[]).indexOf(r.mode));
-  const next = CUSTOM_MODES[cycleIndex(CUSTOM_MODES.length, i, delta)]!;
+  const cards = cardsFor(l);
+  const now = cards.indexOf(customCard(r));
+  const from = now >= 0 ? now : delta > 0 ? -1 : cards.length;
+  const next = cards[cycleIndex(cards.length, from, delta)]!;
+  if (!BASE_MODES.includes(next)) return toCard(r, next, l);
+  return switchTo(plainOf(r, l), next, l);
+}
+
+/** M13 (Q3a, revisão): o card é um dos 5 modos que a tela transforma (os outros têm receita própria). */
+export function isBaseCard(card: string): boolean {
+  return BASE_MODES.includes(card);
+}
+
+/**
+ * M13 (Q3a, revisão): voltando de um card para um dos 5 modos, a receita de antes do card (`base`: as regras, os bots e a
+ * tela que o jogador montou) no modo pedido, com o nível de agora; a linha Modo deixa de apagar o que passou por um card.
+ */
+export function customFromBase(base: MatchRecipe, now: MatchRecipe, l: CustomLimits): MatchRecipe {
+  const card = customCard(now);
+  const levels = recipeLevels(now);
+  const leveled = levels.length === 1 && recipeLevels(base).length > 0 ? withPresetLevel(base, levels[0]!) : base;
+  return switchTo(plainOf(leveled, l), card, l);
+}
+
+/** A receita no modo `next` (um dos 5 que a tela transforma), a partir da de agora. */
+function switchTo(r: MatchRecipe, next: string, l: CustomLimits): MatchRecipe {
+  if (r.mode === next) return r;
   // M9 (fase 3): o Sandbox nasce dos Times; saindo dele, os Times de agora (o seu time contra o resto) seguem o ciclo.
   if (next === 'sandbox') return syncEmbedded(toSandbox(r, l), l);
   if (sandbox(r)) r = fromSandbox(r, l);
@@ -524,8 +751,9 @@ const MODE_ROW: RowDef = {
   id: 'mode',
   labelKey: 'quick.mode',
   // M12 (fase 3): o nome curto do modo da receita, o mesmo do resumo embaixo do título (antes, o Training, o Domination
-  // e os modos da Mais modos apareciam como "Times" com o resumo dizendo outra coisa).
-  value: (r) => t(`mode.short.${r.mode}` as StringKey),
+  // e os modos da Mais modos apareciam como "Times" com o resumo dizendo outra coisa). M13 (Q3a): o nome do card, um só
+  // por modo (o resumo da tela começa por ele: "BoboStrike", não "Strike").
+  value: (r) => customCardName(customCard(r)),
   step: (r, d, l) => stepMode(r, d, l),
 };
 
@@ -556,6 +784,8 @@ const MATCH_ROWS: readonly RowDef[] = [
       return fitMap({ ...r, map: maps[i]! }, l);
     },
   },
+  // M13 (Q3a): o nível dos bots logo depois do mapa (antes, ~12 apertos na aba Bots).
+  LEVEL_ROW,
   {
     id: 'time',
     labelKey: 'custom.row.time',
@@ -575,7 +805,9 @@ const MATCH_ROWS: readonly RowDef[] = [
     labelKey: 'custom.row.score',
     value: (r) => {
       const n = scoreOf(r);
-      return n === 0 ? t('custom.noScore') : t('custom.kills', { n });
+      // M13 (Q3a): o Domination e o Juggernaut contam pontos (o ponto dominado, o segundo de Jugg), não abates.
+      const points = r.mode === 'warfare.domination' || r.mode === 'juggernaut';
+      return n === 0 ? t('custom.noScore') : t(points ? 'custom.points' : 'custom.kills', { n });
     },
     step: (r, d) => {
       const i = cycleIndex(SCORES.length, Math.max(0, SCORES.indexOf(scoreOf(r))), d);
@@ -877,7 +1109,7 @@ function countRow(team: number, labelKey: StringKey): RowDef {
     step: (rr, d, l) => {
       let other = 0;
       if (!ffa(rr)) for (let k = 0; k < rr.teams.length; k++) if (k !== team) other += botsOf(rr, k);
-      const n = Math.max(minBots(rr, team), Math.min(mapBotCap(rr.map, l.maxBots) - other, teamTotal(rr, team) + d));
+      const n = Math.max(minBots(rr, team), Math.min(botCap(rr, l) - other, teamTotal(rr, team) + d));
       return syncEmbedded(setTotal(rr, team, n), l);
     },
   };
@@ -885,6 +1117,10 @@ function countRow(team: number, labelKey: StringKey): RowDef {
 
 function botRows(r: MatchRecipe): readonly RowDef[] {
   if (ffa(r)) return [chooseRow(0, 'custom.row.bot'), countRow(0, 'quick.size'), DIRECTOR_ROW];
+  // M13 (Q3a, revisão): o Royale (um time só: todos contra todos) e os modos que enchem o 2º time sozinhos (o Infection,
+  // o Juggernaut) mostram só o bot e quantos (antes, "Aliados 23 · Adversários 0", e o 2º time ganhava um bot).
+  if (r.teams.length < 2) return [chooseRow(0, 'custom.row.bot'), countRow(0, 'quick.size')];
+  if (modeFillsSecond(r)) return [chooseRow(0, 'custom.row.bot'), countRow(0, 'quick.size'), DIRECTOR_ROW];
   return [
     chooseRow(0, 'custom.row.allyBot'),
     countRow(0, 'custom.row.allies'),
@@ -976,7 +1212,7 @@ function stepTeams(r: MatchRecipe, delta: number, l: CustomLimits): MatchRecipe 
   const n = r.teams.length;
   if (delta > 0 && n < ENGINE_MAX_TEAMS) {
     const last = n - 1;
-    const room = mapBotCap(r.map, l.maxBots) - r.teams.reduce((s, _tm, i) => s + botsOf(r, i), 0);
+    const room = botCap(r, l) - r.teams.reduce((s, _tm, i) => s + botsOf(r, i), 0);
     const count = Math.max(1, Math.min(Math.max(1, botsOf(r, last)), room));
     // M10 (fase 8): a cor da posição dele, se nenhum time a escolheu; senão, a 1ª livre.
     const used = r.teams.map((_tm, i) => teamColorIndex(r, i));
@@ -1002,12 +1238,28 @@ const TEAMS_ROW: RowDef = {
   step: (r, d, l) => stepTeams(r, d, l),
 };
 
+/** M13 (Q3a): o id da linha "Editando" da aba Times (o `CustomView`: a tela anda o time aberto, a receita não muda). */
+export const CUSTOM_EDIT_TEAM_ROW = 'editTeam';
+
+/** M13 (Q3a): o time de uma linha da aba Times (`teamHp2` → 2); -1 = linha de todos os times. */
+export function rowTeam(id: string): number {
+  const m = /^(?:teamName|teamColor|bot|count|teamHp|teamArms)([0-3])$/.exec(id);
+  return m ? Number(m[1]) : -1;
+}
+
+/** M13 (Q3a): o time aberto na aba Times (o pedido, dentro dos times da receita; sem pedido, o seu). */
+export function viewTeam(r: MatchRecipe, view?: CustomView): number {
+  const team = view?.team ?? homeTeam(r);
+  return Math.max(0, Math.min(r.teams.length - 1, team));
+}
+
 /**
  * M9 (fase 3): a aba Times do Sandbox: quantos times, o seu e, por time, o nome, a cor (M10, fase 8), o bot, quantos,
- * a vida e as armas.
+ * a vida e as armas. M13 (Q3a): um time por vez ("Editando: Time Azul" e as 6 linhas dele; eram até 26 linhas).
  */
-function teamRows(r: MatchRecipe): readonly RowDef[] {
+function teamRows(r: MatchRecipe, view?: CustomView): readonly RowDef[] {
   const home = homeTeam(r);
+  const open = viewTeam(r, view);
   const rows: RowDef[] = [
     TEAMS_ROW,
     {
@@ -1018,8 +1270,17 @@ function teamRows(r: MatchRecipe): readonly RowDef[] {
       value: (rr) => teamName(rr, homeTeam(rr)),
       step: (rr, d, l) => moveHumans(rr, cycleIndex(rr.teams.length, homeTeam(rr), d), l),
     },
+    {
+      id: CUSTOM_EDIT_TEAM_ROW,
+      labelKey: 'custom.row.editTeam',
+      swatch: teamColor(r, open) >>> 8,
+      valueWidth: CUSTOM_NAME_VALUE_WIDTH,
+      value: (rr) => teamName(rr, open),
+      // Quem anda o time aberto é a tela (`stepCustomView`): a receita fica.
+      step: (rr) => rr,
+    },
   ];
-  for (let i = 0; i < r.teams.length; i++) {
+  for (let i = open; i <= open; i++) {
     const labelParams = { team: teamColorName(r, i) };
     const swatch = teamColor(r, i) >>> 8;
     rows.push(
@@ -1259,10 +1520,19 @@ function sandboxMatchRows(r: MatchRecipe): readonly RowDef[] {
   return out;
 }
 
-/** As linhas de uma aba (as de Bots dependem do modo). */
-export function customRows(tab: CustomTab, r: MatchRecipe): readonly RowDef[] {
+/** As linhas de uma aba (as de Bots dependem do modo). M13 (Q3a): `view` = o time aberto na aba Times do Sandbox. */
+export function customRows(tab: CustomTab, r: MatchRecipe, view?: CustomView): readonly RowDef[] {
   if (r.mode === 'zombies') {
-    if (tab === 'match') return [...ZOMBIE_MATCH_ROWS, ...MATCH_ROWS.filter((x) => x.id === 'view')];
+    if (tab === 'match') {
+      // M13 (Q3a): o nível depois do mapa quando há bots de nível (os de apoio, os soldados da Horda Armada).
+      const level = recipeLevels(r).length > 0 ? [LEVEL_ROW] : [];
+      return [
+        ...ZOMBIE_MATCH_ROWS.slice(0, 2),
+        ...level,
+        ...ZOMBIE_MATCH_ROWS.slice(2),
+        ...MATCH_ROWS.filter((x) => x.id === 'view'),
+      ];
+    }
     if (tab === 'players') return zombiePlayerRows(r);
     if (tab === 'weapons') {
       return [
@@ -1273,9 +1543,11 @@ export function customRows(tab: CustomTab, r: MatchRecipe): readonly RowDef[] {
   }
   switch (tab) {
     case 'match':
-      return sandbox(r) ? sandboxMatchRows(r) : MATCH_ROWS;
+      if (sandbox(r)) return sandboxMatchRows(r);
+      // M13 (Q3a, revisão): os modos que a sim joga por rodadas ou pela zona não usam o tempo nem a meta da receita.
+      return noLimits(r) ? MATCH_ROWS.filter((x) => x.id !== 'time' && x.id !== 'score') : MATCH_ROWS;
     case 'teams':
-      return sandbox(r) ? teamRows(r) : [];
+      return sandbox(r) ? teamRows(r, view) : [];
     case 'players':
       return movementOf(r) === 'custom'
         ? [MOVEMENT_ROW, ...CUSTOM_MOVEMENT_ROWS, ...PLAYER_ROWS]
@@ -1298,8 +1570,12 @@ export function stepCustom(
   id: string,
   delta: number,
   limits: CustomLimits,
+  view?: CustomView,
 ): MatchRecipe {
-  const row = customRows(tab, r).find((x) => x.id === id);
+  if (id === CUSTOM_RESET_ROW) return customReset(tab, r);
+  // M13 (Q3a): a linha de um time (`teamHp2`) diz qual é o time aberto, com ou sem o `view`.
+  const team = rowTeam(id);
+  const row = customRows(tab, r, team >= 0 ? { team } : view).find((x) => x.id === id);
   const next = row ? row.step(r, delta === 0 ? 1 : delta, limits) : r;
   // M12 (fase 3): a Fortaleza leva o mapa no nome ("Fortaleza: Posto Avançado"), também quando a linha Mapa troca.
   // (O nome de antes do M12, sem o mapa, também.)
@@ -1344,6 +1620,7 @@ export function customRowViews(
   tab: CustomTab,
   r: MatchRecipe,
   limits: CustomLimits,
+  view?: CustomView,
 ): {
   readonly id: string;
   readonly labelKey: StringKey;
@@ -1353,15 +1630,301 @@ export function customRowViews(
   readonly valueOnly?: boolean;
   readonly value: string;
 }[] {
-  return customRows(tab, r).map((row) => ({
-    id: row.id,
-    labelKey: row.labelKey,
-    ...(row.labelParams !== undefined ? { labelParams: row.labelParams } : {}),
-    ...(row.swatch !== undefined ? { swatch: row.swatch } : {}),
-    ...(row.valueWidth !== undefined ? { valueWidth: row.valueWidth } : {}),
-    ...(row.valueOnly === true ? { valueOnly: true } : {}),
-    value: row.value(r, limits),
-  }));
+  // M13 (Q3a): na aba Modificadores, o quadradinho âmbar marca o que saiu do padrão (o que está ligado).
+  const changed = tab === 'mods' ? new Set(changedModRows(r).map((row) => row.id)) : null;
+  return customRows(tab, r, view).map((row) => {
+    const swatch = changed?.has(row.id) === true ? MOD_ON_SWATCH : row.swatch;
+    return {
+      id: row.id,
+      labelKey: row.labelKey,
+      ...(row.labelParams !== undefined ? { labelParams: row.labelParams } : {}),
+      ...(swatch !== undefined ? { swatch } : {}),
+      ...(row.valueWidth !== undefined ? { valueWidth: row.valueWidth } : {}),
+      ...(row.valueOnly === true ? { valueOnly: true } : {}),
+      value: row.value(r, limits),
+    };
+  });
+}
+
+/** M13 (Q3a): o âmbar da ação (`COLORS.acao`, em RGB) no quadradinho do modificador ligado e do cadeado do sorteio. */
+export const MOD_ON_SWATCH = 0xf2b233;
+
+/** O texto da receita sem depender da ordem das chaves (comparar receitas montadas por caminhos diferentes). */
+export function recipeKey(r: unknown): string {
+  return JSON.stringify(r, (_k, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
+/** Os campos de arma que moram na aba Modificadores (os outros são da aba Armas). */
+const MOD_WEAPON_KEYS = ['headshotOnly', 'oneShot', 'sniperBodyKill', 'recoil', 'spread', 'friendlyFire', 'selfDamage'];
+const WEAPON_TAB_KEYS = ['pickups', 'allowed', 'ammo', 'damageMul', 'ads', 'aimAssist'];
+const ZOMBIE_WEAPON_TAB_KEYS = ['damageMul', 'ads', 'aimAssist', 'recoil', 'spread'];
+const PLAYER_TAB_KEYS = [
+  'movement',
+  'speed',
+  'jump',
+  'hp',
+  'regen',
+  'respawnS',
+  'spawnProtectionS',
+  'fallDamage',
+  'camera',
+];
+const ZOMBIE_PLAYER_TAB_KEYS = ['movement', 'speed', 'jump', 'fallDamage', 'camera'];
+
+/** Os campos `keys` de `cur` voltam aos de `base` (ausente em `base` = tira); `undefined` se o bloco fica vazio. */
+function resetKeys<T extends object>(cur: T | undefined, base: T | undefined, keys: readonly string[]): T | undefined {
+  const out: Record<string, unknown> = { ...(cur ?? {}) };
+  const from = (base ?? {}) as Record<string, unknown>;
+  for (const k of keys) {
+    const v = from[k];
+    if (v === undefined) delete out[k];
+    else if (recipeKey(out[k]) !== recipeKey(v)) out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? (out as T) : undefined;
+}
+
+/** A receita com o bloco `key` trocado (`undefined` tira o bloco). */
+function withBlock<K extends keyof MatchRecipe>(
+  r: MatchRecipe,
+  key: K,
+  value: MatchRecipe[K] | undefined,
+): MatchRecipe {
+  if (value === undefined) {
+    if (r[key] === undefined) return r;
+    const { [key]: _drop, ...rest } = r;
+    return rest as MatchRecipe;
+  }
+  return { ...r, [key]: value };
+}
+
+/** O padrão do card da receita (o que "Voltar ao padrão" devolve). */
+function cardBase(r: MatchRecipe): MatchRecipe {
+  // Revisão: a Roleta ligada na aba Modificadores é um modificador, não o card do Chaos (o padrão a desliga e a aba
+  // Partida volta aos tempos dos Times).
+  const card = customCard(withBlock(r, 'chaos', undefined));
+  const preset = moreModePreset(card);
+  if (preset !== null) return preset;
+  if (card === 'warfare.tdm') return DEBUT_PRESET;
+  // O FFA do JOGAR (5 min ou 15 abates, os da Partida Rápida); o Zombies, o Sandbox e o Training sem bloco.
+  if (card === 'warfare.ffa')
+    return { ...DEBUT_PRESET, mode: 'warfare.ffa', match: { timeLimitS: 300, scoreLimit: 15 } };
+  return { format: r.format, mode: r.mode, map: r.map, seed: 0, teams: r.teams };
+}
+
+/**
+ * M13 (Q3a): "Voltar ao padrão" da aba: os campos das linhas dela voltam aos do card (o modo, o mapa, o nível e os bots
+ * ficam). A aba Bots e a Times não têm (são os times da partida).
+ */
+export function customReset(tab: CustomTab, r: MatchRecipe): MatchRecipe {
+  const base = cardBase(r);
+  const zombie = r.mode === 'zombies';
+  switch (tab) {
+    case 'match': {
+      let out = withBlock(r, 'match', resetKeys(r.match, base.match, ['timeLimitS', 'scoreLimit', 'viewDistanceM']));
+      if (sandbox(r)) out = withBlock(out, 'sandbox', base.sandbox);
+      if (zombie) {
+        const variant = r.zombies?.variant;
+        out = withBlock(out, 'zombies', variant !== undefined ? { variant } : undefined);
+      }
+      return out;
+    }
+    case 'players':
+      return withBlock(
+        r,
+        'players',
+        resetKeys(r.players, base.players, zombie ? ZOMBIE_PLAYER_TAB_KEYS : PLAYER_TAB_KEYS),
+      );
+    case 'weapons':
+      return withBlock(
+        r,
+        'weapons',
+        resetKeys(r.weapons, base.weapons, zombie ? ZOMBIE_WEAPON_TAB_KEYS : WEAPON_TAB_KEYS),
+      );
+    case 'mods': {
+      let out = withBlock(r, 'weapons', resetKeys(r.weapons, base.weapons, MOD_WEAPON_KEYS));
+      out = withBlock(out, 'players', resetKeys(out.players, base.players, ['gravity']));
+      out = withBlock(out, 'modifiers', base.modifiers);
+      return withBlock(out, 'chaos', base.chaos);
+    }
+    case 'hud':
+      return withBlock(r, 'hud', base.hud);
+    case 'bots':
+    case 'teams':
+      return r;
+  }
+}
+
+/** M13 (Q3a): a aba tem algo fora do padrão (a linha "Voltar ao padrão" aparece). */
+export function customCanReset(tab: CustomTab, r: MatchRecipe): boolean {
+  return recipeKey(customReset(tab, r)) !== recipeKey(r);
+}
+
+/** M13 (Q3a): o id da linha "Voltar ao padrão" (a ação é `row:reset`). */
+export const CUSTOM_RESET_ROW = 'reset';
+
+/** As linhas da aba Modificadores cujo valor saiu do da receita sem regra nenhuma (o que está ligado ou mudado). */
+function changedModRows(r: MatchRecipe): RowDef[] {
+  if (r.mode === 'zombies') return [];
+  let clean = withBlock(r, 'weapons', resetKeys(r.weapons, undefined, MOD_WEAPON_KEYS));
+  clean = withBlock(clean, 'players', resetKeys(clean.players, undefined, ['gravity']));
+  clean = withBlock(withBlock(clean, 'modifiers', undefined), 'chaos', undefined);
+  return MOD_ROWS.filter((row) => row.value(r) !== row.value(clean));
+}
+
+/**
+ * M13 (Q3a): os modificadores ligados, pelo nome da linha (os que nascem desligados e estão ligados: o recuo desligado
+ * não é "ligado"), para o "Ligados: …" do resumo.
+ */
+export function customModsOn(r: MatchRecipe): string[] {
+  const off = t('custom.off');
+  if (r.mode === 'zombies') return [];
+  let clean = withBlock(r, 'weapons', resetKeys(r.weapons, undefined, MOD_WEAPON_KEYS));
+  clean = withBlock(clean, 'players', resetKeys(clean.players, undefined, ['gravity']));
+  clean = withBlock(withBlock(clean, 'modifiers', undefined), 'chaos', undefined);
+  return MOD_ROWS.filter((row) => row.value(clean) === off && row.value(r) !== off).map((row) => t(row.labelKey));
+}
+
+/** Quantos bots a receita tem (todos os times). */
+export function recipeBotTotal(r: MatchRecipe): number {
+  return r.teams.reduce((n, _tm, i) => n + botsOf(r, i), 0);
+}
+
+/**
+ * M13 (Q3a): o pedido de bots (`asked`: os times de antes do corte) no mapa da receita `next`: o que cabe e quantos
+ * ficam de fora (GDD §4.5.1: a tela avisa o que foi cortado). O mapa maior devolve o pedido inteiro.
+ */
+export function refitBots(
+  next: MatchRecipe,
+  asked: MatchRecipe['teams'],
+  l: CustomLimits,
+): { readonly recipe: MatchRecipe; readonly cut: number } {
+  if (next.mode === 'zombies' || asked.length !== next.teams.length) return { recipe: next, cut: 0 };
+  const want: MatchRecipe = { ...next, teams: asked };
+  const fitted = fitMap(want, l);
+  return { recipe: syncEmbedded(fitted, l), cut: recipeBotTotal(want) - recipeBotTotal(fitted) };
+}
+
+/** O teto de bots do mapa com este aparelho (o "até N bobos" conta você: `+ 1`). */
+export function customMapCap(r: MatchRecipe, l: CustomLimits): number {
+  return botCap(r, l);
+}
+
+/**
+ * M13 (Q3a): "Jogar contra" da Oficina: a partida `base` (os Times ou o Domination de agora; outro modo, os Times do
+ * JOGAR no nível dela) com o time adversário trocado pelo bot (no tamanho que o time tinha) ou pelas entradas do
+ * esquadrão; os bots da Oficina vão embutidos.
+ */
+export function versusRecipe(
+  base: MatchRecipe,
+  bots: readonly { readonly ref: BotRef; readonly count: number }[],
+  l: CustomLimits,
+): MatchRecipe {
+  const twoTeams =
+    (base.mode === 'warfare.tdm' || base.mode === 'warfare.domination') &&
+    base.teams.length === 2 &&
+    base.infection === undefined &&
+    botsOf(base, 1) > 0;
+  const start = twoTeams ? plainOf(base, l) : withPresetLevel(DEBUT_PRESET, recipeLevel(base));
+  const entries =
+    bots.length === 1 ? [{ ref: bots[0]!.ref, count: Math.max(1, botsOf(start, 1)) }] : bots.map((b) => ({ ...b }));
+  const teams = start.teams.map((tm, i) => (i === 1 ? { ...tm, bots: entries } : tm));
+  const { name: _name, ...rest } = start;
+  return syncEmbedded(fitMap({ ...rest, seed: 0, teams }, l), l);
+}
+
+/** M13 (Q3a): a ficha à direita das linhas (o mapa; com o foco na linha de um bot, o card dele). */
+export interface CustomSideView {
+  readonly label: string;
+  /** A miniatura (`map:<id>`; o desenho é da UI). */
+  readonly sprite?: string;
+  readonly name: string;
+  readonly lines: readonly string[];
+}
+
+/** A ficha mostra até tantos caracteres por linha (a coluna de 328 px de referência). */
+export const SIDE_LINE_CHARS = 30;
+
+/** Quebra as linhas do card (separadas por " · ") para caberem na ficha. */
+export function wrapSideLines(lines: readonly string[], max = SIDE_LINE_CHARS): string[] {
+  const out: string[] = [];
+  const sep = ' · ';
+  for (const line of lines) {
+    let cur = '';
+    for (const part of line.split(sep)) {
+      if (cur === '') cur = part;
+      else if (cur.length + sep.length + part.length <= max) cur += sep + part;
+      else {
+        out.push(cur);
+        cur = part;
+      }
+    }
+    if (cur !== '') out.push(cur);
+  }
+  return out;
+}
+
+/** O documento do bot de uma ref (o de fábrica, o embutido na receita ou o da Oficina); `null` = sumiu. */
+export function customBotDoc(ref: BotRef, r: MatchRecipe, l: CustomLimits): BotDocument | null {
+  if (ref.startsWith(EMBEDDED)) {
+    const id = ref.slice(EMBEDDED.length);
+    return r.embeddedBots?.find((b) => b.id === id) ?? l.savedBots?.find((b) => b.id === id) ?? null;
+  }
+  const id = ref.slice('builtin:'.length);
+  return Object.hasOwn(BUILTIN_BOTS, id) ? BUILTIN_BOTS[id]! : null;
+}
+
+/** O time da linha de bot com o foco (`row:bot<i>`, `row:supportBot`); -1 = outra linha. */
+export function sideBotTeam(focusedId: string | null): number {
+  if (focusedId === 'row:supportBot') return 0;
+  const m = focusedId === null ? null : /^row:bot([0-3])$/.exec(focusedId);
+  return m ? Number(m[1]) : -1;
+}
+
+/**
+ * M13 (Q3a): a ficha à direita das linhas: a do mapa (a miniatura, o nome e o que ele tem) ou, com o foco na linha do
+ * bot de um time, o card do bot (ou as entradas do esquadrão).
+ */
+export function customSide(
+  r: MatchRecipe,
+  focusedId: string | null,
+  l: CustomLimits,
+  maxChars = SIDE_LINE_CHARS,
+): CustomSideView {
+  const team = sideBotTeam(focusedId);
+  if (team >= 0 && team < r.teams.length) {
+    const bot = sideBot(r, team, l, maxChars);
+    return { label: t('custom.card.bot'), name: bot.name, lines: bot.lines };
+  }
+  return {
+    label: t('custom.card.map'),
+    sprite: `map:${r.map}`,
+    name: mapName(r.map),
+    lines: wrapSideLines(mapFactLines(r, botCap(r, l)), maxChars),
+  };
+}
+
+/** O nome e as linhas do bot (ou do esquadrão) do time `team`, para a ficha. */
+export function sideBot(
+  r: MatchRecipe,
+  team: number,
+  l: CustomLimits,
+  maxChars = SIDE_LINE_CHARS,
+): { readonly name: string; readonly lines: readonly string[] } {
+  const bots = r.teams[team]?.bots ?? [];
+  if (bots.length >= 2) {
+    const q = squadOfTeam(r, team, l);
+    return {
+      name: q !== null ? q.name : t('custom.mixed', { name: botName(refOf(r, team), r), n: bots.length - 1 }),
+      lines: bots.map((b) => t('squad.line', { n: b.count, name: botName(b.ref, r) })),
+    };
+  }
+  const ref = refOf(r, team);
+  const doc = customBotDoc(ref, r, l);
+  return { name: botName(ref, r), lines: doc !== null ? wrapSideLines(botCardLines(doc), maxChars) : [] };
 }
 
 export function presetName(base: string, taken: (name: string) => boolean): string {

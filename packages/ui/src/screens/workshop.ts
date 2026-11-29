@@ -36,6 +36,20 @@ export interface WorkshopState {
   readonly share?: boolean;
   /** M8 (fase 2): o escolhido é um esquadrão (sem o Favoritar). */
   readonly squad?: boolean;
+  /**
+   * M13 (Q3a): as ações do card em fileiras de até 2 (a partida salva tem outras: Jogar, Renomear); ausente = as de
+   * sempre, pelos campos acima.
+   */
+  readonly actions?: readonly (readonly WorkshopActionView[])[];
+  /** M13 (Q3a): o botão "Colar código" ao lado do Voltar (só na web). */
+  readonly paste?: boolean;
+}
+
+/** M13 (Q3a): uma ação do card: o id (o do botão e a ação), o texto e se é perigosa (o Apagar). */
+export interface WorkshopActionView {
+  readonly id: string;
+  readonly key: StringKey;
+  readonly danger?: boolean;
 }
 
 /** Medidas (px de referência): a lista e o card. */
@@ -57,7 +71,7 @@ function selectedNodeId(state: WorkshopState): string | null {
 
 function list(state: WorkshopState): UiNode[] {
   // Da lista, a direita entra no card pela primeira ação (sem depender da altura do bot na lista).
-  const firstAction = state.canEdit ? 'edit' : 'duplicate';
+  const firstAction = state.actions?.[0]?.[0]?.id ?? (state.canEdit ? 'edit' : 'duplicate');
   const nodes: UiNode[] = [];
   for (const g of state.groups) {
     if (g.items.length === 0 && g.empty === '') continue;
@@ -139,6 +153,29 @@ export const workshopScreen: Screen<WorkshopState> = {
           ]
         : []),
     ];
+    // M13 (Q3a): as ações montadas pela Oficina (a partida salva, o Jogar contra).
+    const actionRows: UiNode[] =
+      state.actions !== undefined
+        ? state.actions.map((row, r): UiNode => ({
+            kind: 'row',
+            id: `actions${r}`,
+            gap: 12,
+            children: row.map((a, i) => button(a.id, a.key, a.id, a.danger === true, i === 0)),
+          }))
+        : [
+            { kind: 'row', id: 'actionsTop', gap: 12, children: top },
+            { kind: 'row', id: 'actionsBottom', gap: 12, children: bottom },
+            ...(state.share === true
+              ? [
+                  {
+                    kind: 'row',
+                    id: 'actionsShare',
+                    gap: 12,
+                    children: [button('share', 'workshop.share', WORKSHOP_ACTION.share, false, true)],
+                  } as UiNode,
+                ]
+              : []),
+          ];
     return {
       kind: 'box',
       id: 'root',
@@ -207,20 +244,7 @@ export const workshopScreen: Screen<WorkshopState> = {
               kind: 'column',
               id: 'actions',
               gap: 10,
-              children: [
-                { kind: 'row', id: 'actionsTop', gap: 12, children: top },
-                { kind: 'row', id: 'actionsBottom', gap: 12, children: bottom },
-                ...(state.share === true
-                  ? [
-                      {
-                        kind: 'row',
-                        id: 'actionsShare',
-                        gap: 12,
-                        children: [button('share', 'workshop.share', WORKSHOP_ACTION.share, false, true)],
-                      } as UiNode,
-                    ]
-                  : []),
-              ],
+              children: actionRows,
             },
           ],
         },
@@ -230,6 +254,18 @@ export const workshopScreen: Screen<WorkshopState> = {
           anchor: 'bottomRight',
           gap: 14,
           children: [
+            // M13 (Q3a): colar o código de um bot, esquadrão ou partida (a web).
+            ...(state.paste === true
+              ? [
+                  {
+                    kind: 'button',
+                    id: 'paste',
+                    text: { key: 'workshop.paste' },
+                    action: WORKSHOP_ACTION.paste,
+                    variant: 'secondary',
+                  } as UiNode,
+                ]
+              : []),
             {
               kind: 'button',
               id: 'back',

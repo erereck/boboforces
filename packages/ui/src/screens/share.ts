@@ -17,6 +17,8 @@ export const SHARE_ACTION = {
   save: 'share.save',
   play: 'share.play',
   back: 'share.back',
+  // M13 (Q3a): a partida recebida (e o Surpreenda-me recebido) na Personalizada.
+  adjust: 'share.adjust',
 } as const;
 
 export type ShareMode = 'export' | 'paste' | 'bot' | 'squad' | 'preset' | 'error';
@@ -35,6 +37,8 @@ export interface ShareState {
   readonly canPaste: boolean;
   /** A partida recebida já foi salva (sem o Salvar: cada aperto faria outra cópia). */
   readonly saved?: boolean;
+  /** M13 (Q3a): o "Ajustar regras" da partida recebida (abre a Personalizada com ela). */
+  readonly canAdjust?: boolean;
 }
 
 function button(id: string, key: StringKey, action: string, primary = false): UiNode {
@@ -68,6 +72,7 @@ function buttons(state: ShareState): UiNode[] {
       return [
         button('play', 'share.play', SHARE_ACTION.play, true),
         ...(state.saved === true ? [] : [button('save', 'share.savePreset', SHARE_ACTION.save)]),
+        ...(state.canAdjust === true ? [button('adjust', 'share.adjust', SHARE_ACTION.adjust)] : []),
         back,
       ];
     case 'error':

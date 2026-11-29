@@ -28,6 +28,11 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   modos e o SURPREENDA-ME gira janelinhas; o MEU BOBO e os AJUSTES ficam no canto, e o TESTES saiu da web (a Cena-vitrine
   vai para Ajustes › Sobre). O loading mostra a miniatura e a ficha do mapa e dicas do próprio modo, e o sofá da web e o
   lobby do Switch mostram a partida com miniatura, com MODOS e PERSONALIZAR na web e o logo em blocos no Switch.
+- **Os editores (fase 7):** as partidas que você salva agora aparecem na Oficina (jogar, editar, favoritar, renomear,
+  apagar, compartilhar); a Personalizada ganhou o nível dos bots num aperto, a ficha do mapa ao lado, todos os modos, o
+  aviso quando o mapa corta bots, "Voltar ao padrão" e um rascunho que não se perde; a Oficina ganhou "+ Novo bot",
+  "Jogar contra" e "Colar código"; o Laboratório explica cada linha; o Surpreenda-me lembra o sorteio e volta ao
+  anterior no LB; e o Meu Bobo ganhou Desfazer, a câmera na cabeça, o giro à mão e a linha Girar.
 
 ### M12: o refino (fechado em 28/11/2026)
 

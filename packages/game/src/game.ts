@@ -1,5 +1,4 @@
 import {
-  BOT_RANGES,
   BUILTIN_BOTS,
   COUCH_PLAYER_KEYS,
   DEBUT_PRESET,
@@ -33,7 +32,7 @@ import {
   type MenuConfirmConvention,
   type RawInputState,
 } from '@boboforces/input';
-import type { Platform, TextInputSession } from '@boboforces/platform-api';
+import type { Platform } from '@boboforces/platform-api';
 import type { Renderer, ViewDesc } from '@boboforces/render/data';
 import { createRng, type Disposable, type Unsubscribe } from '@boboforces/shared';
 import {
@@ -44,14 +43,9 @@ import {
   drawLoadingScreen,
   drawTestScreen,
   drawTitleLogo,
-  CUSTOM_ACTION,
-  CUSTOM_ROW_PREFIX,
-  CUSTOM_SHARE_ROW,
-  CUSTOM_TAB_PREFIX,
   COUCH_ACTION,
   couchScreen,
   type CouchSeatView,
-  LAB_ACTION,
   LAB_INTRO_ACTION,
   labIntroScreen,
   MODES_ACTION,
@@ -70,8 +64,6 @@ import {
   MIN_TOUCH_TARGET,
   resetDrawList,
   rotateScreen,
-  TABBED_ROW_PREFIX,
-  TABBED_TAB_PREFIX,
   TITLE_ACTION,
   TITLE_ACTION_TEST_PREFIX,
   t,
@@ -93,7 +85,7 @@ import { loadGameAssets } from './assets.ts';
 import type { BenchConfig, GameDebugApi, TestItem, TestRunner } from './bench/types.ts';
 import type { SceneDriver } from './scene/scene-driver.ts';
 import type { EndSeat, LocalSeat } from './scene/seats.ts';
-import { createMenuController, followTab, setMenuSoundSink, type UiFrame } from './menu.ts';
+import { createMenuController, setMenuSoundSink, type UiFrame } from './menu.ts';
 import { createMenuEntry } from './menu-entry.ts';
 import { createCustomDraft, startButtonHeld } from './menu-memory.ts';
 import type { SettingsFlow } from './settings-flow.ts';
@@ -112,7 +104,7 @@ import {
 import type { ShareFlow } from './share.ts';
 import type { WorkshopFlow } from './workshop.ts';
 import type { SurpriseFlow } from './surprise.ts';
-import { botCardLines, botDisplayName, copyName, isBuiltinBot, newBotId } from './bot-card.ts';
+import { botCardLines, botDisplayName, copyName, newBotId } from './bot-card.ts';
 import type * as EditorsModule from './editors.ts';
 import type * as OnlineModule from './online-screens.ts';
 import type { OnlineRoom, OnlineRooms, OnlineSession } from './online-api.ts';
@@ -146,7 +138,6 @@ import {
   wantsMusic,
 } from './sound-bank.ts';
 import { createMixer, type MixerStats } from '@boboforces/audio';
-import type { OnscreenKeyboard } from './onscreen-keyboard.ts';
 import {
   DEFAULT_RENDERER_ROUTES,
   type BatteryReading,
@@ -254,17 +245,6 @@ export type Editors = typeof EditorsModule;
 export interface OnlineBundle {
   readonly module: typeof OnlineModule;
   readonly rooms: OnlineRooms;
-}
-
-/** Alguma tecla, botão do mouse ou do controle ainda apertado. */
-function anyInputHeld(raw: Readonly<RawInputState>): boolean {
-  if (raw.mouseButtons !== 0) return true;
-  for (let k = 0; k < raw.keys.length; k++) if (raw.keys[k] === 1) return true;
-  for (const pad of raw.gamepads) {
-    if (!pad.connected) continue;
-    for (let b = 0; b < pad.buttons.length; b++) if (pad.buttons[b]! >= 0.5) return true;
-  }
-  return false;
 }
 
 export type GameScreen =
@@ -567,6 +547,12 @@ export function startGame(deps: GameDeps): GameHandle {
       rng: botRng,
       factoryBots,
       play: (preset) => (preset.mode === 'training' ? playTraining(preset) : playPreset(preset)),
+      // M13 (Q3a): a partida recebida na Personalizada (o Voltar dela volta para onde o compartilhar abriu; colada na
+      // própria Personalizada, ela troca a receita da tela).
+      adjust: (preset) =>
+        screen === 'custom'
+          ? customFlow?.open({ recipe: preset })
+          : openCustom(preset, screen === 'share' ? shareReturn : screen),
     });
     return shareFlow;
   }
@@ -580,163 +566,36 @@ export function startGame(deps: GameDeps): GameHandle {
         factoryBots,
         share: getShareFlow,
         usesGamepad: () => menuInput.lastDevice === 'gamepad',
+        // M13 (Q3a): o "Jogar contra" troca o time adversário da partida do JOGAR.
+        limits: customLimits,
+        base: currentPreset,
+        // Revisão: as partidas que o aparelho não roda (o Royale Grande fora do PC) ficam fora da lista, como na Rápida.
+        playable: playableHere,
       });
       workshopFlow.open(select, note);
       screen = 'workshop';
     });
   }
 
-  // M2 (fase 5b): o Laboratório, o editor de um bot por vez.
-  const labMenu = createMenuController();
-  let labDoc: BotDocument = factoryBots[0]!;
-  let labTab = 0;
-  let labNote = '';
-  /** Mudou algo desde que abriu (Voltar pede confirmação); `labDiscard` = já pediu. */
-  let labDirty = false;
-  let labDiscard = false;
-  /** Digitando o nome (o menu não anda) e, depois, esperando soltar tudo (o Enter não reabre a digitação). */
-  let labTyping: TextInputSession | null = null;
-  /** M4 (fase 4d): o teclado do jogo aberto sobre o Laboratório. */
-  let labKeyboard: OnscreenKeyboard | null = null;
-  let labTypingFrom = '';
-  /** M4 (fase 4d): se havia mudança antes de digitar (cancelar volta a isso, e não pede confirmação à toa). */
-  let labTypingDirty = false;
-  let labHold = false;
+  // M2 (fase 5b): o Laboratório, o editor de um bot por vez. M13 (Q3a): a tela inteira mora no pedaço dos editores
+  // (`lab-flow.ts`, no molde da Oficina); aqui só abre, volta para a Oficina e leva ao treino do Testar.
+  let labFlow: EditorsModule.LabFlow | null = null;
   /** Testando o bot no Bobo Training (a volta da cena cai no Laboratório). */
   let labTesting = false;
   /** M2 (fase 6c): a cena aberta é o Meu Bobo (o Voltar dela leva ao menu principal). */
   let wardrobeOpen = false;
   const allBotNames = (): Set<string> => new Set([...save.bots, ...factoryBots].map(botDisplayName));
-  function rebuildLab(): void {
-    labMenu.setRoot(
-      editors!.labScreen.build({
-        tabs: editors!.LAB_TABS.map((id) => editors!.LAB_TAB_LABELS[id]),
-        tab: labTab,
-        // M4 (fase 4d): sempre dá para digitar (sem teclado do sistema, o teclado do jogo).
-        rows: editors!.labRows(editors!.LAB_TABS[labTab]!, labDoc),
-        summary: editors!.labSummary(labDoc),
-        note: labNote,
-      }),
-    );
-  }
   /** De fábrica: edita uma cópia nova (o original fica); dos seus: o próprio (salvar substitui). */
-  function openLab(bot: BotDocument): void {
-    if (isBuiltinBot(bot)) {
-      const ids = new Set([...save.bots.map((b) => b.id), ...factoryBots.map((b) => b.id)]);
-      labDoc = { ...bot, id: newBotId(botRng, ids), name: copyName(botDisplayName(bot), allBotNames()) };
-    } else labDoc = bot;
-    labTab = 0;
-    labNote = '';
-    labDirty = false;
-    labDiscard = false;
-    labMenu.focus(null);
-    rebuildLab();
-    screen = 'lab';
-  }
-  function closeLab(select: string | null = null, note = ''): void {
-    endTyping();
-    openWorkshop(select, note);
-  }
-  function endTyping(): void {
-    labTyping?.close();
-    labTyping = null;
-    labKeyboard = null;
-    labHold = true;
-  }
-  function startTyping(): void {
-    if (labTyping !== null || labKeyboard !== null) return;
-    labTypingFrom = labDoc.name;
-    labTypingDirty = labDirty;
-    // M4 (fase 4d): o teclado do jogo quando não há o do sistema, quando ele não abre, ou digitando com o controle na
-    // web (o do Switch é o próprio swkbd).
-    const own = !platform.textInput.available || (menuInput.lastDevice === 'gamepad' && platform.id !== 'switch');
-    if (own) {
-      openOwnKeyboard();
-      return;
-    }
-    const done = (name: string): void => {
-      labDoc = { ...labDoc, name: name.trim() || labTypingFrom };
-      labNote = '';
-      endTyping();
-      rebuildLab();
-    };
-    labTyping = platform.textInput.open(
-      { initial: labDoc.name, maxLength: BOT_RANGES.nameMaxLength, kind: 'name' },
-      {
-        onChange: (value) => {
-          labDoc = { ...labDoc, name: editors!.cleanBotName(value) };
-          labDirty = true;
-          rebuildLab();
-        },
-        onSubmit: (value) => done(editors!.cleanBotName(value)),
-        onCancel: () => {
-          done(labTypingFrom);
-          labDirty = labTypingDirty;
-        },
-      },
-    );
-    if (labTyping !== null) labNote = t('lab.typing');
-    else openOwnKeyboard();
-  }
-  function openOwnKeyboard(): void {
-    labHold = true;
-    labKeyboard = editors!.createOnscreenKeyboard({
-      title: t('lab.keyboardTitle'),
-      initial: labDoc.name,
-      maxLength: BOT_RANGES.nameMaxLength,
-      clean: editors!.cleanBotName,
-      onChange: (value) => {
-        labDoc = { ...labDoc, name: value };
-        labDirty = true;
-      },
+  function openLab(bot: BotDocument, fresh = false): void {
+    labFlow ??= editors!.createLabFlow({
+      platform,
+      save,
+      rng: botRng,
+      factoryBots,
+      usesGamepad: () => menuInput.lastDevice === 'gamepad',
     });
-  }
-  function labAction(nav: MenuNavigation): void {
-    const a = nav.activated;
-    if (nav.tab !== 0) {
-      labTab = (labTab + nav.tab + editors!.LAB_TABS.length) % editors!.LAB_TABS.length;
-      followTab(labMenu, labTab);
-      labNote = '';
-    } else if (nav.back || a === LAB_ACTION.back) {
-      if (labDirty && !labDiscard) {
-        labDiscard = true;
-        labNote = t('lab.discardAsk');
-      } else {
-        closeLab();
-        return;
-      }
-    } else if (a === LAB_ACTION.test) {
-      // O bot vai embutido no treino (sem salvar), junto dos alvos; na volta, o editor continua de onde estava.
-      labTesting = true;
-      playTraining(trainingPreset([{ ref: `embedded:${labDoc.id}`, count: 1 }], [labDoc]));
-      return;
-    } else if (a === LAB_ACTION.save) {
-      if (save.saveBot(labDoc)) {
-        closeLab(labDoc.id, t('lab.saved', { name: labDoc.name }));
-        return;
-      }
-      labNote = t('workshop.full', { n: save.bots.length });
-    } else if (a !== null && a.startsWith(TABBED_TAB_PREFIX)) {
-      labTab = Number(a.slice(TABBED_TAB_PREFIX.length));
-      labNote = '';
-    } else if (a !== null && a.startsWith(TABBED_ROW_PREFIX)) {
-      const id = a.slice(TABBED_ROW_PREFIX.length);
-      const tab = editors!.LAB_TABS[labTab]!;
-      labNote = '';
-      labDiscard = false;
-      if (tab === 'name' && id === 'roll') {
-        labDoc = { ...labDoc, name: editors!.rollBotName(botRng, allBotNames()) };
-        labDirty = true;
-      } else if (tab === 'name' && id === 'name') startTyping();
-      else {
-        const next = editors!.stepLab(tab, labDoc, id, nav.delta);
-        if (next !== labDoc) {
-          labDoc = next;
-          labDirty = true;
-        }
-      }
-    }
-    rebuildLab();
+    labFlow.open(bot, fresh);
+    screen = 'lab';
   }
 
   // M2 (fase 4h): o aviso "Gire o celular" (celular em retrato).
@@ -852,11 +711,8 @@ export function startGame(deps: GameDeps): GameHandle {
       }),
     );
   }
-  // M2 (fase 4e): Partida personalizada.
-  const customMenu = createMenuController();
-  let customRecipe: MatchRecipe = DEBUT_PRESET;
-  let customTab = 0;
-  let customNote = '';
+  // M2 (fase 4e): Partida personalizada. M13 (Q3a): a tela inteira mora no pedaço dos editores (`custom-flow.ts`).
+  let customFlow: EditorsModule.CustomFlow | null = null;
   let customReturn: GameScreen = 'quick';
   /** M5 (fase 4c): aberta pela sala do Online: o Começar devolve a receita para a sala (`null` = Voltar). */
   let customDone: ((recipe: MatchRecipe | null) => void) | null = null;
@@ -864,6 +720,8 @@ export function startGame(deps: GameDeps): GameHandle {
   const customLimits = {
     maxBots,
     maxViewM: selectPlatformProfile(platform.features.profileHint, 1).maxViewDistanceM,
+    // M13 (Q3a): o Royale Grande na linha Modo só no aparelho que o roda, com o teto dele (47 bots no PC).
+    grandeBots: Math.max(0, selectPlatformProfile(platform.features.profileHint, 1).royaleGrandeMaxParticipants - 1),
     get savedBots(): readonly BotDocument[] {
       return save.bots;
     },
@@ -871,50 +729,36 @@ export function startGame(deps: GameDeps): GameHandle {
       return save.squads;
     },
   };
-  /** Refino R4c: o foco com que a Partida personalizada foi montada (a frase de ajuda é dele). */
-  let customHelpFocus: string | null = null;
-  /** M9 (fase 3): digitando o nome de um time do Sandbox (o teclado mora no pedaço dos editores). */
-  let customTyping: EditorsModule.NameEntry | null = null;
-  function rebuildCustom(): void {
-    const ed = editors!;
-    customHelpFocus = customMenu.focusedId;
-    // M3 (fase 6b): o Bobo Zombies tem outras abas; trocar o modo pode deixar a aba atual fora da lista.
-    const tabs = ed.customTabs(customRecipe);
-    customTab = Math.min(customTab, tabs.length - 1);
-    const tab = tabs[customTab]!;
-    customMenu.setRoot(
-      ed.customMatchScreen.build({
-        tabs: tabs.map((id) => ed.CUSTOM_TAB_LABELS[id]),
-        tab: customTab,
-        rows: ed.customRowViews(tab, customRecipe, customLimits),
-        // M9 (fase 3): no Sandbox, o preset é um Cenário.
-        scenario: customRecipe.mode === 'sandbox',
-        summary: presetSummary(customRecipe),
-        note: customNote,
-        help: ed.customHelp(tabs, customHelpFocus),
-        ...(customDone !== null ? { forRoom: true } : { share: customTab === 0 && ed.shareAvailable(platform).copy }),
-      }),
-    );
-  }
+  /** M13 (Q3a): `editing` = o nome da partida salva aberta pela Oficina (o Salvar grava por cima). */
   function openCustom(
     recipe: MatchRecipe,
     back: GameScreen,
     done: ((recipe: MatchRecipe | null) => void) | null = null,
     tab = 0,
+    editing?: string,
   ): void {
     const from = screen;
     withEditors(() => {
       // M5 (fase 4c): o pedaço dos editores chegou depois de o host já ter começado a partida: não abre por cima dela.
       // M12 (fase 3, revisão): vale para todo caminho (os Modos, a Partida Rápida): só abre com o jogador onde pediu.
       if (screen !== from) return;
+      customFlow ??= editors!.createCustomFlow({
+        platform,
+        save,
+        limits: customLimits,
+        draft: customDraft,
+        share: getShareFlow,
+        usesGamepad: () => menuInput.lastDevice === 'gamepad',
+      });
       customDone = done;
-      customRecipe = recipe;
-      customTab = tab;
-      customDraft.opened(recipe, tab);
-      customNote = '';
       customReturn = back;
-      rebuildCustom();
-      customMenu.focus('start');
+      customFlow.open({
+        recipe,
+        tab,
+        ...(done !== null ? { room: true } : {}),
+        ...(editing ? { editing } : {}),
+        ...(back === 'modes' ? { fromModes: true } : {}),
+      });
       screen = 'custom';
     });
   }
@@ -1034,17 +878,6 @@ export function startGame(deps: GameDeps): GameHandle {
     editorsAfter = then;
     loadEditors();
   }
-  /** Salva o preset com nome do gerador ("Times 4×4 De boa"; repetido, " 2"); devolve o aviso para a tela. */
-  function saveCustomPreset(recipe: MatchRecipe): string {
-    const short = presetShortcut({ ...recipe, name: '' }).label;
-    // M9 (fase 3): o preset do Sandbox é um Cenário ("Cenário 3×3×2").
-    const scenario = recipe.mode === 'sandbox';
-    const base = `${t(scenario ? 'custom.scenario' : (`mode.short.${recipe.mode}` as StringKey))} ${short}`;
-    const name = editors!.presetName(base, (n) => save.presets.saved.some((p) => p.name === n));
-    const ok = save.savePreset({ ...recipe, name, seed: 0 });
-    return ok ? t(scenario ? 'custom.savedScenario' : 'custom.saved', { name }) : t('custom.full');
-  }
-
   /** Abre a Partida Rápida como o último preset estava (com o modo pedido, se veio dos Modos). */
   function openQuick(mode: QuickMode | null): void {
     quick = quickFromPreset(currentPreset(), maxBots);
@@ -1617,17 +1450,7 @@ export function startGame(deps: GameDeps): GameHandle {
     }
     if (labTesting) {
       labTesting = false;
-      const none = t('result.noAccuracy');
-      labNote =
-        report === null
-          ? ''
-          : t('lab.tested', {
-              accuracy: report.botAccuracy >= 0 ? t('settings.percent', { n: report.botAccuracy }) : none,
-              kills: report.kills,
-              deaths: report.deaths,
-              ttk: report.ttkS >= 0 ? t('lab.seconds', { n: Math.round(report.ttkS * 10) / 10 }) : none,
-            });
-      rebuildLab();
+      labFlow?.tested(report);
       screen = 'lab';
       return;
     }
@@ -1927,23 +1750,14 @@ export function startGame(deps: GameDeps): GameHandle {
         break;
       }
       case 'lab': {
-        // Digitando o nome, ou logo depois (até soltar tudo): o menu não anda.
-        if (labHold && !anyInputHeld(raw)) labHold = false;
-        if (labTyping === null && labKeyboard === null && !labHold) labAction(labMenu.update(menuInput, raw, u));
-        if (screen === 'lab') {
-          // M4 (fase 4d): o teclado do jogo no lugar do Laboratório (OK grava o nome; B volta o de antes). O aperto que
-          // o abriu não digita: até soltar tudo (`labHold`), ele só aparece.
-          const kb = labKeyboard;
-          const r = kb === null ? 'open' : labHold ? (kb.draw(list, u), 'open') : kb.frame(menuInput, raw, u, list);
-          if (kb !== null && r !== 'open') {
-            labDoc = { ...labDoc, name: r === 'submit' ? kb.value.trim() || labTypingFrom : labTypingFrom };
-            if (r === 'cancel') labDirty = labTypingDirty;
-            endTyping();
-            rebuildLab();
-          }
-          if (labKeyboard === null) labMenu.draw(list, u);
-          presentMenu();
-        }
+        // M13 (Q3a): a tela mora no pedaço dos editores (`lab-flow.ts`).
+        const r = labFlow!.frame(menuInput, raw, u, list);
+        if (r.kind === 'back') openWorkshop(r.select, r.note);
+        else if (r.kind === 'test') {
+          // O bot vai embutido no treino (sem salvar), junto dos alvos; na volta, o editor continua de onde estava.
+          labTesting = true;
+          playTraining(trainingPreset([{ ref: `embedded:${r.bot.id}`, count: 1 }], [r.bot]));
+        } else presentMenu();
         break;
       }
       case 'share': {
@@ -1953,10 +1767,6 @@ export function startGame(deps: GameDeps): GameHandle {
           if (screen === 'share') screen = shareReturn;
           // Do link da carga, o bot (ou esquadrão) salvo aparece na Oficina.
           if (screen === 'title' && r.savedBot !== null) openWorkshop(r.savedBot, r.note);
-          else if (screen === 'custom') {
-            customNote = r.note;
-            rebuildCustom();
-          }
         } else {
           presentMenu();
         }
@@ -1965,7 +1775,10 @@ export function startGame(deps: GameDeps): GameHandle {
       case 'workshop': {
         const r = workshopFlow!.frame(menuInput, raw, u, list);
         if (r.kind === 'back') screen = 'title';
-        else if (r.kind === 'lab') openLab(r.bot);
+        else if (r.kind === 'lab') openLab(r.bot, r.fresh === true);
+        // M13 (Q3a): a partida salva (Jogar; Editar abre a Personalizada) e o "Jogar contra" (foco no Começar).
+        else if (r.kind === 'play') playPreset(r.recipe);
+        else if (r.kind === 'custom') openCustom(r.recipe, 'workshop', null, 0, r.editing);
         else if (screen === 'workshop') {
           // (Jogar uma partida recebida troca a tela no meio do frame: aí não desenha o menu.)
           presentMenu();
@@ -2004,77 +1817,19 @@ export function startGame(deps: GameDeps): GameHandle {
         break;
       }
       case 'custom': {
-        // M9 (fase 3): o nome de um time: o teclado do jogo desenha por cima; com o do sistema, a tela fica parada.
-        if (customTyping !== null) {
-          const typing = customTyping.frame(menuInput, raw, u, list);
-          if (typing !== 'done') {
-            if (typing === 'system') customMenu.draw(list, u);
-            presentMenu();
-            break;
-          }
-          customTyping = null;
-          customNote = '';
-          rebuildCustom();
-        }
-        const nav = customMenu.update(menuInput, raw, u);
-        const a = startPressed ? CUSTOM_ACTION.start : nav.activated;
-        // M12 (fase 3): aberta pelos Modos, o que foi mexido (a receita ou a aba) fica guardado na sessão no Voltar;
-        // sem mexida, o rascunho fica como estava (começar uma partida limpa: `requestScene`).
-        if (customReturn === 'modes' && customDone === null && (nav.back || a === CUSTOM_ACTION.back)) {
-          customDraft.back(customRecipe, customTab);
-        }
-        if (nav.tab !== 0 && !startPressed) {
-          const count = editors!.customTabs(customRecipe).length;
-          customTab = (customTab + nav.tab + count) % count;
-          followTab(customMenu, customTab);
-          rebuildCustom();
-        } else if (nav.back || a === CUSTOM_ACTION.back || (a === CUSTOM_ACTION.start && customDone !== null)) {
+        // M13 (Q3a): a tela mora no pedaço dos editores; o rascunho e o 2º Voltar são dela.
+        const r = customFlow!.frame(menuInput, raw, u, list, startPressed);
+        if (r.kind === 'back' || (r.kind === 'start' && customDone !== null)) {
           // M5 (fase 4c): da sala do Online, o "Usar na sala" leva a receita de volta (o Voltar, nada).
           const done = customDone;
           customDone = null;
           screen = customReturn;
-          done?.(a === CUSTOM_ACTION.start ? customRecipe : null);
-        } else if (a === CUSTOM_ACTION.start) playPreset(customRecipe);
-        else if (a === CUSTOM_ACTION.watch) playPreset(customRecipe, true);
-        else if (a === CUSTOM_ROW_PREFIX + CUSTOM_SHARE_ROW) {
-          openShare('custom', (f) => f.openExport('preset', customRecipe, presetSummary(customRecipe)));
-        } else if (a === CUSTOM_ACTION.save) {
-          customNote = saveCustomPreset(customRecipe);
-          rebuildCustom();
-        } else if (a !== null && a.startsWith(CUSTOM_TAB_PREFIX)) {
-          customTab = Number(a.slice(CUSTOM_TAB_PREFIX.length));
-          rebuildCustom();
-        } else if (a !== null && a.startsWith(CUSTOM_ROW_PREFIX)) {
-          const id = a.slice(CUSTOM_ROW_PREFIX.length);
-          customTyping = editors!.customNameEntry(
-            id,
-            nav.delta,
-            platform,
-            menuInput.lastDevice === 'gamepad',
-            () => customRecipe,
-            (r) => {
-              customRecipe = r;
-              rebuildCustom();
-            },
-          );
-          if (customTyping === null) {
-            customRecipe = editors!.stepCustom(
-              editors!.customTabs(customRecipe)[customTab]!,
-              customRecipe,
-              id,
-              nav.delta,
-              customLimits,
-            );
-          }
-          customNote = customTyping?.system === true ? t('custom.typing') : '';
-          rebuildCustom();
-        }
-        // Refino R4c: a frase de ajuda segue o foco.
-        if (screen === 'custom' && customMenu.focusedId !== customHelpFocus) rebuildCustom();
-        if (screen === 'custom') {
-          customMenu.draw(list, u);
-          presentMenu();
-        }
+          // M13 (Q3a, revisão): de volta à Oficina, a lista mostra o que a Personalizada salvou.
+          if (screen === 'workshop') workshopFlow?.refresh();
+          done?.(r.kind === 'start' ? r.recipe : null);
+        } else if (r.kind === 'start') playPreset(r.recipe);
+        else if (r.kind === 'watch') playPreset(r.recipe, true);
+        else presentMenu();
         break;
       }
       case 'modes': {
@@ -2142,6 +1897,8 @@ export function startGame(deps: GameDeps): GameHandle {
         const r = surpriseFlow!.frame(menuInput, raw, u, list);
         if (r.kind === 'back') screen = surpriseReturn;
         else if (r.kind === 'play') playPreset(r.recipe);
+        // M13 (Q3a): "Ajustar regras" abre a Personalizada com o sorteio (o Voltar dela volta ao sorteio).
+        else if (r.kind === 'custom') openCustom(r.recipe, 'surprise');
         else {
           presentMenu();
         }
@@ -2220,7 +1977,7 @@ export function startGame(deps: GameDeps): GameHandle {
         openCustom(preset, 'title');
       } else if (signal === 'save') {
         const preset = playingPreset ?? currentPreset();
-        withEditors(() => void saveCustomPreset(preset));
+        withEditors(() => void editors!.saveCustomPreset(save, preset));
       } else if (signal === 'nemesis') saveNemesis();
       else if (signal === 'lab') {
         // M2 (fase 5e): Abrir Laboratório (no Tryhard): sai da partida para a Oficina (e o sofá acaba).

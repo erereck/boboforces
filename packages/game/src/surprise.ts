@@ -23,6 +23,7 @@ import {
   type TabbedRow,
   type UiNode,
 } from '@boboforces/ui';
+import { customCardName, MOD_ON_SWATCH } from './custom-match.ts';
 import { createMenuController, type UiFrame } from './menu.ts';
 import { FORTRESS_MAPS, mapBotCap, mapGravity, mapsForMode, playableOn } from './maps.ts';
 import { fortressName, GUN_GAME_LADDER, moreModePreset } from './more-modes.ts';
@@ -286,11 +287,9 @@ const EMPTY_ROLL: SurpriseRoll = {
 
 /** O nome do modo do card (os de fábrica pela tabela da página Modos; os da Mais modos pela deles). */
 function modeName(id: string): string {
-  if (id === 'warfare.tdm' || id === 'warfare.ffa') return t(`mode.${id}` as StringKey);
-  if (id === 'zombies') return t('mode.zombies');
-  if (id === 'warfare.domination') return t('mode.name.domination' as StringKey);
-  if (id === 'royaleGrande') return t('mode.royale.grande');
-  return t(`mode.name.${id}` as StringKey);
+  // M13 (Q3a): o nome do card, o mesmo da Personalizada ("Todos contra todos"; o "Bobo Warfare: Todos contra todos"
+  // passava por cima das setas).
+  return customCardName(id);
 }
 
 /** As estrelas que entram de verdade (o time pequeno demais não ganha nenhuma; os modos sem estrela, nenhuma). */
@@ -393,7 +392,11 @@ export function surpriseFromCode(doc: unknown): SurpriseRoll | null {
 // --- a tela (no pedaço dos editores; o `game` só abre e recebe o "Jogar") ---
 
 export type SurpriseOutcome =
-  { readonly kind: 'open' } | { readonly kind: 'back' } | { readonly kind: 'play'; readonly recipe: MatchRecipe };
+  | { readonly kind: 'open' }
+  | { readonly kind: 'back' }
+  | { readonly kind: 'play'; readonly recipe: MatchRecipe }
+  /** M13 (Q3a): "Ajustar regras": a Personalizada com o sorteio. */
+  | { readonly kind: 'custom'; readonly recipe: MatchRecipe };
 
 export interface SurpriseFlowDeps {
   readonly platform: Platform;
@@ -410,6 +413,8 @@ export interface SurpriseFlow {
   frame(menu: MenuInput, raw: Readonly<RawInputState>, ui: UiFrame, list: DrawList): SurpriseOutcome;
   /** M12 (fase 3): a receita do sorteio na tela (o +/Start começa direto, como o Jogar). */
   play(): MatchRecipe;
+  /** M13 (Q3a): volta ao sorteio de antes (o LB). */
+  previous(): void;
 }
 
 export const SURPRISE_FLOW_ACTION = {
@@ -418,8 +423,13 @@ export const SURPRISE_FLOW_ACTION = {
   /** A linha Copiar código (`row:copy`). */
   copy: TABBED_ROW_PREFIX + 'copy',
   play: 'surprise.play',
+  /** M13 (Q3a): a linha "Ajustar regras" (`row:adjust`). */
+  adjust: TABBED_ROW_PREFIX + 'adjust',
 } as const;
 const COPY_ROW = 'copy';
+const ADJUST_ROW = 'adjust';
+/** M13 (Q3a): quantos sorteios o LB guarda para voltar. */
+export const SURPRISE_HISTORY = 10;
 
 const OPEN_OUTCOME: SurpriseOutcome = { kind: 'open' };
 const BACK_OUTCOME: SurpriseOutcome = { kind: 'back' };
@@ -431,18 +441,17 @@ export function surpriseTree(
   note: string,
   canCopy: boolean,
 ): UiNode {
-  const rows: TabbedRow[] = SURPRISE_LINES.map((line) => {
-    const value = surpriseLineText(roll, line);
-    return {
-      kind: 'option',
-      id: line,
-      // O cadeado vai no rótulo ("INIMIGOS · TRAVADO"): o valor já ocupa a área dele.
-      labelKey: (locks.has(line) ? `surprise.lineLocked.${line}` : `surprise.line.${line}`) as StringKey,
-      value,
-    };
-  });
-  // O Copiar código fica no fim das linhas (4 botões embaixo não cabem no celular).
+  const rows: TabbedRow[] = SURPRISE_LINES.map((line) => ({
+    kind: 'option',
+    id: line,
+    labelKey: `surprise.line.${line}` as StringKey,
+    // M13 (Q3a): o cadeado é o quadradinho âmbar antes do valor (antes, " · TRAVADO" no rótulo).
+    ...(locks.has(line) ? { swatch: MOD_ON_SWATCH } : {}),
+    value: surpriseLineText(roll, line),
+  }));
+  // O Copiar código fica no fim das linhas (4 botões embaixo não cabem no celular). M13 (Q3a): e o "Ajustar regras".
   if (canCopy) rows.push({ kind: 'action', id: COPY_ROW, label: { key: 'surprise.copyCode' } });
+  rows.push({ kind: 'action', id: ADJUST_ROW, label: { key: 'surprise.adjust' } });
   return buildTabbed({
     titleKey: 'surprise.title',
     tabs: [],
@@ -465,6 +474,10 @@ export function createSurpriseFlow(deps: SurpriseFlowDeps): SurpriseFlow {
   // M12 (fase 3): o Royale Grande só entra no sorteio do aparelho que o roda (o PC).
   const grande = playableOn(moreModePreset('royaleGrande')!, deps.platform.features.profileHint);
   let roll: SurpriseRoll = rollSurprise(deps.rng.int(0, 0x7fffffff), null, locks, grande);
+  /** M13 (Q3a): os sorteios de antes (o LB volta), os mais novos no fim. */
+  const history: SurpriseRoll[] = [];
+  /** M13 (Q3a): a tela já abriu nesta sessão (reabrir mostra o último sorteio e os cadeados). */
+  let opened = false;
   let note = '';
   const canCopy = deps.platform.id !== 'switch' && deps.platform.clipboard !== undefined;
 
@@ -472,19 +485,25 @@ export function createSurpriseFlow(deps: SurpriseFlowDeps): SurpriseFlow {
     menu.setRoot(surpriseTree(roll, locks, note, canCopy));
   }
 
+  function reroll(): void {
+    // Tudo travado: o "Rolar de novo" solta tudo (senão o botão não faria nada).
+    if (locks.size === SURPRISE_LINES.length) locks.clear();
+    const before = roll;
+    history.push(before);
+    if (history.length > SURPRISE_HISTORY) history.shift();
+    roll = rollSurprise(deps.rng.int(0, 0x7fffffff), roll, locks, grande);
+    // O mapa travado que não vale para o modo novo foi sorteado de novo: o cadeado sai (não trava um mapa que o
+    // jogador não escolheu).
+    if (locks.has('map') && roll.map !== before.map) locks.delete('map');
+  }
+
   function act(a: string, delta = 0): SurpriseOutcome {
     if (a === SURPRISE_FLOW_ACTION.back) return BACK_OUTCOME;
     if (a === SURPRISE_FLOW_ACTION.play) return { kind: 'play', recipe: surpriseRecipe(roll) };
+    if (a === SURPRISE_FLOW_ACTION.adjust) return { kind: 'custom', recipe: surpriseRecipe(roll) };
     note = '';
-    if (a === SURPRISE_FLOW_ACTION.reroll) {
-      // Tudo travado: o "Rolar de novo" solta tudo (senão o botão não faria nada).
-      if (locks.size === SURPRISE_LINES.length) locks.clear();
-      const before = roll;
-      roll = rollSurprise(deps.rng.int(0, 0x7fffffff), roll, locks, grande);
-      // O mapa travado que não vale para o modo novo foi sorteado de novo: o cadeado sai (não trava um mapa que o
-      // jogador não escolheu).
-      if (locks.has('map') && roll.map !== before.map) locks.delete('map');
-    } else if (a === SURPRISE_FLOW_ACTION.copy && deps.platform.clipboard !== undefined) {
+    if (a === SURPRISE_FLOW_ACTION.reroll) reroll();
+    else if (a === SURPRISE_FLOW_ACTION.copy && deps.platform.clipboard !== undefined) {
       const enc = encodeShareCode('surprise', surpriseCodeDoc(roll));
       if (enc.ok) {
         void deps.platform.clipboard.writeText(enc.code).then((ok) => {
@@ -505,25 +524,42 @@ export function createSurpriseFlow(deps: SurpriseFlowDeps): SurpriseFlow {
     return OPEN_OUTCOME;
   }
 
+  /** M13 (Q3a): o LB volta ao sorteio de antes (os cadeados ficam como estão). */
+  function previous(): void {
+    const prev = history.pop();
+    note = prev === undefined ? t('surprise.noPrevious') : '';
+    if (prev !== undefined) roll = prev;
+    rebuild();
+  }
+
   return {
     get roll() {
       return roll;
     },
     locks,
     open() {
-      locks.clear();
       note = '';
-      roll = rollSurprise(deps.rng.int(0, 0x7fffffff), null, locks, grande);
+      // M13 (Q3a): na sessão, a tela lembra o último sorteio e os cadeados (o "Rolar de novo" sorteia outro).
+      if (!opened) {
+        opened = true;
+        roll = rollSurprise(deps.rng.int(0, 0x7fffffff), null, locks, grande);
+      }
       rebuild();
       menu.focus(SURPRISE_FLOW_ACTION.play);
     },
     act,
+    previous,
     play() {
       return surpriseRecipe(roll);
     },
     frame(input, raw, ui, list) {
       const nav = menu.update(input, raw, ui);
-      const r = nav.back ? BACK_OUTCOME : nav.activated !== null ? act(nav.activated, nav.delta) : OPEN_OUTCOME;
+      let r: SurpriseOutcome = OPEN_OUTCOME;
+      if (nav.back) r = BACK_OUTCOME;
+      // M13 (Q3a): LB volta ao sorteio de antes; RB rola de novo.
+      else if (nav.tab < 0) previous();
+      else if (nav.tab > 0) r = act(SURPRISE_FLOW_ACTION.reroll);
+      else if (nav.activated !== null) r = act(nav.activated, nav.delta);
       if (r.kind === 'open') menu.draw(list, ui);
       return r;
     },

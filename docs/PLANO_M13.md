@@ -82,6 +82,9 @@ Primeira onda (em paralelo):
      carregarem, o ping e o Switch com as letras dos Joy-Con.
 7. **Os editores** (Q3a): as partidas salvas, o nível dos bots e a ficha do mapa na Personalizada, o Desfazer e a câmera
    do Meu Bobo, "Jogar contra", "+ Novo bot", o Laboratório que explica (e sai do menu).
+   - **feita em 29/11** (ARCHITECTURE §24.8): as partidas salvas na Oficina, a Personalizada e o Laboratório no pedaço
+     editors (a linha Modo com os 16 cards, o nível dos bots, a ficha do mapa, o rascunho), + Novo bot, Jogar contra,
+     Colar código, o Surpreenda-me que lembra e o Meu Bobo com Desfazer, a câmera da cabeça e o giro.
 8. **A primeira hora, a acessibilidade e o progresso** (Q4): as estatísticas, a média e o "Outro modo" no resultado, o
    resultado do sofá por jogador, o Nêmesis coerente, os nomes, a Novidades, os ajustes que existem e ninguém usa
    (tamanho da HUD, daltônico), a retícula, o balanço separado.

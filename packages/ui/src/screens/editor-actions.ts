@@ -21,6 +21,11 @@ export const WORKSHOP_ACTION = {
   delete: 'delete',
   back: 'back',
   share: 'share',
+  // M13 (Q3a): as partidas salvas (Jogar, Renomear), o "Jogar contra" do bot e do esquadrão e o "Colar código".
+  play: 'play',
+  rename: 'rename',
+  versus: 'versus',
+  paste: 'paste',
 } as const;
 
 /** Ação de um bot da lista: `bot:<grupo>:<id>` (o mesmo bot pode estar nos favoritos e no grupo dele). */

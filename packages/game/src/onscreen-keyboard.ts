@@ -1,4 +1,4 @@
-import type { MenuInput, RawInputState } from '@boboforces/input';
+import { keyIndex, PAD_BUTTON, type MenuInput, type RawInputState } from '@boboforces/input';
 import { COLORS, t, type DrawList, type UiNode } from '@boboforces/ui';
 import { createMenuController, type UiFrame } from './menu.ts';
 
@@ -8,7 +8,8 @@ import { createMenuController, type UiFrame } from './menu.ts';
  * achar o teclado do PC). Só D-pad + confirmar/voltar (regra "todo fluxo só com D-pad"), alvos grandes, e só os
  * caracteres que o nome do bot aceita (`cleanBotName`) e que a fonte do jogo tem.
  *
- * Atalhos: L apaga, R alterna maiúsculas, B cancela (o nome volta a ser o de antes). OK grava.
+ * Atalhos: L apaga, R alterna maiúsculas, B cancela (o nome volta a ser o de antes). OK grava. M13 (Q3a): segurar o L
+ * repete o apagar, o + grava e X/Y põem o espaço.
  */
 export const KEYBOARD_PAGES = {
   letters: ['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm,.-'],
@@ -187,8 +188,46 @@ export function keyboardStep(
   return { ...state, value, upper: state.upper && value === state.value };
 }
 
+/**
+ * M13 (Q3a): segurar o L (ou o Q) repete o apagar depois de tantos quadros, um a cada tantos (a 60 FPS: 0,4 s e depois
+ * ~15 por segundo, como a auto-repetição das setas).
+ */
+export const KEYBOARD_ERASE_DELAY_FRAMES = 24;
+export const KEYBOARD_ERASE_EVERY_FRAMES = 4;
+const KEY_Q = keyIndex('KeyQ');
+
+/** M13 (Q3a): os botões que o teclado lê direto (o + grava, X/Y põem espaço, o L segurado apaga). */
+export interface KeyboardButtons {
+  start: boolean;
+  space: boolean;
+  erase: boolean;
+}
+
+/**
+ * Lê os botões em `out` (sem alocar): o teclado (o Q) e o controle `pad` (o do dono dos menus: o
+ * `MenuInput.lastGamepad`, que com o sofá só ouve o P1; -1 = nenhum). M13 (Q3a, revisão): antes lia o + de qualquer controle e alocava por quadro.
+ */
+export function keyboardButtons(raw: Readonly<RawInputState>, pad: number, out: KeyboardButtons): KeyboardButtons {
+  out.start = false;
+  out.space = false;
+  out.erase = raw.keys[KEY_Q] === 1;
+  const p = pad >= 0 ? raw.gamepads[pad] : undefined;
+  if (p !== undefined && p.connected) {
+    const b = p.buttons;
+    out.start = (b[PAD_BUTTON.start] ?? 0) >= 0.5;
+    out.space = (b[PAD_BUTTON.faceLeft] ?? 0) >= 0.5 || (b[PAD_BUTTON.faceUp] ?? 0) >= 0.5;
+    if ((b[PAD_BUTTON.bumperLeft] ?? 0) >= 0.5) out.erase = true;
+  }
+  return out;
+}
+
 export function createOnscreenKeyboard(opts: OnscreenKeyboardOptions): OnscreenKeyboard {
   const menu = createMenuController();
+  // O + e o X/Y que já estavam apertados ao abrir não valem (só a borda de subida); o L conta quadros segurado.
+  let startWas = true;
+  let spaceWas = true;
+  let eraseFrames = 0;
+  const buttons: KeyboardButtons = { start: false, space: false, erase: false };
   let state: KeyboardState = {
     title: opts.title,
     value: opts.clean(opts.initial),
@@ -214,9 +253,21 @@ export function createOnscreenKeyboard(opts: OnscreenKeyboardOptions): OnscreenK
     },
     frame(input, raw, ui, list): KeyboardResult {
       const nav = menu.update(input, raw, ui);
+      const b = keyboardButtons(raw, input.lastGamepad, buttons);
+      const startEdge = b.start && !startWas;
+      const spaceEdge = b.space && !spaceWas;
+      startWas = b.start;
+      spaceWas = b.space;
+      eraseFrames = b.erase ? eraseFrames + 1 : 0;
+      const repeat =
+        eraseFrames > KEYBOARD_ERASE_DELAY_FRAMES &&
+        (eraseFrames - KEYBOARD_ERASE_DELAY_FRAMES) % KEYBOARD_ERASE_EVERY_FRAMES === 0;
       let result: KeyboardResult = 'open';
       if (nav.back) result = 'cancel';
-      else if (nav.tab < 0) result = apply(KEYBOARD_ACTION.erase);
+      // M13 (Q3a): o + grava; X/Y põem o espaço; o L segurado segue apagando.
+      else if (startEdge) result = 'submit';
+      else if (spaceEdge) result = apply(KEYBOARD_ACTION.space);
+      else if (nav.tab < 0 || repeat) result = apply(KEYBOARD_ACTION.erase);
       else if (nav.tab > 0) result = apply(KEYBOARD_ACTION.shift);
       else if (nav.activated !== null) result = apply(nav.activated);
       if (result === 'open') menu.draw(list, ui);

@@ -17,6 +17,9 @@ export {
 } from './custom-match.ts';
 // M9 (fase 3): o nome dos times do Sandbox (o teclado da Partida personalizada).
 export { customNameEntry, type NameEntry } from './name-entry.ts';
+// M13 (Q3a): a Personalizada e o Laboratório inteiros (os controladores saíram do `game.ts`, do menu da web).
+export { createCustomFlow, saveCustomPreset, type CustomFlow } from './custom-flow.ts';
+export { createLabFlow, type LabFlow } from './lab-flow.ts';
 export { cleanBotName, LAB_TAB_LABELS, LAB_TABS, labRows, labSummary, rollBotName, stepLab } from './lab.ts';
 export { customMatchScreen, labScreen, workshopScreen } from '@boboforces/ui';
 

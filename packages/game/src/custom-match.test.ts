@@ -6,8 +6,10 @@ import {
   customHelp,
   customNameTeam,
   customRows,
+  customCard,
   customRowViews,
   customTabs,
+  rowTeam,
   presetName,
   SANDBOX_TABS,
   stepCustom,
@@ -21,10 +23,15 @@ const PC = { maxBots: 40, maxViewM: 140 };
 const PHONE = { maxBots: 12, maxViewM: 90 };
 
 function value(tab: Parameters<typeof customRows>[0], r: MatchRecipe, id: string): string {
-  return customRows(tab, r)
+  // M13 (Q3a): a aba Times mostra um time por vez: o da linha.
+  const team = rowTeam(id);
+  return customRows(tab, r, team >= 0 ? { team } : undefined)
     .find((x) => x.id === id)!
     .value(r);
 }
+
+/** M13 (Q3a): os passos da linha Modo a partir dos Times (o ciclo dos cards, sem o Royale Grande). */
+const TO_ZOMBIES = -4;
 
 describe('Partida personalizada', () => {
   it('cada aba tem linhas, e o padrão aparece sem nada na receita', () => {
@@ -34,7 +41,8 @@ describe('Partida personalizada', () => {
     expect(value('weapons', DEBUT_PRESET, 'allowed')).toBe('Todas');
     expect(value('mods', DEBUT_PRESET, 'friendly')).toBe('Desligado');
     expect(value('hud', DEBUT_PRESET, 'killFeed')).toBe('Ligado');
-    expect(value('bots', DEBUT_PRESET, 'bot1')).toBe('Chill Bob');
+    // M13 (Q3a): o bot de nível pelo nome do nível (o mesmo do resumo).
+    expect(value('bots', DEBUT_PRESET, 'bot1')).toBe('De boa');
   });
 
   it('os passos mudam a receita, que segue válida; ligar e desligar inverte', () => {
@@ -91,7 +99,8 @@ describe('Partida personalizada', () => {
     expect(q.modifiers).toBeUndefined();
     expect(q.weapons?.oneShot).toBe(true);
     // O Bobo Zombies não leva os modificadores (não tem a aba).
-    const z = stepCustom('match', { ...DEBUT_PRESET, modifiers: ['invisible'], chaos: {} }, 'mode', 3, PC);
+    let z: MatchRecipe = { ...DEBUT_PRESET, modifiers: ['invisible'], chaos: {} };
+    for (let i = 0; i < 16 && customCard(z) !== 'zombies'; i++) z = stepCustom('match', z, 'mode', -1, PC);
     expect(z.mode).toBe('zombies');
     expect(z.modifiers).toBeUndefined();
     expect(z.chaos).toBeUndefined();
@@ -150,7 +159,7 @@ describe('Partida personalizada', () => {
     expect(validateMatchRecipe(on, { maxBots: 40, maxLocalHumans: 4, maxViewDistanceM: 140 }).ok).toBe(true);
     // No Bobo Zombies o Diretor não vale: sai junto com os modificadores.
     let z = on;
-    for (let i = 0; i < 3 && z.mode !== 'zombies'; i++) z = stepCustom('match', z, 'mode', 1, PC);
+    z = stepCustom('match', z, 'mode', TO_ZOMBIES, PC);
     expect(z.mode).toBe('zombies');
     expect(z.director).toBeUndefined();
   });
@@ -207,6 +216,13 @@ describe('M11 (fase 4): as armas no mapa na Partida personalizada', () => {
     expect(value('weapons', stepCustom('weapons', idle, 'allowed', -1, PC), 'pickups')).toBe('No mapa');
     // Em cada modo da Partida personalizada (menos o Zombies), a receita com a regra passa limpa no validador.
     let r = on;
+    // M13 (Q3a): os 5 modos que a tela transforma, um depois do outro (a linha anda pelos cards no meio).
+    const next = (x: MatchRecipe, card: string): MatchRecipe => {
+      let y = stepCustom('match', x, 'mode', 1, PC);
+      for (let i = 0; i < 20 && customCard(y) !== card; i++) y = stepCustom('match', y, 'mode', 1, PC);
+      return y;
+    };
+    const order = ['warfare.ffa', 'warfare.domination', 'zombies', 'sandbox', 'warfare.tdm'];
     for (let i = 0; i < 5; i++) {
       if (r.mode !== 'zombies') {
         expect(
@@ -221,7 +237,7 @@ describe('M11 (fase 4): as armas no mapa na Partida personalizada', () => {
         expect(customRows('weapons', r).some((x) => x.id === 'pickups')).toBe(false);
         expect(r.weapons?.pickups).toBeUndefined();
       }
-      r = stepCustom('match', r, 'mode', 1, PC);
+      r = next(r, order[i]!);
       if (r.mode !== 'zombies' && r.weapons?.pickups !== true) r = stepCustom('weapons', r, 'pickups', 0, PC);
     }
   });
@@ -230,9 +246,8 @@ describe('M11 (fase 4): as armas no mapa na Partida personalizada', () => {
 describe('M3 (fase 6b): o Bobo Zombies na Partida personalizada', () => {
   const LIMITS = { maxBots: 40, maxLocalHumans: 4, maxViewDistanceM: 140 };
   const toZombies = (r: MatchRecipe): MatchRecipe => {
-    let z = r;
-    for (let i = 0; i < 3 && z.mode !== 'zombies'; i++) z = stepCustom('match', z, 'mode', 1, PC);
-    return z;
+    // M13 (Q3a): dos Times direto ao Zombies (4 para trás no ciclo dos cards).
+    return stepCustom('match', r, 'mode', TO_ZOMBIES, PC);
   };
 
   it('Times → Todos contra todos → Zombies: abas e linhas do modo, na Base, aliados viram apoio', () => {
@@ -240,9 +255,11 @@ describe('M3 (fase 6b): o Bobo Zombies na Partida personalizada', () => {
     expect(z.mode).toBe('zombies');
     expect(z.map).toBe('base');
     expect(customTabs(z)).toEqual(ZOMBIES_TABS);
+    // M13 (Q3a): os bots de apoio são de nível: a linha do nível depois do mapa.
     expect(customRows('match', z).map((x) => x.id)).toEqual([
       'mode',
       'map',
+      'level',
       'waves',
       'quantity',
       'zspeed',
@@ -253,7 +270,7 @@ describe('M3 (fase 6b): o Bobo Zombies na Partida personalizada', () => {
       'selfRevives',
       'view',
     ]);
-    expect(value('match', z, 'mode')).toBe('Zombies');
+    expect(value('match', z, 'mode')).toBe('Bobo Zombies');
     expect(value('match', z, 'waves')).toBe('Curta · 10 ondas');
     expect(value('match', z, 'selfRevives')).toBe('3');
     expect(customRows('players', z).map((x) => x.id)).toEqual(['support', 'supportBot', 'movement', 'fall', 'camera']);
@@ -302,23 +319,24 @@ describe('M3 (fase 6b): o Bobo Zombies na Partida personalizada', () => {
     z = stepCustom('match', z, 'map', -1, PC);
     expect(z.map).toBe('posto');
     z = stepCustom('match', z, 'quantity', 1, PC);
-    // M9 (fase 3): depois do Zombies vem o Sandbox; dois passos, os Times.
-    expect(stepCustom('match', z, 'mode', 1, PC).mode).toBe('sandbox');
-    const tdm = stepCustom('match', z, 'mode', 2, PC);
+    // M9 (fase 3): depois do Zombies vem o Sandbox (M13: depois da Fortaleza e da Horda Armada); um passo a mais, os
+    // Times.
+    expect(stepCustom('match', z, 'mode', 3, PC).mode).toBe('sandbox');
+    const tdm = stepCustom('match', z, 'mode', 4, PC);
     expect(tdm.mode).toBe('warfare.tdm');
     expect(tdm.map).toBe('construto');
     expect(tdm.zombies).toBeUndefined();
     expect(tdm.teams).toHaveLength(2);
     expect(presetBotCounts(tdm)[1]).toBe(4);
-    // M6 (fase 1): para trás, o Domination (os times do TDM e a meta dos pontos).
-    const dom = stepCustom('match', z, 'mode', -1, PC);
+    // M6 (fase 1): o Domination (os times do TDM e a meta dos pontos); M13: 9 passos para trás.
+    const dom = stepCustom('match', z, 'mode', -9, PC);
     expect(dom.mode).toBe('warfare.domination');
     expect(dom.map).toBe('construto');
     expect(dom.match).toMatchObject({ timeLimitS: 600, scoreLimit: 200 });
     expect(dom.teams).toHaveLength(2);
-    // E do Domination para trás, o Todos contra todos; para a frente, o Zombies.
+    // E do Domination para trás, o Todos contra todos; para a frente (M13), o Gun Game.
     expect(stepCustom('match', dom, 'mode', -1, PC).mode).toBe('warfare.ffa');
-    expect(stepCustom('match', dom, 'mode', 1, PC).mode).toBe('zombies');
+    expect(customCard(stepCustom('match', dom, 'mode', 1, PC))).toBe('gunGame');
     const checked = validateMatchRecipe(tdm, LIMITS);
     expect(checked.ok && checked.warnings).toEqual([]);
   });
@@ -330,7 +348,8 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     const checked = validateMatchRecipe(r, LIMITS);
     expect(checked.ok && checked.warnings).toEqual([]);
   };
-  const ids = (tab: Parameters<typeof customRows>[0], r: MatchRecipe): string[] => customRows(tab, r).map((x) => x.id);
+  const ids = (tab: Parameters<typeof customRows>[0], r: MatchRecipe, team?: number): string[] =>
+    customRows(tab, r, team !== undefined ? { team } : undefined).map((x) => x.id);
   /** Dos Times, para trás: o Sandbox é o último do ciclo. */
   const toSandbox = (r: MatchRecipe = DEBUT_PRESET): MatchRecipe => stepCustom('match', r, 'mode', -1, PC);
   const withTeams = (n: number, limits = PC): MatchRecipe => {
@@ -346,15 +365,15 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     expect(s.director).toBeUndefined();
     expect(customTabs(s)).toEqual(SANDBOX_TABS);
     expect(presetBotCounts(s)).toEqual([3, 4]);
-    expect(value('match', s, 'mode')).toBe('Sandbox');
-    expect(ids('match', s)).toEqual(['mode', 'map', 'objective', 'time', 'score', 'view']);
+    expect(value('match', s, 'mode')).toBe('Bobo Sandbox');
+    expect(ids('match', s)).toEqual(['mode', 'map', 'objective', 'level', 'time', 'score', 'view']);
     expect(value('match', s, 'objective')).toBe('Pontos');
     valid(s);
     const elim = stepCustom('match', s, 'objective', 0, PC);
     expect(elim.sandbox).toEqual({ objective: 'elimination' });
     expect(value('match', elim, 'objective')).toBe('Eliminação');
     // Na eliminação a meta não vale, e o tempo não tem o "sem limite" (a sim dá 10 min ao 0).
-    expect(ids('match', elim)).toEqual(['mode', 'map', 'objective', 'time', 'view']);
+    expect(ids('match', elim)).toEqual(['mode', 'map', 'objective', 'level', 'time', 'view']);
     let noTime = stepCustom('match', { ...elim, match: { timeLimitS: 0 } }, 'time', 0, PC);
     expect(value('match', { ...elim, match: { timeLimitS: 0 } }, 'time')).toBe('10 min');
     for (let i = 0; i < 10; i++) noTime = stepCustom('match', noTime, 'time', 1, PC);
@@ -362,7 +381,7 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     valid(elim);
     const toy = stepCustom('match', elim, 'objective', 1, PC);
     expect(toy.sandbox).toEqual({ objective: 'none' });
-    expect(ids('match', toy)).toEqual(['mode', 'map', 'objective', 'view']);
+    expect(ids('match', toy)).toEqual(['mode', 'map', 'objective', 'level', 'view']);
     valid(toy);
     // De volta aos pontos (o padrão): o bloco sai.
     expect(stepCustom('match', toy, 'objective', 1, PC).sandbox).toBeUndefined();
@@ -405,9 +424,12 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
       `teamHp${i}`,
       `teamArms${i}`,
     ];
-    expect(ids('teams', r)).toEqual(['teams', 'you', ...perTeam(0), ...perTeam(1), ...perTeam(2), ...perTeam(3)]);
+    // M13 (Q3a): um time por vez: "Editando" e as 6 linhas do time aberto (sem pedido, o seu).
+    expect(ids('teams', r)).toEqual(['teams', 'you', 'editTeam', ...perTeam(0)]);
+    for (let i = 1; i < 4; i++) expect(ids('teams', r, i)).toEqual(['teams', 'you', 'editTeam', ...perTeam(i)]);
     // Os rótulos levam a cor do time; o nome e o seu time, o quadradinho da cor.
-    const views = customRowViews('teams', r, PC);
+    const views = [...customRowViews('teams', r, PC, { team: 2 }), ...customRowViews('teams', r, PC, { team: 3 })];
+    expect(customRowViews('teams', r, PC, { team: 2 }).find((v) => v.id === 'editTeam')!.value).toBe('Verde');
     const name2 = views.find((v) => v.id === 'teamName2')!;
     expect([name2.labelKey, name2.labelParams, name2.value]).toEqual([
       'custom.row.teamName',
@@ -491,8 +513,8 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     expect(tdm.teams.some((tm) => tm.name !== undefined || tm.hp !== undefined)).toBe(false);
     expect(tdm.match).toMatchObject({ timeLimitS: 300, scoreLimit: 30 });
     valid(tdm);
-    // E para o Zombies (o ciclo para trás), também sem o bloco do Sandbox.
-    const z = stepCustom('match', r, 'mode', -1, PC);
+    // E para o Zombies (o ciclo para trás; M13: depois da Horda Armada e da Fortaleza), também sem o bloco do Sandbox.
+    const z = stepCustom('match', r, 'mode', -3, PC);
     expect([z.mode, z.sandbox, z.teams.length]).toEqual(['zombies', undefined, 1]);
   });
 
@@ -510,7 +532,7 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     expect(r.teams[2]!.color).toBe(0);
     expect(stepCustom('teams', r, 'teamColor2', -1, PC).teams[2]!.color).toBe(7);
     // As linhas do time seguem a cor: o rótulo, o quadradinho, o nome sem nome e o seu time.
-    const views = customRowViews('teams', r, PC);
+    const views = [0, 2].flatMap((team) => customRowViews('teams', r, PC, { team }));
     const row = (id: string) => views.find((v) => v.id === id)!;
     expect([row('teamColor0').labelParams, row('teamColor0').swatch]).toEqual([{ team: 'Vermelho' }, 0xe8283c]);
     expect([row('teamName0').value, row('teamName0').swatch, row('teamHp0').labelParams]).toEqual([

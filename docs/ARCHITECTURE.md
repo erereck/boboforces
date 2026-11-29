@@ -6211,3 +6211,54 @@ de chegada.
   passavam antes).
 - **Contratos (aditivos):** `TextNode.maxWidth`, `TitleState.compact`, `titleFits`, `titleUserScale`, `spinTitle`,
   `TITLE_HOME.height`/`textFloor`, `stringsRevision()`. **Custo:** menu da web 338,7 → 343,7 KB. Nenhum golden mudou.
+
+### 24.8 Os editores (29/11/2026)
+
+- **A Personalizada e o Laboratório no pedaço `editors`.** Os controladores saíram do `game.ts` para
+  `game/src/custom-flow.ts` e `game/src/lab-flow.ts`, no molde do `createWorkshopFlow`. O `game` só abre a tela e segue o
+  que ela devolve (`back`, `start`, `watch`, `test`). O rascunho (`CustomDraft`) guarda a mexida de qualquer origem menos
+  a sala do Online; de fora dos Modos, só a receita mexida vira rascunho (vindo dos Modos, `fromModes`, a aba sozinha
+  também). O 1º Voltar com mudança avisa (`custom.backAsk`; na sala, `lab.discardAsk`); editando uma partida salva, ele
+  diz que só o Salvar grava nela (`custom.editBackAsk`), sem rascunho.
+- **A linha Modo** anda pelos 16 cards (`CUSTOM_CARDS`; o Royale Grande só com `CustomLimits.grandeBots`, o teto dele de
+  47 bots, que vale no `fitMap`, na linha Quantos e na ficha: `botCap`; na sala do Online, só Times, Todos contra todos,
+  Domination, Royale, Zombies e Sandbox: `CustomLimits.room`). Os 5 modos de antes transformam a partida (`switchTo`); os
+  outros começam da receita do card com o nível e a visão de agora (`toCard`). Voltando de um card para um dos 5 modos, a
+  tela devolve a receita de antes do card (`customFromBase`); `plainOf` tira a escada e a munição do Gun Game. BoboStrike,
+  Royale e Jugg Fixo ficam sem as linhas Tempo e Meta (`noLimits`); o Royale, o Infection e o Juggernaut mostram só Bot e
+  Quantos. O nome é o do card (`customCardName`), na linha e no começo do resumo, e `mode.short.strike` passou a
+  "BoboStrike".
+- **A linha "Nível dos bots"** fica depois do Mapa (`LEVEL_ROW`, `withPresetLevel`) e mostra "Misto" quando há mais de
+  um nível. Na aba Bots continuam os 5 níveis e os especiais (o nível por time; `CUSTOM_BOTS`); a Horda Armada não se
+  achata ao entrar (`toCard` só aplica o nível a cards de um nível só); o time zerado volta no nível da partida.
+- **A ficha à direita** (`ui/screens/custom-match.ts`, `CUSTOM_SIDE`: até 328 px, com miniatura de 328×164) traz o
+  `SpriteNode` `map:<id>` e as linhas de `game/src/map-card.ts` (`MAP_SIZE_M`, conferido com o `.bfmap`; `NIGHT_MAPS`).
+  Com o foco na linha de um bot, mostra o card dele (`customSide`, `wrapSideLines`). Estreita com a tela
+  (`customSideWidth`: sai abaixo de 200; ×1,1 = 211, ×1,3 = sem ficha) e quebra as linhas na largura dela.
+- **O corte do mapa avisa** (`refitBots`, `custom.mapCut`) e o pedido volta no mapa que cabe (GDD §4.5.1). "Voltar ao
+  padrão" por aba (`customReset`) devolve os campos da aba aos do card e leva o foco à última linha dela; a Roleta ligada
+  à mão é um modificador (o padrão a desliga). Os modificadores mexidos ganham o quadradinho âmbar (`MOD_ON_SWATCH`
+  0xf2b233), e o resumo diz "Ligados: …" (`customModsOn`). No Sandbox, um time por vez (`CustomView`, `editTeam`,
+  `rowTeam`). O Domination e o Juggernaut contam "pontos".
+- **A Oficina** (`workshop.ts`) ganhou o grupo Partidas (`preset:<nome>`), com Jogar, Editar (com o nome: o Salvar grava
+  por cima), Favoritar (até 6), Renomear (`startNameEntry`; aceita × e :, fica no mesmo lugar da lista e dos favoritos,
+  `SaveStore.renamePreset`, e corta antes do " 2"), Apagar em 2 apertos e Compartilhar; "+ Novo bot" e "Jogar contra"
+  (`versusRecipe`); "Colar código" (só na web); o confirmar que leva o foco à 1ª ação, e LB/RB que pulam de grupo. As
+  ações chegam montadas no card (`WorkshopState.actions`, fileiras de 2). A lista esconde o que o aparelho não roda
+  (`WorkshopDeps.playable`), mostra o nome do card ("Gun Game") e se refaz na volta da Personalizada (`refresh`).
+- **O Laboratório explica cada linha** (`labHelp`, `lab.help.*`) e mostra "N2 · Esperto" (`lab.mind.N`). No esquadrão,
+  o Nome ficou sem setas e há a frase `squad.help`. No teclado do jogo (`onscreen-keyboard.ts`): o L segurado repete o
+  apagar (24 quadros e depois 1 a cada 4), o + grava e X/Y põem espaço, lidos só no controle do dono dos menus e sem
+  alocar (`keyboardButtons`).
+- **O Surpreenda-me** lembra o sorteio e os cadeados na sessão; o LB volta até 10 sorteios (`SURPRISE_HISTORY`) e o RB
+  rola de novo. O cadeado é o quadradinho âmbar. "Ajustar regras" abre a Personalizada, também na partida recebida
+  (`ShareFlowDeps.adjust`).
+- **O Meu Bobo** (`scene/wardrobe.ts`): Desfazer com até 20 mudanças por visita (`BOBO_UNDO_MAX`); a câmera da cabeça
+  (`WARDROBE.cameraHead`, a 1,3 m e 40°) nas abas Rosto, Cabelo e Acessórios; o giro à mão (analógico direito a 180°/s,
+  ou arrasto) e a linha Girar (de 45 em 45; abas Pronto e Roupa) para o D-pad. A pose é calculada a cada quadro para o
+  bobo ficar no meio do espaço à esquerda do painel (`wardrobeCameraPose`).
+- **Revisão (Opus):** 1 achado alto (o Royale Grande pela linha Modo começava com 41 e não 48) e os médios e baixos (a
+  linha Modo que apagava as regras, o nível por time que tinha sumido, a sala com modos que ela não joga, o padrão, o
+  Renomear, a Oficina que não se refazia, a ficha larga demais a ×1,3), corrigidos antes da junção. Fica para o Erick:
+  no Switch, a partida apagada ou renomeada que veio da pasta `oficina/` volta no próximo boot.
+- **Custo:** menu 338,7 → 337,4 KB; primeira partida +8 KB (955,2 sozinha). Nenhum golden mudou.

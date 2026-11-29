@@ -2394,7 +2394,6 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   // M12 (fase 5): o nascer do Meu Bobo a cada troca de peça.
   const wardrobePuppet = createWardrobePuppet();
   if (wardrobeMq >= 0) {
-    overrideCamera = cameraByName.get(WARDROBE.camera) ?? null;
     wardrobe = createWardrobe({
       bobo: host.bobo,
       seed: request.seed,
@@ -2418,6 +2417,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         mqTurn[wardrobeMq] = (deg * Math.PI) / 180;
       },
     });
+    // M13 (Q3a): a câmera do editor (a do corpo ou a da cabeça, com o bobo à esquerda do painel), refeita a cada quadro.
+    overrideCamera = wardrobe.camera;
   }
 
   // --- eventos da sim → VFX, HUD e estado cosmético ---

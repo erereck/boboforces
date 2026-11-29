@@ -169,7 +169,8 @@ export const STRINGS_PT_BR = {
   // M10: o nome de cada modo (a partida recebida por link, o placar do Tab) e o curto (o resumo do JOGAR, o atalho, o
   // nome do preset salvo) de TODOS os modos da lista travada (`CONTENT_IDS`) moram aqui, na tabela do menu: as chaves
   // são montadas com o id (`mode.${recipe.mode}`), o size-check não as vê, e o título as mostra antes da tabela extra.
-  'mode.short.strike': 'Strike',
+  // M13 (Q3a): um nome só por modo (o card, a Personalizada e o resumo dizem BoboStrike).
+  'mode.short.strike': 'BoboStrike',
   'mode.short.royale.mini': 'Royale',
   'mode.short.paintball': 'Paintball',
   'mode.short.juggernaut': 'Juggernaut',
@@ -221,7 +222,8 @@ export const STRINGS_PT_BR = {
   // M9 (fase 0, revisão): citadas pelo JS do menu (o size-check confere), então moram aqui.
   'lab.keyboardTitle': 'Nome do bot',
   'custom.saved': 'Salvo como {name}',
-  'custom.full': 'A lista de presets está cheia: apague um para salvar outro.',
+  // M13 (Q3a): as partidas salvas aparecem na Oficina (antes, o aviso pedia apagar sem ter onde).
+  'custom.full': 'A lista de partidas está cheia: apague uma na Oficina.',
   'workshop.full': 'A Oficina está cheia ({n} bots).',
   'lab.seconds': '{n} s',
   'lab.test': 'Testar',

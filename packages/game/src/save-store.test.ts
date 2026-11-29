@@ -1,5 +1,6 @@
 import {
   builtinBot,
+  DEBUT_PRESET,
   DEFAULT_SETTINGS,
   EMPTY_STATS,
   LIBRARY_LIMITS,
@@ -150,5 +151,17 @@ describe('save do jogador', () => {
     expect(b.settings.accessibility.tips).toBe(false);
     expect(readBackup(b, 'não é json').ok).toBe(false);
     expect(readBackup(b, JSON.stringify(DEFAULT_SETTINGS)).ok).toBe(false);
+  });
+
+  it('M13 (Q3a): renomear um salvo fica no mesmo lugar (e nos favoritos); o nome de outro não vale', () => {
+    const s = createSaveStore(memoryStorage());
+    for (const name of ['A', 'B', 'C']) s.savePreset({ ...DEBUT_PRESET, name });
+    s.setFavorite('C', true);
+    s.setFavorite('B', true);
+    expect(s.renamePreset('B', 'Bê')).toBe(true);
+    expect(s.presets.saved.map((p) => p.name)).toEqual(['A', 'Bê', 'C']);
+    expect(s.presets.favorites).toEqual(['C', 'Bê']);
+    expect(s.renamePreset('A', 'C')).toBe(false);
+    expect(s.renamePreset('Z', 'Y')).toBe(false);
   });
 });

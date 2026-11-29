@@ -50,6 +50,8 @@ export interface ShareFlowDeps {
   readonly factoryBots: readonly BotDocument[];
   /** Joga o preset recebido (o `game` troca de tela). */
   play(preset: MatchRecipe): void;
+  /** M13 (Q3a): abre a Personalizada com o preset recebido ("Ajustar regras"); ausente = sem o botão. */
+  adjust?(preset: MatchRecipe): void;
 }
 
 /** O que a tela deixou ao fechar: o bot salvo (para a Oficina mostrar) e o aviso. */
@@ -140,6 +142,7 @@ export function createShareFlow(deps: ShareFlowDeps): ShareFlow {
         canLink: deps.linkFor !== null && !(mode === 'export' && exportKind === 'squad'),
         canPaste: can.paste,
         ...(presetSaved ? { saved: true } : {}),
+        ...(deps.adjust !== undefined ? { canAdjust: true } : {}),
       }),
     );
   }
@@ -404,6 +407,10 @@ export function createShareFlow(deps: ShareFlowDeps): ShareFlow {
       const preset = receivedPreset;
       close(null, '');
       deps.play(preset);
+    } else if (a === SHARE_ACTION.adjust && receivedPreset !== null && deps.adjust !== undefined) {
+      const preset = receivedPreset;
+      close(null, '');
+      deps.adjust(preset);
     }
   }
 

@@ -1721,7 +1721,8 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     for (let k = 0; k < 8; k++) platform.tap('ArrowUp');
     for (let k = 0; k < 2; k++) platform.tap('ArrowDown');
     platform.tap('ArrowRight');
-    for (let k = 0; k < 6; k++) platform.tap('ArrowDown');
+    // M13 (Q3a): com a vida mexida, o "Voltar ao padrão" no fim da aba (mais um para baixo).
+    for (let k = 0; k < 7; k++) platform.tap('ArrowDown');
     for (let k = 0; k < 2; k++) platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('scene');
@@ -1756,11 +1757,13 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     for (let k = 0; k < 8; k++) platform.tap('ArrowUp');
     platform.tap('ArrowDown');
     platform.tap('ArrowLeft');
-    // E: a aba Times; baixo: a linha Times (+2: 4 times); baixo 2: o nome do Laranja; o confirmar abre o teclado.
+    // E: a aba Times; baixo: a linha Times (+2: 4 times); baixo 3 (M13: Seu time, Editando): o nome do Laranja; o
+    // confirmar abre o teclado.
     platform.tap('KeyE');
     platform.tap('ArrowDown');
     platform.tap('ArrowRight');
     platform.tap('ArrowRight');
+    platform.tap('ArrowDown');
     platform.tap('ArrowDown');
     platform.tap('ArrowDown');
     platform.tap('Enter');
@@ -1928,8 +1931,7 @@ describe('Oficina (M2, fase 5a)', () => {
     // O foco começa no escolhido (o Vibe Bob, primeiro de fábrica). Desce 5 (Jorge the Immortal) e escolhe.
     for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
-    // Direita: a primeira ação do card (Editar); direita de novo: Duplicar.
-    platform.tap('ArrowRight');
+    // M13 (Q3a): o confirmar já leva o foco à primeira ação do card (Editar); direita: Duplicar.
     platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.save.bots.map((b) => b.name)).toEqual(['Jorge the Immortal 2']);
@@ -1960,8 +1962,8 @@ describe('Laboratório (M2, fase 5b)', () => {
     // Título → Laboratório → Jorge (6º de fábrica) → direita (Editar).
     titleTo(platform, 'lab');
     for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
+    // M13 (Q3a): o confirmar no item leva o foco ao Editar.
     platform.tap('Enter');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('lab');
     // E ×3: Regras; baixo (Vida) e direita: 500 → 750.
@@ -2003,8 +2005,8 @@ describe('Laboratório (M2, fase 5b)', () => {
     const { platform, game } = await bootToTitle();
     titleTo(platform, 'lab');
     for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
+    // M13 (Q3a): o confirmar no item leva o foco ao Editar.
     platform.tap('Enter');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('lab');
     // E ×4: Nome; baixo (a linha do nome) e confirmar: o teclado do jogo abre por cima.
@@ -2182,8 +2184,8 @@ describe('Pontes do Laboratório (M2, fase 5e)', () => {
     // Título → Laboratório → Jorge (6º de fábrica) → Editar.
     titleTo(platform, 'lab');
     for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
+    // M13 (Q3a): o confirmar no item leva o foco ao Editar.
     platform.tap('Enter');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('lab');
     // Da aba (o foco inicial), baixo cai na 1ª linha; mais baixo, no Voltar (o da esquerda do canto); direita: Testar.

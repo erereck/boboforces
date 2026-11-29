@@ -149,12 +149,27 @@ function colorName(palette: readonly number[], rgb: number): string {
   return t('bobo.color', { n: nearestColor(palette, rgb) + 1 });
 }
 
+/** M13 (Q3a, revisão): o passo da linha Girar (graus). */
+export const BOBO_TURN_STEP_DEG = 45;
+
+/** O giro de 0 a 359 (o à mão anda em qualquer ângulo). */
+export function normalizeTurn(deg: number): number {
+  return ((Math.round(deg) % 360) + 360) % 360;
+}
+
+function turnRow(turnDeg: number): TabbedRow {
+  return option('turn', 'bobo.row.turn', t('bobo.turnValue', { n: normalizeTurn(turnDeg) }));
+}
+
 function option(id: string, labelKey: StringKey, value: string, swatch?: number): TabbedRow {
   return { kind: 'option', id, labelKey, value, ...(swatch !== undefined ? { swatch } : {}) };
 }
 
-/** As linhas de uma aba. `preview`: o time da prévia (−1 sem time). */
-export function boboRows(tab: BoboTab, doc: BoboDocument, preview: number): readonly TabbedRow[] {
+/**
+ * As linhas de uma aba. `preview`: o time da prévia (−1 sem time). M13 (Q3a, revisão): `turnDeg` = o giro do bobo (a
+ * linha Girar das abas do corpo, de 45 em 45: o giro à mão também pelo D-pad).
+ */
+export function boboRows(tab: BoboTab, doc: BoboDocument, preview: number, turnDeg = 0): readonly TabbedRow[] {
   const l = doc.look;
   const o = l.outfit;
   switch (tab) {
@@ -163,6 +178,7 @@ export function boboRows(tab: BoboTab, doc: BoboDocument, preview: number): read
         option('preset', 'bobo.row.preset', readyName(doc.preset)),
         option('preview', 'bobo.row.preview', t(`bobo.preview.${preview < 0 ? 'none' : preview}` as StringKey)),
         { kind: 'action', id: 'random', label: { key: 'bobo.row.random' } },
+        turnRow(turnDeg),
       ];
     case 'face': {
       const skin = nearestColor(SKIN_TONES, l.skinTone);
@@ -205,6 +221,7 @@ export function boboRows(tab: BoboTab, doc: BoboDocument, preview: number): read
         option('vest', 'bobo.row.vest', cloth(o.vest, 'bobo.noVest'), sw(o.vest)),
         option('boots', 'bobo.row.boots', cloth(o.boots, null), o.boots),
         option('gloves', 'bobo.row.gloves', cloth(o.gloves, 'bobo.noGloves'), sw(o.gloves)),
+        turnRow(turnDeg),
       ];
     }
   }

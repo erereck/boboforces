@@ -2,10 +2,28 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOT_RANGES } from '@boboforces/format';
-import { BUTTON_COMPACT, layoutTree, MIN_TEXT, moveFocus, parseFontPack, type LayoutResult } from '@boboforces/ui';
+import { createRawInputState, PAD_BUTTON, type MenuInput } from '@boboforces/input';
+import {
+  BUTTON_COMPACT,
+  createDrawList,
+  layoutTree,
+  MIN_TEXT,
+  moveFocus,
+  parseFontPack,
+  type LayoutResult,
+} from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { cleanBotName } from './lab.ts';
-import { KEYBOARD_PAGES, keyboardStep, keyboardTree, type KeyboardState } from './onscreen-keyboard.ts';
+import type { UiFrame } from './menu.ts';
+import {
+  createOnscreenKeyboard,
+  KEYBOARD_ERASE_DELAY_FRAMES,
+  KEYBOARD_ERASE_EVERY_FRAMES,
+  KEYBOARD_PAGES,
+  keyboardStep,
+  keyboardTree,
+  type KeyboardState,
+} from './onscreen-keyboard.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const RUNTIME = JSON.parse(readFileSync(join(ROOT, 'assets-src', 'runtime-assets.json'), 'utf8')) as {
@@ -116,5 +134,34 @@ describe('teclado do jogo (M4, fase 4d)', () => {
       }
     }
     expect(BUTTON_COMPACT.height).toBeGreaterThanOrEqual(44);
+  });
+
+  it('M13 (Q3a): segurar o L repete o apagar; o + grava; X e Y põem o espaço (só na borda)', () => {
+    const kb = createOnscreenKeyboard({ title: 'Nome', initial: 'Jorge Bob', maxLength: 24, clean: cleanBotName });
+    const raw = createRawInputState();
+    const pad = raw.gamepads[0]!;
+    pad.connected = true;
+    const ui: UiFrame = { width: 1280, height: 720, scale: 1, userScale: 1, options: {}, revision: 1 };
+    const list = createDrawList(8192);
+    // Revisão: só o controle do dono dos menus (o `lastGamepad`).
+    const idle = { pressed: () => false, lastGamepad: 0 } as unknown as MenuInput;
+    const frame = (): string => kb.frame(idle, raw, ui, list);
+    // Apertados ao abrir: não valem.
+    pad.buttons[PAD_BUTTON.start] = 1;
+    expect(frame()).toBe('open');
+    pad.buttons[PAD_BUTTON.start] = 0;
+    // O L segurado: depois da espera, um a cada 4 quadros (o 1º apagar é do menu: aqui só a repetição).
+    pad.buttons[PAD_BUTTON.bumperLeft] = 1;
+    for (let i = 0; i < KEYBOARD_ERASE_DELAY_FRAMES + KEYBOARD_ERASE_EVERY_FRAMES * 2; i++) frame();
+    expect(kb.value).toBe('Jorge B');
+    pad.buttons[PAD_BUTTON.bumperLeft] = 0;
+    pad.buttons[PAD_BUTTON.faceLeft] = 1;
+    frame();
+    frame();
+    expect(kb.value).toBe('Jorge B ');
+    pad.buttons[PAD_BUTTON.faceLeft] = 0;
+    frame();
+    pad.buttons[PAD_BUTTON.start] = 1;
+    expect(frame()).toBe('submit');
   });
 });

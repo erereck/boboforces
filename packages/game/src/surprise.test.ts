@@ -14,6 +14,7 @@ import {
   surpriseFromCode,
   surpriseLineText,
   surpriseRecipe,
+  surpriseTree,
   type SurpriseLine,
 } from './surprise.ts';
 
@@ -230,14 +231,43 @@ describe('M12 (fase 3): o Bobo Royale Grande no Surpreenda-me do PC', () => {
     const phone = { id: 'web', features: { profileHint: 'mobile' } } as unknown as Platform;
     const seen = (platform: Platform): boolean => {
       const flow = createSurpriseFlow({ platform, rng: createRng(11) });
+      flow.open();
+      // M13 (Q3a): reabrir mostra o mesmo sorteio; quem sorteia de novo é o "Rolar de novo".
       for (let i = 0; i < 400; i++) {
-        flow.open();
+        flow.act(SURPRISE_FLOW_ACTION.reroll);
         if (flow.roll.mode === 'royaleGrande') return true;
       }
       return false;
     };
     expect(seen(pc)).toBe(true);
     expect(seen(phone)).toBe(false);
+  });
+
+  it('M13 (Q3a): a sessão lembra o sorteio e os cadeados; o LB volta ao anterior; Ajustar regras e o nome curto', () => {
+    const platform = { id: 'web', features: { profileHint: 'mobile' } } as unknown as Platform;
+    const flow = createSurpriseFlow({ platform, rng: createRng(12) });
+    flow.open();
+    const first = flow.roll;
+    flow.act(TABBED_ROW_PREFIX + 'map', 1);
+    flow.open();
+    expect(flow.roll).toBe(first);
+    expect([...flow.locks]).toEqual(['map']);
+    flow.act(SURPRISE_FLOW_ACTION.reroll);
+    flow.act(SURPRISE_FLOW_ACTION.reroll);
+    const third = flow.roll;
+    expect(third).not.toBe(first);
+    flow.previous();
+    flow.previous();
+    expect(flow.roll).toBe(first);
+    flow.previous();
+    expect(flow.roll).toBe(first);
+    const adjust = flow.act(SURPRISE_FLOW_ACTION.adjust);
+    expect(adjust).toMatchObject({ kind: 'custom', recipe: surpriseRecipe(first) });
+    // O cadeado é o quadradinho âmbar; o rótulo fica o de sempre.
+    const tree = JSON.stringify(surpriseTree(first, new Set(['map']), '', false));
+    expect(tree).toContain('"swatch":15905331');
+    expect(tree).not.toContain('travado');
+    expect(surpriseLineText({ ...first, mode: 'warfare.ffa' }, 'mode')).toBe('Todos contra todos');
   });
 
   it('a Fortaleza leva o mapa sorteado no nome', () => {

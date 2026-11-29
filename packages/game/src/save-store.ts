@@ -92,6 +92,11 @@ export interface SaveStore {
   /** Salva pelo nome (o mesmo nome substitui); `false` se a biblioteca está cheia. */
   savePreset(preset: MatchRecipe & { readonly name: string }): boolean;
   deletePreset(name: string): void;
+  /**
+   * M13 (Q3a): troca o nome de um salvo no mesmo lugar da lista (e nos favoritos); `false` se não existe ou se o nome novo
+   * já é de outro.
+   */
+  renamePreset(from: string, to: string): boolean;
   /** Liga ou desliga o favorito de um salvo; `false` se não existe ou se já há 6 favoritos. */
   setFavorite(name: string, on: boolean): boolean;
   /** M2 (fase 5a): salva um bot da Oficina pelo id (o mesmo id substitui); `false` se a biblioteca está cheia. */
@@ -240,6 +245,15 @@ export function createSaveStore(storage: Storage, caps: LibraryCaps = WEB_LIBRAR
         favorites: presets.favorites.filter((n) => n !== name),
       };
       writePresets();
+    },
+    renamePreset(from, to) {
+      const i = presets.saved.findIndex((p) => p.name === from);
+      if (i < 0 || (to !== from && presets.saved.some((p) => p.name === to))) return false;
+      const saved = presets.saved.slice();
+      saved[i] = { ...saved[i]!, name: to };
+      presets = { ...presets, saved, favorites: presets.favorites.map((n) => (n === from ? to : n)) };
+      writePresets();
+      return true;
     },
     setFavorite(name, on) {
       if (!presets.saved.some((p) => p.name === name)) return false;

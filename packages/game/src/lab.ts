@@ -196,7 +196,9 @@ const MIND_ROWS: readonly LabRow[] = [
   {
     id: 'mindLevel',
     labelKey: 'lab.row.mindLevel',
-    value: (d) => t('lab.n', { n: d.intelligence.level }),
+    // M13 (Q3a): o nível com o nome do GDD ("N2 · Esperto"; gameplay.md, a tabela da inteligência).
+    value: (d) =>
+      t('lab.nNamed', { n: d.intelligence.level, name: t(`lab.mind.${d.intelligence.level}` as StringKey) }),
     step: (d, delta) => {
       const n = Math.max(0, Math.min(BOT_RANGES.intelligence.max, d.intelligence.level + delta));
       return { ...d, intelligence: intelligenceForLevel(n) };
@@ -443,6 +445,24 @@ export function labRows(tab: LabTab, d: BotDocument): TabbedRow[] {
 export function stepLab(tab: LabTab, d: BotDocument, id: string, delta: number): BotDocument {
   const row = rowsOf(tab).find((r) => r.id === id);
   return row ? row.step(d, delta === 0 ? 1 : delta) : d;
+}
+
+/**
+ * M13 (Q3a): a frase embaixo das linhas para o foco atual (`tab:<i>` ou `row:<id>`), da tabela extra (`lab.help.*`);
+ * sem frase (os botões do canto), `''`.
+ */
+export function labHelp(focusedId: string | null): string {
+  if (focusedId === null) return '';
+  let key: string;
+  if (focusedId.startsWith('tab:')) {
+    const tab = LAB_TABS[Number(focusedId.slice(4))];
+    if (tab === undefined) return '';
+    key = `lab.help.tab.${tab}`;
+  } else if (focusedId.startsWith('row:')) key = `lab.help.${focusedId.slice(4)}`;
+  else return '';
+  // O `t` devolve a própria chave quando ela não existe.
+  const text = t(key as StringKey);
+  return text === key ? '' : text;
 }
 
 /** A linha de baixo do título: "Jorge the Immortal 2 · Kamikaze · N0". */

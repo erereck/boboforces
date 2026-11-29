@@ -17,6 +17,8 @@ export interface LabScreenState {
   readonly rows: readonly TabbedRow[];
   readonly summary: string;
   readonly note: string;
+  /** M13 (Q3a): o que a linha (ou a aba) com o foco faz, embaixo das linhas; ausente = sem a linha. */
+  readonly help?: string;
 }
 
 export const labScreen: Screen<LabScreenState> = {
@@ -29,6 +31,7 @@ export const labScreen: Screen<LabScreenState> = {
       rows: state.rows,
       summary: state.summary,
       note: state.note,
+      ...(state.help !== undefined ? { help: state.help } : {}),
       buttons: [
         { id: LAB_ACTION.back, labelKey: 'menu.back', variant: 'secondary' },
         // M2 (fase 5e): Testar abre o Bobo Training com o bot (sem salvar); na volta, os números.

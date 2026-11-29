@@ -1046,7 +1046,7 @@ describe('estouro de texto com o atlas real', () => {
       note: '',
       buttons: [
         { id: 'back', labelKey: 'menu.back', variant: 'secondary' },
-        { id: 'random', labelKey: 'bobo.random', variant: 'secondary' },
+        { id: 'undo', labelKey: 'bobo.undo', variant: 'secondary' },
       ],
       panel: true,
     });
@@ -1158,9 +1158,78 @@ describe('estouro de texto com o atlas real', () => {
     }
   });
 
+  it('M13 (Q3a): a ficha à direita das linhas da Personalizada cabe em toda tela (o nome de 24 letras e as linhas)', () => {
+    for (const side of [
+      {
+        label: 'Mapa',
+        sprite: 'map:construto',
+        name: 'Estação Lunar',
+        // As linhas já quebradas em até 30 letras (`wrapSideLines`, no `game`).
+        lines: ['400 × 400 m · até 41 bobos', 'Gravidade da Lua · À noite', 'Armas no chão'],
+      },
+      {
+        label: 'Bot',
+        // O nome mais comprido do teste da Oficina (24 letras).
+        name: 'Sergeant Noodle the Grea',
+        lines: ['Habilidade: ajustada', 'Inteligência N4 · Estrategista', 'Reação 1050 ms · erro 10°', 'cabeça 100%'],
+      },
+    ]) {
+      const tree = customMatchScreen.build({
+        tabs: ['custom.tab.match', 'custom.tab.players', 'custom.tab.weapons', 'custom.tab.bots'],
+        tab: 0,
+        rows: [
+          { id: 'mode', labelKey: 'quick.mode', value: 'Bobo Royale Grande' },
+          { id: 'level', labelKey: 'custom.row.level', value: 'Sem bots de nível' },
+        ],
+        summary: 'Gun Game · Normal · 8 bobos · Construto · Ligados: Vampiro, Tudo explode +2',
+        note: '',
+        help: '',
+        reset: true,
+        side,
+      });
+      for (const target of [...WEB_TARGETS, ...SWITCH_TARGETS]) expectNoOverflow(layoutFor(tree, target), target);
+    }
+  });
+
+  it('M13 (Q3a, revisão): com o "Tamanho da interface" ×1,1, a ficha estreita (211, linhas de 19 letras) ainda cabe', () => {
+    const tree = customMatchScreen.build({
+      tabs: ['custom.tab.match', 'custom.tab.players', 'custom.tab.weapons', 'custom.tab.bots'],
+      tab: 0,
+      rows: [{ id: 'mode', labelKey: 'quick.mode', value: 'Bobo Royale Grande' }],
+      summary: 'Times · De boa · 4 contra 4 · Construto',
+      note: '',
+      help: '',
+      side: {
+        label: 'Mapa',
+        sprite: 'map:archipelago',
+        name: 'Arquipélago',
+        lines: ['400 × 400 m', 'até 48 bobos', 'Gravidade da Lua', 'À noite · Armas no chão'.slice(0, 19)],
+        width: 211,
+      },
+    });
+    for (const target of [WEB_TARGETS[0]!, WEB_TARGETS[4]!, SWITCH_TARGETS[0]!]) {
+      const layout = layoutTree(tree, { x: 0, y: 0, w: target.w, h: target.h }, 1.1, {
+        fonts,
+        minTextPx: target.minTextPx,
+        minTarget: target.minTarget,
+      });
+      // Só a ficha (o resto da tela com ×1,1 é da frente da navegação): tudo dentro da área útil, à direita das linhas.
+      const c = layout.content;
+      const rows = layout.rects.get(layout.byId.get('rows')!)!;
+      for (const node of layout.order) {
+        if (node.id === undefined || !node.id.startsWith('side')) continue;
+        const r = layout.rects.get(node)!;
+        const w = layout.texts.get(node)?.width ?? r.w;
+        expect(r.x, `${target.name}: ${node.id}`).toBeGreaterThanOrEqual(rows.x + rows.w);
+        expect(r.x + w, `${target.name}: ${node.id}`).toBeLessThanOrEqual(c.x + c.w + 0.5);
+      }
+    }
+  });
+
   it('M8 (fase 5, revisão): a frase de ajuda mais longa da Partida personalizada cabe na largura das linhas', () => {
     const longest = (Object.keys(STRINGS_EXTRA_PT_BR) as StringKey[])
-      .filter((k) => k.startsWith('custom.help.'))
+      // M13 (Q3a): e a do Laboratório (a mesma linha embaixo das linhas).
+      .filter((k) => k.startsWith('custom.help.') || k.startsWith('lab.help.'))
       .map((k) => t(k))
       .reduce((a, b) => (b.length > a.length ? b : a));
     const tree = customMatchScreen.build({

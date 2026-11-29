@@ -1,15 +1,27 @@
-import type { FigureLook, MapDocument } from '@boboforces/format';
+import type { FigureLook, MapCamera, MapDocument } from '@boboforces/format';
 import type { MenuInput, RawInputState } from '@boboforces/input';
 import { createRng } from '@boboforces/shared';
-import { buildTabbed, TABBED_ROW_PREFIX, TABBED_TAB_PREFIX, type DrawList } from '@boboforces/ui';
-import { BOBO_TAB_KEYS, BOBO_TABS, boboRows, boboSummary, randomBobo, stepBobo, stepPreview } from '../bobo-editor.ts';
+import { buildTabbed, hitTest, t, TABBED_ROW_PREFIX, TABBED_TAB_PREFIX, type DrawList } from '@boboforces/ui';
+import {
+  BOBO_TAB_KEYS,
+  BOBO_TABS,
+  BOBO_TURN_STEP_DEG,
+  boboRows,
+  boboSummary,
+  normalizeTurn,
+  randomBobo,
+  stepBobo,
+  stepPreview,
+} from '../bobo-editor.ts';
 import { createMenuController, followTab, type UiFrame } from '../menu.ts';
 import type { SceneBobo, SceneSignal } from '../scene-api.ts';
 
 /**
  * M2 (fase 6c): o Meu Bobo numa cena própria (o editor precisa do bobo em 3D, e o 3D só existe no pacote da cena).
  * O Ringue carrega (é pequeno), um manequim entra no meio do tablado e uma câmera fixa o enquadra no terço esquerdo; o
- * painel do editor fica à direita. O bobo gira devagar sozinho. Cada mudança vale na hora e vai para o `bobo@1`.
+ * painel do editor fica à direita. Cada mudança vale na hora e vai para o `bobo@1`. M13 (Q3a): o bobo não gira mais
+ * sozinho (virava as costas enquanto se editava): gira à mão (o analógico direito, o arrasto); nas abas da cabeça a câmera
+ * chega perto e ele fica de frente; o Desfazer volta até 20 mudanças.
  */
 export const WARDROBE = {
   mannequin: 'vestiario',
@@ -22,9 +34,12 @@ export const WARDROBE = {
   z: 24,
   yaw: Math.PI,
   /** A câmera, 3,3 m na frente e 1,6 m à direita, olhando reto (o bobo fica à esquerda da tela, longe do painel). */
-  camera3: { x: 25.6, y: 2.7, z: 27.3, lookY: 2.35, fovYDeg: 52 },
-  /** Giro sozinho (graus por segundo). */
-  spinDegS: 20,
+  camera3: { x: 25.6, y: 2.7, z: 27.3, lookY: 2.35, fovYDeg: 52, dist: 3.3 },
+  /**
+   * M13 (Q3a): a câmera da cabeça (as abas Rosto, Cabelo e Acessórios): 1,3 m na frente, na altura dos olhos (o topo a
+   * 1,5 m + o olho a 1,55 m), mais fechada.
+   */
+  cameraHead: { y: 3.05, lookY: 2.98, fovYDeg: 40, dist: 1.3 },
   /**
    * M12 (fase 5): o Meu Bobo vivo. O manequim do vestiário tem entidade PRÓPRIA (a 0 é a dos manequins congelados dos
    * prints e dos testes): o rig respira, pisca e dá o passinho no giro. A cada troca de peça ele nasce de novo (as
@@ -63,7 +78,8 @@ export function createWardrobePuppet(respawnS: number = WARDROBE.respawnS): Ward
   };
 }
 
-export const WARDROBE_ACTION = { back: 'back', random: 'random' } as const;
+/** M13 (Q3a): o botão de baixo é o Desfazer (o "Sortear um bobo" da aba Pronto sorteia). */
+export const WARDROBE_ACTION = { back: 'back', undo: 'undo' } as const;
 
 /** O mapa com o manequim e a câmera do Meu Bobo (o loading passa este documento para a cena). */
 export function wardrobeMap(doc: MapDocument): MapDocument {
@@ -120,28 +136,97 @@ export interface Wardrobe {
   /** Um frame do editor: `quit` = Voltar. */
   frame(dt: number, input: MenuInput, raw: Readonly<RawInputState>, ui: UiFrame): SceneSignal;
   draw(list: DrawList, ui: UiFrame): void;
+  /**
+   * M13 (Q3a): a câmera do editor (a cena usa como a câmera fixa), refeita a cada quadro: de longe (o corpo) ou de perto
+   * (a cabeça, nas abas Rosto, Cabelo e Acessórios), com o bobo no meio do espaço à esquerda do painel.
+   */
+  readonly camera: MapCamera;
+  /** M13 (Q3a): quantas mudanças o Desfazer ainda volta (os testes). */
+  readonly undoDepth: number;
+  /** M13 (Q3a): um botão, aba ou linha (o `frame` chama pelo menu; os testes, direto). */
+  act(action: string, delta?: number): SceneSignal;
+  /** M13 (Q3a): a aba aberta (as da cabeça: 1 a 3). */
+  readonly tab: number;
+}
+
+/** M13 (Q3a): as abas da cabeça (a câmera chega perto e o bobo fica de frente). */
+const HEAD_TABS: ReadonlySet<string> = new Set(['face', 'hair', 'extras']);
+/** M13 (Q3a): o Desfazer guarda até tantas mudanças na sessão do editor. */
+export const BOBO_UNDO_MAX = 20;
+/** M13 (Q3a): o giro à mão: o analógico direito (graus por segundo, com a zona morta) e o arrasto (a largura toda). */
+const STICK_TURN_DEG_S = 180;
+const STICK_DEADZONE = 0.25;
+const DRAG_TURN_DEG = 360;
+
+/**
+ * M13 (Q3a): a pose da câmera do Meu Bobo (pura): `close` = a cabeça; `aspect` = largura/altura da tela; `center` = onde
+ * o bobo deve aparecer, em fração da largura (o meio do espaço livre à esquerda do painel: no celular, o painel toma
+ * mais da tela e a câmera abre espaço). A câmera olha reto para −Z, deslocada para a direita.
+ */
+export function wardrobeCameraPose(
+  close: boolean,
+  aspect: number,
+  center: number,
+  out: WardrobeCameraPose,
+): WardrobeCameraPose {
+  const W = WARDROBE;
+  const c = close ? W.cameraHead : W.camera3;
+  const dist = c.dist;
+  const half = Math.tan(((c.fovYDeg / 2) * Math.PI) / 180) * Math.max(0.5, aspect);
+  const f = Math.max(0.1, Math.min(0.5, center));
+  out.x = W.x + dist * (0.5 - f) * 2 * half;
+  out.y = c.y;
+  out.z = W.z + dist;
+  out.yaw = 0;
+  out.pitch = Math.atan2(c.lookY - c.y, dist);
+  out.fovYDeg = c.fovYDeg;
+  return out;
+}
+
+/** A pose mutável da câmera (o `MapCamera` que a cena lê a cada quadro). */
+export interface WardrobeCameraPose {
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  fovYDeg: number;
 }
 
 export function createWardrobe(deps: WardrobeDeps): Wardrobe {
   let doc = deps.bobo.current;
   let tab = 0;
   let preview = -1;
+  /** M13 (Q3a): o giro é à mão (o bobo não vira as costas sozinho enquanto se edita); 0 = de frente. */
   let turn = 0;
   const rng = createRng(deps.seed >>> 0).fork('meu-bobo');
   const menu = createMenuController();
+  /** M13 (Q3a): os bobos de antes de cada mudança (o Desfazer volta um por vez). */
+  const undo: (typeof doc)[] = [];
+  let note = '';
+  const camera: WardrobeCameraPose = { name: WARDROBE.camera, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fovYDeg: 52 };
+  wardrobeCameraPose(false, 16 / 9, 0.27, camera);
+  // O arrasto: o mouse ou o 1º dedo que desceu fora dos botões.
+  let dragging = false;
+  /** O grau que a linha Girar mostra. */
+  let shownTurn = 0;
+  let dragX = 0;
 
   function rebuild(): void {
+    shownTurn = normalizeTurn(turn);
     menu.setRoot(
       buildTabbed({
         titleKey: 'menu.bobo',
         tabs: BOBO_TABS.map((k) => BOBO_TAB_KEYS[k]),
         tab,
-        rows: boboRows(BOBO_TABS[tab]!, doc, preview),
+        rows: boboRows(BOBO_TABS[tab]!, doc, preview, turn),
         summary: boboSummary(doc),
-        note: '',
+        note,
         buttons: [
           { id: WARDROBE_ACTION.back, labelKey: 'menu.back', variant: 'secondary' },
-          { id: WARDROBE_ACTION.random, labelKey: 'bobo.random', variant: 'secondary' },
+          // M13 (Q3a): o botão de baixo é o Desfazer (o "Aleatório" fazia o mesmo que o "Sortear um bobo" da aba).
+          { id: WARDROBE_ACTION.undo, labelKey: 'bobo.undo', variant: 'secondary' },
         ],
         panel: true,
       }),
@@ -150,9 +235,51 @@ export function createWardrobe(deps: WardrobeDeps): Wardrobe {
 
   function commit(next: typeof doc): void {
     if (next === doc) return;
+    undo.push(doc);
+    if (undo.length > BOBO_UNDO_MAX) undo.shift();
     doc = next;
     deps.bobo.save(doc);
     deps.apply(doc.look, preview);
+  }
+
+  function setTab(next: number): void {
+    tab = next;
+    // Nas abas da cabeça, o bobo fica de frente (a câmera chega perto).
+    if (HEAD_TABS.has(BOBO_TABS[tab]!)) turn = 0;
+  }
+
+  /** O giro à mão: o analógico direito e o arrasto fora do painel. */
+  function manualTurn(dt: number, raw: Readonly<RawInputState>, ui: UiFrame): void {
+    for (let i = 0; i < raw.gamepads.length; i++) {
+      const pad = raw.gamepads[i]!;
+      if (!pad.connected) continue;
+      const x = pad.axes[2] ?? 0;
+      if (Math.abs(x) > STICK_DEADZONE) turn += x * STICK_TURN_DEG_S * dt;
+    }
+    const touch = raw.touches[0];
+    const down = (raw.mouseButtons & 1) !== 0 || touch?.active === true;
+    const x = touch?.active === true ? touch.x : raw.pointerX;
+    const y = touch?.active === true ? touch.y : raw.pointerY;
+    if (!down) dragging = false;
+    else if (!dragging) {
+      const layout = menu.layout;
+      if (layout !== null && hitTest(layout, x, y) === null && x < panelLeft(ui)) {
+        dragging = true;
+        dragX = x;
+      }
+    } else {
+      turn += ((x - dragX) / Math.max(1, ui.width)) * DRAG_TURN_DEG;
+      dragX = x;
+    }
+    turn %= 360;
+  }
+
+  /** A borda esquerda do painel, em px reais (sem layout ainda, 55% da tela). */
+  function panelLeft(ui: UiFrame): number {
+    const layout = menu.layout;
+    const node = layout?.byId.get('panel');
+    const rect = node !== undefined ? layout!.rects.get(node) : undefined;
+    return rect !== undefined ? rect.x : ui.width * 0.55;
   }
 
   deps.apply(doc.look, preview);
@@ -160,32 +287,61 @@ export function createWardrobe(deps: WardrobeDeps): Wardrobe {
   deps.log(`[meu bobo] abriu: ${doc.preset}`);
 
   return {
-    frame(dt, input, raw, ui) {
-      turn = (turn + WARDROBE.spinDegS * dt) % 360;
-      deps.turn(turn);
-      const nav = menu.update(input, raw, ui);
-      const a = nav.activated;
-      if (nav.tab !== 0) {
-        tab = (tab + nav.tab + BOBO_TABS.length) % BOBO_TABS.length;
-        followTab(menu, tab);
-        rebuild();
-      } else if (nav.back || a === WARDROBE_ACTION.back) {
+    camera,
+    get undoDepth() {
+      return undo.length;
+    },
+    get tab() {
+      return tab;
+    },
+    act(a, delta = 0) {
+      if (a === WARDROBE_ACTION.back) {
         deps.log(`[meu bobo] saiu: ${doc.preset}`);
         return 'quit';
-      } else if (a === WARDROBE_ACTION.random || a === `${TABBED_ROW_PREFIX}random`) {
+      }
+      if (a === WARDROBE_ACTION.undo) {
+        const prev = undo.pop();
+        if (prev !== undefined) {
+          doc = prev;
+          deps.bobo.save(doc);
+          deps.apply(doc.look, preview);
+          note = '';
+        } else note = t('bobo.undoEmpty');
+      } else if (a === `${TABBED_ROW_PREFIX}random`) {
         commit(randomBobo(doc, rng));
-        rebuild();
-      } else if (a !== null && a.startsWith(TABBED_TAB_PREFIX)) {
-        tab = Number(a.slice(TABBED_TAB_PREFIX.length));
-        rebuild();
-      } else if (a !== null && a.startsWith(TABBED_ROW_PREFIX)) {
+        note = '';
+      } else if (a.startsWith(TABBED_TAB_PREFIX)) {
+        setTab(Number(a.slice(TABBED_TAB_PREFIX.length)));
+        note = '';
+      } else if (a.startsWith(TABBED_ROW_PREFIX)) {
         const id = a.slice(TABBED_ROW_PREFIX.length);
         if (id === 'preview') {
-          preview = stepPreview(preview, nav.delta);
+          preview = stepPreview(preview, delta);
           deps.apply(doc.look, preview);
-        } else commit(stepBobo(BOBO_TABS[tab]!, doc, id, nav.delta));
-        rebuild();
+        } else if (id === 'turn') {
+          // Revisão: girar pelo D-pad (sem o analógico, o giro à mão do teclado), de 45 em 45.
+          turn = normalizeTurn(turn + BOBO_TURN_STEP_DEG * (delta === 0 ? 1 : delta));
+        } else commit(stepBobo(BOBO_TABS[tab]!, doc, id, delta));
+        note = '';
       }
+      rebuild();
+      return 'none';
+    },
+    frame(dt, input, raw, ui) {
+      const nav = menu.update(input, raw, ui);
+      if (nav.tab !== 0) {
+        setTab((tab + nav.tab + BOBO_TABS.length) % BOBO_TABS.length);
+        followTab(menu, tab);
+        note = '';
+        rebuild();
+      } else if (nav.back) return this.act(WARDROBE_ACTION.back);
+      else if (nav.activated !== null && this.act(nav.activated, nav.delta) === 'quit') return 'quit';
+      manualTurn(dt, raw, ui);
+      deps.turn(turn);
+      // A linha Girar acompanha o giro à mão (refeita só quando o grau mostrado muda).
+      if (normalizeTurn(turn) !== shownTurn) rebuild();
+      const close = HEAD_TABS.has(BOBO_TABS[tab]!);
+      wardrobeCameraPose(close, ui.width / Math.max(1, ui.height), panelLeft(ui) / 2 / Math.max(1, ui.width), camera);
       return 'none';
     },
     draw(list, ui) {
