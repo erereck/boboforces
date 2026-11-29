@@ -18,6 +18,7 @@ import {
 import { t, type StringKey } from '@boboforces/ui';
 import { FORTRESS_MAPS, mapBotCap, mapName, mapsForMode, playableOn, soloViewMode } from './maps.ts';
 import { fortressName, moreModePreset } from './more-modes.ts';
+import { roomPreset } from './online-presets.ts';
 import { presetSummary, zombieWaves } from './presets-ui.ts';
 import { factoryPresets, QUICK_MINUTES, quickToPreset, scoreFor } from './quick-match.ts';
 import { trainingPreset } from './training.ts';
@@ -68,6 +69,8 @@ interface ModeDef {
   readonly couch: number;
   readonly online: boolean;
   readonly base: () => MatchRecipe | null;
+  /** M13 (E): a miniatura, quando o card não tem a dele (`mode:<id>`): o X1 da sala mostra o Ringue. */
+  readonly sprite?: string;
 }
 
 const TDM_MAPS: readonly string[] = mapsForMode('warfare.tdm');
@@ -182,20 +185,7 @@ const MODE_DEFS: readonly ModeDef[] = [
     online: true,
     base: more('strike'),
   },
-  {
-    id: 'paintball',
-    category: 'party',
-    nameKey: 'mode.name.paintball',
-    lineKey: 'hub.line.paintball',
-    kind: 'recipe',
-    maps: mapsForMode('paintball'),
-    size: 'sides',
-    level: true,
-    durations: [3, 5, 10],
-    couch: 4,
-    online: true,
-    base: more('paintball'),
-  },
+  // M13 (E): o Gun Game abre a Festa (como no mockup p02), embaixo dos Times: do título, 5 apertos (o DESENHO).
   {
     id: 'gunGame',
     category: 'party',
@@ -209,6 +199,20 @@ const MODE_DEFS: readonly ModeDef[] = [
     couch: 4,
     online: true,
     base: more('gunGame'),
+  },
+  {
+    id: 'paintball',
+    category: 'party',
+    nameKey: 'mode.name.paintball',
+    lineKey: 'hub.line.paintball',
+    kind: 'recipe',
+    maps: mapsForMode('paintball'),
+    size: 'sides',
+    level: true,
+    durations: [3, 5, 10],
+    couch: 4,
+    online: true,
+    base: more('paintball'),
   },
   {
     id: 'infection',
@@ -385,10 +389,78 @@ const MODE_DEFS: readonly ModeDef[] = [
   },
 ];
 
-const DEF_BY_ID: ReadonlyMap<string, ModeDef> = new Map(MODE_DEFS.map((d) => [d.id, d]));
-
 /** Os ids dos cards de modo (as miniaturas `mode:<id>`), na ordem das fileiras. */
 export const HUB_MODE_IDS: readonly string[] = MODE_DEFS.map((d) => d.id);
+
+/**
+ * M13 (E): a sala do Online escolhe a partida pelo hub, só com os cards que ela joga (os da Personalizada da sala,
+ * `CustomLimits.room`, mais o X1 e o Royale Grande com o host no PC), cada um com a receita que a sala precisa (a do
+ * `online-presets.ts`, a mesma de antes): o X1 é o TDM de 1 contra 1 no Ringue (com 4, 2 contra 2), o Bobo Zombies
+ * coop leva 3 bots de apoio (cada amigo toma o lugar de um) e o Royale é em duplas.
+ */
+const X1_DEF: ModeDef = {
+  id: 'x1',
+  category: 'classics',
+  nameKey: 'online.mode.x1',
+  lineKey: 'online.mode.x1.desc',
+  kind: 'recipe',
+  maps: ['ringue'],
+  size: 'none',
+  level: true,
+  durations: [],
+  couch: 1,
+  online: true,
+  base: () => roomPreset('x1'),
+  sprite: 'map:ringue',
+};
+
+/** As receitas da sala no lugar das de série (o resto dos cards da sala joga como no jogo sozinho). */
+const ROOM_BASES: Readonly<Record<string, () => MatchRecipe>> = {
+  zombies: () => roomPreset('zombies'),
+  royale: () => roomPreset('royale'),
+  royaleGrande: () => roomPreset('royaleGrande'),
+};
+
+/** Os cards da sala, na ordem das fileiras. */
+export const ROOM_HUB_IDS: readonly string[] = [
+  'warfare.tdm',
+  'warfare.ffa',
+  'x1',
+  'zombies',
+  'warfare.domination',
+  'royale',
+  'royaleGrande',
+  'custom',
+  'sandbox',
+  'surprise',
+];
+
+/** Os cards de modo cujas receitas a sala joga (o Continuar e os Prontos da sala: os mesmos da Personalizada dela). */
+const ROOM_PLAYS: ReadonlySet<string> = new Set([
+  'warfare.tdm',
+  'warfare.ffa',
+  'zombies',
+  'warfare.domination',
+  'royale',
+  'royaleGrande',
+  'sandbox',
+]);
+
+/** Os defs da sala: os de série com a receita da sala (sem sofá: cada um joga no aparelho dele). */
+const ROOM_DEFS: readonly ModeDef[] = ROOM_HUB_IDS.map((id) => {
+  const def = id === 'x1' ? X1_DEF : MODE_DEFS.find((d) => d.id === id)!;
+  const base = ROOM_BASES[id];
+  return { ...def, couch: 1, ...(base !== undefined ? { base } : {}) };
+});
+
+const DEF_BY_ID: ReadonlyMap<string, ModeDef> = new Map(MODE_DEFS.map((d) => [d.id, d]));
+const ROOM_DEF_BY_ID: ReadonlyMap<string, ModeDef> = new Map(ROOM_DEFS.map((d) => [d.id, d]));
+
+/** A sala joga a receita (o Continuar e os Prontos dela)? */
+export function roomPlays(r: MatchRecipe): boolean {
+  const card = cardForRecipe(r);
+  return card !== null && ROOM_PLAYS.has(card);
+}
 
 /**
  * O card de modo que joga a receita (o foco do hub abre nele; a miniatura de um recente): generaliza o `moreCardFor` e
@@ -454,6 +526,8 @@ export interface HubEntry {
   readonly pcOnly: boolean;
   /** A receita das entradas de receita (Continuar e Prontos). */
   readonly recipe: MatchRecipe | null;
+  /** M13 (E): o card da sala do Online (as linhas e a receita saem do def da sala: `ROOM_DEFS`). */
+  readonly room?: boolean;
 }
 
 /** Uma fileira do hub. */
@@ -468,6 +542,11 @@ export interface HubContext {
   /** As últimas partidas (a mais nova primeiro) e os favoritos (já resolvidos dos nomes). */
   readonly recent: readonly MatchRecipe[];
   readonly favorites: readonly MatchRecipe[];
+  /**
+   * M13 (E): o hub da sala do Online (o host escolhe a partida dela): só os cards que a sala joga (`ROOM_HUB_IDS`),
+   * com as receitas dela, e o Continuar e os Prontos que ela joga (`roomPlays`). `family` é o aparelho do host.
+   */
+  readonly room?: boolean;
 }
 
 /** Os bots do aparelho com 1 jogador local (o teto da linha Bots), como a Partida Rápida. */
@@ -475,8 +554,13 @@ export interface HubLimits {
   readonly maxBots: number;
 }
 
-function defOf(id: string | null): ModeDef | null {
-  return id === null ? null : (DEF_BY_ID.get(id) ?? null);
+function defOf(id: string | null, room = false): ModeDef | null {
+  return id === null ? null : ((room ? ROOM_DEF_BY_ID : DEF_BY_ID).get(id) ?? null);
+}
+
+/** O def do card da entrada (o da sala, no hub da sala). */
+function defFor(entry: HubEntry): ModeDef | null {
+  return defOf(entry.card, entry.room === true);
 }
 
 function rowsOf(def: ModeDef): BriefRow[] {
@@ -498,7 +582,7 @@ function pcOnly(r: MatchRecipe): boolean {
   return !playableOn(r, 'mobile') || !playableOn(r, 'switch');
 }
 
-function modeEntry(def: ModeDef, maxBots: number): HubEntry {
+function modeEntry(def: ModeDef, maxBots: number, room: boolean): HubEntry {
   const base = def.base();
   return {
     id: def.id,
@@ -507,13 +591,14 @@ function modeEntry(def: ModeDef, maxBots: number): HubEntry {
     card: def.id,
     name: t(def.nameKey),
     line: def.id === 'royale' ? t(def.lineKey, { n: Math.min(23, maxBots) + 1 }) : t(def.lineKey),
-    sprite: `mode:${def.id}`,
+    sprite: def.sprite ?? `mode:${def.id}`,
     maps: def.maps,
     rows: rowsOf(def),
     couch: def.couch,
     online: def.online,
     pcOnly: base !== null && pcOnly(base),
     recipe: null,
+    ...(room ? { room: true } : {}),
   };
 }
 
@@ -534,7 +619,7 @@ function cardOwnName(name: string, def: ModeDef | null): boolean {
  * nome dado: um pronto, um favorito), a frase com o resumo, a miniatura do modo (ou a do mapa, fora do mapa de série) e
  * as linhas que valem sem mudar a partida: o mapa (só os que cabem os bobos dela) e o nível (com bots de nível).
  */
-function recipeEntry(id: string, category: HubCategory, r: MatchRecipe, named: boolean): HubEntry {
+function recipeEntry(id: string, category: HubCategory, r: MatchRecipe, named: boolean, room = false): HubEntry {
   const card = cardForRecipe(r);
   const def = defOf(card);
   const own = (r.name ?? '').trim();
@@ -556,7 +641,7 @@ function recipeEntry(id: string, category: HubCategory, r: MatchRecipe, named: b
     sprite: def !== null && def.maps[0] === r.map ? `mode:${def.id}` : `map:${r.map}`,
     maps,
     rows,
-    couch: soloViewMode(r.mode) || r.mode === 'training' ? 1 : 4,
+    couch: room || soloViewMode(r.mode) || r.mode === 'training' ? 1 : 4,
     online: r.mode !== 'training',
     pcOnly: pcOnly(r),
     recipe: r,
@@ -565,10 +650,12 @@ function recipeEntry(id: string, category: HubCategory, r: MatchRecipe, named: b
 
 /**
  * As fileiras do hub no aparelho: Continuar (as últimas e os favoritos que não repetem um nome das últimas), os cards de
- * modo (o Royale Grande só onde o perfil aceita) e os Prontos. Fileira vazia fica de fora (o Continuar na 1ª vez).
+ * modo (o Royale Grande só onde o perfil aceita) e os Prontos. Fileira vazia fica de fora (o Continuar na 1ª vez). M13
+ * (E): com `room`, o hub da sala do Online (os cards e as receitas dela).
  */
 export function buildHub(ctx: HubContext): HubSection[] {
-  const playable = (r: MatchRecipe): boolean => playableOn(r, ctx.family);
+  const room = ctx.room === true;
+  const playable = (r: MatchRecipe): boolean => playableOn(r, ctx.family) && (!room || roomPlays(r));
   const recent = ctx.recent.filter(playable);
   const names = new Set(recent.map((r) => (r.name ?? '').trim()).filter((n) => n !== ''));
   const favorites = ctx.favorites.filter((r) => {
@@ -581,24 +668,26 @@ export function buildHub(ctx: HubContext): HubSection[] {
     {
       category: 'continue',
       entries: [
-        ...recent.map((r, i) => recipeEntry(`recent:${i}`, 'continue', r, false)),
-        ...favorites.map((r, i) => recipeEntry(`fav:${i}`, 'continue', r, true)),
+        ...recent.map((r, i) => recipeEntry(`recent:${i}`, 'continue', r, false, room)),
+        ...favorites.map((r, i) => recipeEntry(`fav:${i}`, 'continue', r, true, room)),
       ],
     },
   ];
   for (const category of ['classics', 'party', 'survival', 'create'] as const) {
-    const entries = MODE_DEFS.filter((d) => {
-      if (d.category !== category) return false;
-      const base = d.base();
-      return base === null || playable(base);
-    }).map((d) => modeEntry(d, maxBotsOf(ctx.family)));
+    const entries = (room ? ROOM_DEFS : MODE_DEFS)
+      .filter((d) => {
+        if (d.category !== category) return false;
+        const base = d.base();
+        return base === null || playableOn(base, ctx.family);
+      })
+      .map((d) => modeEntry(d, maxBotsOf(ctx.family), room));
     sections.push({ category, entries });
   }
   sections.push({
     category: 'ready',
     entries: factoryPresets()
       .filter(playable)
-      .map((r, i) => recipeEntry(`ready:${i}`, 'ready', r, true)),
+      .map((r, i) => recipeEntry(`ready:${i}`, 'ready', r, true, room)),
   });
   return sections.filter((s) => s.entries.length > 0);
 }
@@ -611,12 +700,12 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /** Como a linha Bots conta na entrada (`none` nas de receita: elas jogam como estão). */
 export function sizeKind(entry: HubEntry): SizeKind {
-  return entry.kind === 'mode' ? (defOf(entry.card)?.size ?? 'none') : 'none';
+  return entry.kind === 'mode' ? (defFor(entry)?.size ?? 'none') : 'none';
 }
 
 /** A faixa da linha Bots no mapa (o teto do mapa e o do aparelho valem). */
 export function sizeRange(entry: HubEntry, map: string, limits: HubLimits): { min: number; max: number } {
-  const def = entry.kind === 'mode' ? defOf(entry.card) : null;
+  const def = entry.kind === 'mode' ? defFor(entry) : null;
   const cap = Math.min(mapBotCap(map, limits.maxBots), def?.maxSize ?? Infinity);
   switch (def?.size ?? 'none') {
     case 'sides':
@@ -665,7 +754,7 @@ export function settingsFor(
   if (entry.kind === 'recipe' && entry.recipe !== null) {
     return { map: entry.recipe.map, level: presetLevel(entry.recipe) ?? level, size: 0, minutes: 0 };
   }
-  const def = defOf(entry.card);
+  const def = defFor(entry);
   const r = from ?? def?.base() ?? null;
   if (def === null || r === null) return { map: '', level, size: 0, minutes: 0 };
   const map = def.maps.includes(r.map) ? r.map : (def.maps[0] ?? r.map);
@@ -705,7 +794,7 @@ export function stepBrief(
       return { ...s, size: clamp(s.size + delta, r.min, r.max) };
     }
     case 'minutes': {
-      const def = defOf(entry.card);
+      const def = defFor(entry);
       return def === null || def.durations.length === 0 ? s : { ...s, minutes: cycle(def.durations, s.minutes, delta) };
     }
   }
@@ -747,7 +836,7 @@ export function briefRecipe(entry: HubEntry, s: BriefSettings, limits: HubLimits
     // Tryhard); só um nível escolhido no briefing põe todos os bots de nível nele, como o Mais fácil/Mais difícil.
     return entry.rows.includes('level') && s.level !== presetLevel(own) ? withPresetLevel(r, s.level) : r;
   }
-  const def = defOf(entry.card);
+  const def = defFor(entry);
   const base = def?.base() ?? null;
   if (def === null || base === null) return null;
   let r: MatchRecipe = def.maps.includes(s.map) ? { ...base, map: s.map } : base;
@@ -776,14 +865,14 @@ export function briefValue(entry: HubEntry, s: BriefSettings, row: BriefRow): st
     case 'level':
       return t(`level.${s.level}`);
     case 'size': {
-      const def = defOf(entry.card);
+      const def = defFor(entry);
       if (def?.size === 'sides') return t('summary.teams', { a: s.size, b: s.size });
       if (def?.size === 'crowd') return t('summary.ffa', { n: s.size + 1 });
       if (def?.size === 'support' && s.size === 0) return t('hub.support.none');
       return s.size === 1 ? t('hub.bot.one') : t('quick.bots', { n: s.size });
     }
     case 'minutes': {
-      const def = defOf(entry.card);
+      const def = defFor(entry);
       if (def?.waves) return s.minutes > 0 ? t('summary.zombieWaves', { n: s.minutes }) : t('summary.zombieEndless');
       return s.minutes === 0 ? t('quick.noTime') : t('summary.time', { min: s.minutes });
     }
@@ -841,13 +930,18 @@ export function durationText(r: MatchRecipe): string {
 /**
  * Os chips da vitrine (o card com o foco): o mapa, o tamanho, o nível dos bots, o sofá e o "Só no PC". `recipe` é a
  * partida que o card joga agora (com as linhas do briefing e o nível que segue); `null` (a Personalizada, o
- * Surpreenda-me) = só o sofá.
+ * Surpreenda-me) = só o sofá. M13 (E): `maxBots` = outro teto (a sala do Online: o de host).
  */
-export function entryChips(entry: HubEntry, recipe: MatchRecipe | null, family: PlatformFamily): string[] {
+export function entryChips(
+  entry: HubEntry,
+  recipe: MatchRecipe | null,
+  family: PlatformFamily,
+  maxBots: number = maxBotsOf(family),
+): string[] {
   const chips: string[] = [];
   if (recipe !== null) {
     // O teto do aparelho (o Grande tem o dele, de participantes: só no PC).
-    const cap = recipe.mode === 'royale.grande' ? Number.POSITIVE_INFINITY : maxBotsOf(family);
+    const cap = recipe.mode === 'royale.grande' ? Number.POSITIVE_INFINITY : maxBots;
     chips.push(mapName(recipe.map), sidesText(recipe, cap));
     const level = entry.rows.includes('level') ? presetLevel(recipe) : null;
     if (level !== null) chips.push(t('hub.chip.level', { level: t(`level.${level}`) }));

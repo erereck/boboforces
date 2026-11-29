@@ -555,8 +555,11 @@ function cardsFor(l: CustomLimits): readonly string[] {
   );
 }
 
-/** M13 (Q3a, revisão): os modos da sala do Online (os que ela já tinha e o Royale da "Partida da sala"). */
-const ROOM_CARDS: readonly string[] = [...BASE_MODES, 'royale'];
+/**
+ * M13 (Q3a, revisão): os modos da sala do Online (os que ela já tinha e o Royale da "Partida da sala"). M13 (E,
+ * revisão): e o Royale Grande, com o host no PC (o `grandeBots` do `cardsFor`), como no hub da sala.
+ */
+const ROOM_CARDS: readonly string[] = [...BASE_MODES, 'royale', 'royaleGrande'];
 
 /** Um passo no ciclo de modos (M13: os cards). Do Bobo Zombies para o Warfare nasce um TDM do JOGAR (10 min, 75 abates). */
 function stepMode(r: MatchRecipe, delta: number, l: CustomLimits): MatchRecipe {

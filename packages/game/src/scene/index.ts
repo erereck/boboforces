@@ -4,7 +4,14 @@
 import { registerStrings, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
 import type { Scene, SceneHost, SceneModule, SceneRequest } from '../scene-api.ts';
 import { FIGURE_SKIN_LAYERS } from '@boboforces/format';
-import { drawLoadingScreen, loadingStepIndex, nextLoadingTip, type DrawList, type LoadingModel } from '@boboforces/ui';
+import {
+  drawLoadingScreen,
+  loadingStepIndex,
+  nextLoadingTip,
+  paintSprite,
+  type DrawList,
+  type LoadingModel,
+} from '@boboforces/ui';
 import { keyIndex } from '@boboforces/input';
 import { fillLoading } from '../title-home.ts';
 import type { ViewDesc } from '@boboforces/render/data';
@@ -97,7 +104,12 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
   }
 
   function drawLoading(list: DrawList, width: number, height: number, minTextPx: number): void {
-    drawLoadingScreen(list, host.fonts, loading, width, height, { minTextPx, safeArea: platform.graphics.safeArea });
+    // M13 (E): a ficha do mapa com a miniatura (`map:<id>`; a chapa enquanto as páginas não chegam).
+    drawLoadingScreen(list, host.fonts, loading, width, height, {
+      minTextPx,
+      safeArea: platform.graphics.safeArea,
+      sprite: paintSprite,
+    });
     renderer.renderViews(NO_VIEWS);
     renderer.drawUi(list);
   }

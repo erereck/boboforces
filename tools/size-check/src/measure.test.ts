@@ -11,6 +11,7 @@ import {
   formatReport,
   htmlInitialRefs,
   measureDist,
+  onDemandImports,
   resolveRef,
   staticImports,
   transferSize,
@@ -303,6 +304,18 @@ describe('size-check', () => {
     expect(classifyFile('assets/net-x.js', none)).toBe('outside');
     expect(classifyFile('licencas.txt', none)).toBe('outside');
     expect(classifyFile('assets/fonts/ui-fonts.png', new Set(['assets/fonts/ui-fonts.png']))).toBe('initial');
+    // M13 (E): o pedaço dos editores (o hub de Modos, a Personalizada, a Oficina) é sob demanda: o JOGAR não o espera.
+    expect(classifyFile('assets/editors-VK8zAhl4.js', none)).toBe('outside');
+    expect(classifyFile('assets/scene-CkPwmI2N.js', none)).toBe('other');
+  });
+
+  it('M13 (E): o código sob demanda só entra por import(): o import estático vira problema', () => {
+    const scene =
+      'import{a as e}from"./index-X.js";import{b}from"./editors-Y.js";const l=()=>import(`./editors-Y.js`);';
+    expect(onDemandImports('assets/scene-Z.js', scene)).toEqual(['assets/editors-Y.js']);
+    expect(onDemandImports('assets/index-X.js', 'const l=()=>import("./editors-Y.js");import"./three-W.js";')).toEqual(
+      [],
+    );
   });
 
   it('formata bytes em pt-BR', () => {

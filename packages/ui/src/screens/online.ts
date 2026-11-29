@@ -2,7 +2,6 @@ import type { StringKey } from '../strings.pt-BR.ts';
 import { t } from '../text.ts';
 import { COLORS } from '../tokens.ts';
 import type { Screen, TextContent, UiNode } from '../tree.ts';
-import { modesScreen, type ModeCard } from './modes.ts';
 
 /**
  * M5 (fase 4c): as telas do Online (GDD §3.7; PLANO_M5 fase 4): o aviso de privacidade na 1ª vez, a casa do Online
@@ -326,44 +325,6 @@ export const onlineStatusScreen: Screen<OnlineStatusState> = {
           : button('ok', 'online.ok', ONLINE_ACTION.ok, { variant: 'primary', autofocus: true }),
     ]);
   },
-};
-
-// --- M5 (fase 6a): a partida da sala ---
-
-/**
- * Os cards da "Partida da sala", no desenho dos Modos (a ação de cada um é `mode:<id>`, o `MODES_PREFIX`). Os ids são
- * os `ROOM_MODES` do `game`.
- */
-export const ONLINE_MATCH_CARDS: readonly ModeCard[] = [
-  { id: 'warfare.tdm', nameKey: 'mode.name.warfare.tdm', descKey: 'mode.desc.warfare.tdm' },
-  { id: 'warfare.ffa', nameKey: 'mode.name.warfare.ffa', descKey: 'mode.desc.warfare.ffa' },
-  { id: 'x1', nameKey: 'online.mode.x1', descKey: 'online.mode.x1.desc' },
-  { id: 'zombies', nameKey: 'mode.name.zombies', descKey: 'online.mode.zombies.desc' },
-  // M7 (fase 8): o Bobo Royale em duplas.
-  { id: 'royale', nameKey: 'online.mode.royale', descKey: 'online.mode.royale.desc' },
-  { id: 'surprise', nameKey: 'title.surprise', descKey: 'online.mode.surprise.desc' },
-  { id: 'custom', nameKey: 'mode.name.custom', descKey: 'online.mode.custom.desc' },
-];
-
-/**
- * M11 (fase 5): os cards com o host no PC: o card do Bobo Royale ganha o botão "Grande" (o Royale Grande em duplas no
- * Arquipélago; GDD §4.1.3: online só com host PC).
- */
-export function onlineMatchCards(pcHost: boolean): readonly ModeCard[] {
-  if (!pcHost) return ONLINE_MATCH_CARDS;
-  return ONLINE_MATCH_CARDS.map((c) =>
-    c.id === 'royale' ? { ...c, extra: { id: 'royaleGrande', textKey: 'online.mode.royaleGrande' } } : c,
-  );
-}
-
-export const onlineMatchScreen: Screen<{ readonly pcHost?: boolean } | null> = {
-  id: 'onlineMatch',
-  build: (state) =>
-    modesScreen.build({
-      modes: onlineMatchCards(state?.pcHost === true),
-      titleKey: 'online.match.title',
-      wide: true,
-    }),
 };
 
 // --- a sala ---

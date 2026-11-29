@@ -86,7 +86,7 @@ import { createLocalDriver } from './local-driver.ts';
 import { createNullRenderer } from './null-renderer.ts';
 import { factoryPresets } from './quick-match.ts';
 import { pauseScreen, playersScreen } from './pause.ts';
-import type { BatteryReading, SceneBundle, SceneRequest } from './scene-api.ts';
+import type { BatteryReading, Scene, SceneBundle, SceneRequest, SceneSignal } from './scene-api.ts';
 import { createConstrutoLoader } from './scene/load.ts';
 import { SCENE_MODULE } from './scene/index.ts';
 import { aquariumPauseItems } from './scene/aquarium.ts';
@@ -287,6 +287,8 @@ async function bootToTitle(
     localEdition?: boolean;
     workshopFiles?: () => readonly { name: string; text: string }[];
     battery?: () => BatteryReading | null;
+    /** M13 (E): a cena com o sinal de mentira (`signalScene`). */
+    loadScene?: () => Promise<SceneBundle>;
   } = {},
   store: Readonly<Record<string, string>> = {},
 ) {
@@ -309,7 +311,58 @@ async function bootToTitle(
   platform.pump(2);
   await settle();
   platform.pump(2);
+  await editorsArrive(platform);
   return { platform, game, events };
+}
+
+/**
+ * M13 (E, AN7): o pedido automático do pedaço dos editores espera o menu parado (`EDITORS_IDLE_MS`, 1,5 s): um quadro
+ * longo passa da espera, e as promessas deixam o pedaço chegar (como quem fica no título um pouco).
+ */
+async function editorsArrive(platform: FakePlatform): Promise<void> {
+  platform.pump(1, 1600);
+  await settle();
+  platform.pump(2);
+}
+
+/** M13 (E, AN7): o pedaço dos editores que só chega quando o teste solta (`release`); `calls` conta os pedidos. */
+function slowEditors(): { load: () => Promise<Editors>; release(): void; readonly calls: number } {
+  let calls = 0;
+  let resolve: ((m: Editors) => void) | null = null;
+  const pending = new Promise<Editors>((done) => (resolve = done));
+  return {
+    load: () => {
+      calls++;
+      return pending;
+    },
+    release: () => resolve!(EDITORS),
+    get calls() {
+      return calls;
+    },
+  };
+}
+
+/**
+ * M13 (E): a cena de verdade com um sinal posto pelo teste (o "Outro modo" do resultado, o Sair): o próximo quadro dela
+ * devolve o sinal, como se o botão tivesse sido apertado.
+ */
+function signalScene(): { loadScene: () => Promise<SceneBundle>; send(signal: SceneSignal): void } {
+  let pending: SceneSignal | null = null;
+  const module: typeof SCENE_MODULE = {
+    ...SCENE_MODULE,
+    createScene(host, request) {
+      const scene = SCENE_MODULE.createScene(host, request);
+      const frame: Scene['frame'] = (...args) => {
+        const out = scene.frame(...args);
+        if (pending === null) return out;
+        const signal = pending;
+        pending = null;
+        return signal;
+      };
+      return Object.create(scene, { frame: { value: frame } }) as Scene;
+    },
+  };
+  return { loadScene: () => Promise.resolve({ module }), send: (signal) => void (pending = signal) };
 }
 
 /** Frames + promessas até a cena ficar pronta (o loading roda dentro dos frames). */
@@ -1225,7 +1278,8 @@ describe('textos do game com o atlas real (#54)', () => {
     );
   }
 
-  it('M7 (fase 9) e M8 (fase 1): o Aquário e o compartilhar cabem (a pausa, o Mais modos, o Assistir e as telas de código)', () => {
+  // M13 (E, AN3): o liga/desliga do Aquário saiu com a Mais modos (o ASSISTIR do briefing cabe: modes-hub.test.ts).
+  it('M7 (fase 9) e M8 (fase 1): o Aquário e o compartilhar cabem (a pausa, o Assistir e as telas de código)', () => {
     const help = t_('pause.help.speed');
     const custom: MatchRecipe = {
       format: MATCH_RECIPE_FORMAT,
@@ -1254,7 +1308,6 @@ describe('textos do game com o atlas real (#54)', () => {
         }),
         ['resume', 'watch', 'challenge', 'settings', 'unstuck', 'quit'],
       ],
-      ['Mais modos', EDITORS.moreModesRoot(true), []],
       // M8 (fase 3): o Surpreenda-me com as linhas mais compridas e os 4 botões.
       ['Surpreenda-me', surpriseRoot(), []],
       // M8 (fase 1): a tela de compartilhar (o jeito com mais botões e a partida recebida com o resumo).
@@ -1349,11 +1402,7 @@ describe('textos do game com o atlas real (#54)', () => {
         for (let i = 0; i + 1 < order.length; i++) {
           expect(moveFocus(layout, order[i]!, 'down'), `${t.name} ${name}`).toBe(order[i + 1]);
         }
-        for (const id of ['watch', 'start']) {
-          if (name === 'Mais modos' && id === 'watch') expect(layout.byId.get(id), t.name).toBeDefined();
-          if (name === 'Partida personalizada' && id === 'start')
-            expect(layout.byId.get('watch'), t.name).toBeDefined();
-        }
+        if (name === 'Partida personalizada') expect(layout.byId.get('watch'), t.name).toBeDefined();
       }
     }
   });
@@ -1611,10 +1660,12 @@ describe('título, menu principal e Surpreenda-me (M2, fase 4c)', () => {
 
   it('Surpreenda-me sorteia, Jogar começa a partida sorteada e o JOGAR seguinte repete o mesmo preset', async () => {
     const { platform, game } = await bootToTitle();
-    // Refino R3b: Modos → o card Surpreenda-me (3ª linha, à esquerda).
+    // M13 (E): Modos (o hub, com o foco nos Times) → E 3 vezes (Festa, Sobrevivência, Criar e treinar, na mesma coluna:
+    // o Bobo Training) → o Surpreenda-me, o 4º card da fileira.
     titleTo(platform, 'modes');
-    platform.tap('ArrowDown');
-    platform.tap('ArrowDown');
+    expect(game.screen).toBe('modes');
+    for (let i = 0; i < 3; i++) platform.tap('KeyE');
+    for (let i = 0; i < 3; i++) platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('surprise');
     // M8 (fase 3): Rolar de novo (à esquerda de Jogar) fica na tela; Jogar começa a partida.
@@ -1628,12 +1679,16 @@ describe('título, menu principal e Surpreenda-me (M2, fase 4c)', () => {
     const rolled = game.save.presets.recent[0]!;
     const bots = rolled.teams.reduce((n, team) => n + team.bots.reduce((m, b) => m + b.count, 0), 0);
     expect(game.match!.director!.botCount).toBe(bots);
-    // Sai pela pausa (P, 4 × baixo, Sair) e joga de novo pelo JOGAR: o mesmo jeito de partida.
+    // Sai pela pausa (P, 4 × baixo, Sair) e joga de novo pelo JOGAR: o mesmo jeito de partida. M13 (E): a partida veio
+    // dos Modos, e o Sair volta a eles; o Voltar deles, à casa (o foco no MODOS: o JOGAR fica em cima).
     platform.tap('KeyP');
     for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
     platform.tap('Enter'); // M12 (fase 3): o Sair pede dois apertos.
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
     expect(game.screen).toBe('title');
+    platform.tap('ArrowUp');
     platform.tap('Enter');
     await untilRunning(platform, game);
     expect(game.match!.director!.botCount).toBe(bots);
@@ -1675,41 +1730,173 @@ describe('título, menu principal e Surpreenda-me (M2, fase 4c)', () => {
   }, 120_000);
 });
 
-describe('Partida Rápida e Modos (M2, fase 4d)', () => {
-  it('mudar os bots e COMEÇAR joga o tamanho escolhido, que vira o último preset', async () => {
+/** M13 (E): conta os apertos (cada `tap`) de um caminho do menu. */
+function counting(platform: FakePlatform): { tap(code: string): void; readonly taps: number } {
+  let taps = 0;
+  return {
+    tap(code) {
+      taps++;
+      platform.tap(code);
+    },
+    get taps() {
+      return taps;
+    },
+  };
+}
+
+describe('Modos: o hub e o briefing (M13, E; antes a Partida Rápida, M2 fase 4d)', () => {
+  it('casa → MODOS → Times → briefing: mudar os bots e COMEÇAR; o Sair volta aos Modos e o Voltar, à casa', async () => {
     const { platform, game } = await bootToTitle();
-    // Refino R3b: Título → Modos → Times (o foco abre no COMEÇAR).
     titleTo(platform, 'modes');
+    expect(game.screen).toBe('modes');
+    // O foco abre nos Times (sem partida, o 1º card); A abre o briefing com o foco no COMEÇAR.
     platform.tap('Enter');
-    expect(game.screen).toBe('quick');
-    // COMEÇAR fica no canto: esquerda (Mais regras), esquerda (Voltar), esquerda (Duração), cima (Bots), direita (5
-    // contra 5); de volta: baixo (Duração), baixo (a fileira do canto) e direita até o COMEÇAR.
-    for (let i = 0; i < 3; i++) platform.tap('ArrowLeft');
+    expect(game.screen).toBe('modes');
+    // Cima 2 (Duração, Bots), direita (5 contra 5); de volta: baixo 2 (Duração, a fileira de baixo) e direita (COMEÇAR).
+    platform.tap('ArrowUp');
     platform.tap('ArrowUp');
     platform.tap('ArrowRight');
     platform.tap('ArrowDown');
     platform.tap('ArrowDown');
-    for (let i = 0; i < 3; i++) platform.tap('ArrowRight');
+    platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('scene');
     await untilRunning(platform, game);
     expect(game.match!.director!.botCount).toBe(9);
+    expect(game.save.presets.recent[0]!.teams[1]!.bots[0]!.count).toBe(5);
     platform.tap('KeyP');
     for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
     platform.tap('Enter'); // M12 (fase 3): o Sair pede dois apertos.
-    expect(game.screen).toBe('title');
+    expect(game.screen).toBe('modes');
+    // O foco voltou no card dos Times: A e A jogam de novo o mesmo 5 contra 5 (a linha ficou guardada).
+    platform.tap('Enter');
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
     expect(game.save.presets.recent[0]!.teams[1]!.bots[0]!.count).toBe(5);
+    expect(game.save.presets.recent).toHaveLength(1);
+    game.dispose();
+  }, 120_000);
+
+  it('ASSISTIR joga aquela partida no Aquário (sem virar a última); PERSONALIZAR abre a Personalizada e volta', async () => {
+    const { platform, game } = await bootToTitle();
+    titleTo(platform, 'modes');
+    platform.tap('Enter');
+    // À esquerda do COMEÇAR, o ASSISTIR; mais à esquerda, o PERSONALIZAR.
+    platform.tap('ArrowLeft');
+    platform.tap('ArrowLeft');
+    platform.tap('Enter');
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('custom');
+    platform.tap('Escape');
+    expect(game.screen).toBe('modes');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
+    await untilRunning(platform, game);
+    // O Aquário não vira a última partida (o JOGAR segue sendo a de antes).
+    expect(game.save.presets.recent).toHaveLength(0);
+    game.dispose();
+  }, 120_000);
+
+  it('os apertos do DESENHO a partir da casa: Gun Game 5, BoboStrike 8, Bobo Royale 8', async () => {
+    const paths: readonly (readonly [string, readonly string[], (r: MatchRecipe) => boolean])[] = [
+      // MODOS, A; o Gun Game abre a Festa, embaixo dos Times; A (briefing), A (COMEÇAR).
+      ['Gun Game', ['ArrowDown', 'Enter', 'ArrowDown', 'Enter', 'Enter'], (r) => r.weapons?.ladder !== undefined],
+      // O BoboStrike fecha os Clássicos (o 5º).
+      [
+        'BoboStrike',
+        ['ArrowDown', 'Enter', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter', 'Enter'],
+        (r) => r.mode === 'strike',
+      ],
+      // O Bobo Royale: a Sobrevivência (2 abaixo), o 3º card.
+      [
+        'Bobo Royale',
+        ['ArrowDown', 'Enter', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'Enter', 'Enter'],
+        (r) => r.mode === 'royale.mini',
+      ],
+    ];
+    const want: Readonly<Record<string, number>> = { 'Gun Game': 5, BoboStrike: 8, 'Bobo Royale': 8 };
+    for (const [name, keys, check] of paths) {
+      const { platform, game } = await bootToTitle();
+      const c = counting(platform);
+      for (const k of keys) c.tap(k);
+      expect(game.screen, name).toBe('scene');
+      expect(check(game.save.presets.recent[0]!), name).toBe(true);
+      expect(c.taps, name).toBe(want[name]);
+      game.dispose();
+    }
+  }, 120_000);
+
+  it('o "Outro modo" do resultado leva ao hub com o foco no card da partida; o Sair dos Modos volta a eles', async () => {
+    const fake = signalScene();
+    const { platform, game } = await bootToTitle('web', { loadScene: fake.loadScene });
+    // MODOS → Domination (o 4º dos Clássicos) → ASSISTIR (o Aquário: não vira a última partida).
+    titleTo(platform, 'modes');
+    for (let i = 0; i < 3; i++) platform.tap('ArrowRight');
+    platform.tap('Enter');
+    platform.tap('ArrowLeft');
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    expect(game.save.presets.recent).toHaveLength(0);
+    // O "Outro modo": o hub abre no card do Domination (não nos Times, o 1º sem partida); A e A jogam ele.
+    fake.send('modes');
+    platform.pump(1);
+    expect(game.screen).toBe('modes');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
+    expect(game.save.presets.recent[0]!.mode).toBe('warfare.domination');
+    await untilRunning(platform, game);
+    // O Sair (o resultado ou a pausa) de uma partida dos Modos volta a eles; da casa (o JOGAR), à casa.
+    fake.send('quit');
+    platform.pump(1);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('title');
+    platform.tap('ArrowUp');
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    fake.send('quit');
+    platform.pump(1);
+    expect(game.screen).toBe('title');
+    // Do resultado de uma partida da casa, o "Outro modo" abre o hub no card dela (o Voltar volta à casa).
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    fake.send('modes');
+    platform.pump(1);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('title');
+    game.dispose();
+  }, 120_000);
+
+  it('AN4: a Cena-vitrine saiu da casa da web e mora em Ajustes › Sobre (a volta é para os Ajustes)', async () => {
+    const fake = signalScene();
+    const { platform, game } = await bootToTitle('web', { loadScene: fake.loadScene });
+    titleTo(platform, 'settings');
+    expect(game.screen).toBe('settings');
+    // Q: a aba de trás (da 1ª, a última: Sobre); baixo 3: Copiar o relatório, Novidades, Cena-vitrine.
+    platform.tap('KeyQ');
+    for (let i = 0; i < 3; i++) platform.tap('ArrowDown');
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
+    await untilRunning(platform, game);
+    expect(platform.logLines.some((l) => l.includes('(vitrine)'))).toBe(true);
+    fake.send('quit');
+    platform.pump(1);
+    expect(game.screen).toBe('settings');
     game.dispose();
   }, 120_000);
 });
-
 describe('Partida personalizada (M2, fase 4e)', () => {
   it('Mais regras → aba Jogadores → Vida 150 → COMEÇAR; no resultado, Salvar preset e Mudar regras', async () => {
     const { platform, game } = await bootToTitle();
-    // Refino R3b: Título → Modos → Times → Mais regras (à esquerda do COMEÇAR).
+    // M13 (E): Título → Modos → Times (o briefing) → PERSONALIZAR (2 à esquerda do COMEÇAR: o ASSISTIR fica no meio).
     titleTo(platform, 'modes');
     platform.tap('Enter');
+    platform.tap('ArrowLeft');
     platform.tap('ArrowLeft');
     platform.tap('Enter');
     expect(game.screen).toBe('custom');
@@ -1749,6 +1936,7 @@ describe('Partida personalizada (M2, fase 4e)', () => {
     const kb = systemKeyboard(platform);
     titleTo(platform, 'modes');
     platform.tap('Enter');
+    platform.tap('ArrowLeft');
     platform.tap('ArrowLeft');
     platform.tap('Enter');
     expect(game.screen).toBe('custom');
@@ -2072,21 +2260,17 @@ describe('Ringue (M2, fase 5c)', () => {
 });
 
 describe('Bobo Training (M2, fase 5d)', () => {
-  it('M6 (fase 0): Modos → Mais modos: Voltar volta ao card dele; o Domination abre no Construto', async () => {
+  it('M6 (fase 0; M13, E): Modos → Domination: o Voltar do briefing volta ao card dele; ele abre no Construto', async () => {
     const { platform, game } = await bootToTitle();
     titleTo(platform, 'modes');
-    platform.tap('ArrowDown');
-    platform.tap('ArrowRight');
+    // O Domination: o 4º dos Clássicos.
+    for (let i = 0; i < 3; i++) platform.tap('ArrowRight');
     platform.tap('Enter');
-    await settle();
-    platform.pump(2);
-    expect(game.screen).toBe('more');
+    expect(game.screen).toBe('modes');
     platform.tap('Escape');
     expect(game.screen).toBe('modes');
-    // O foco voltou no Mais modos: Enter abre de novo; à direita do Training, o Domination.
+    // O foco voltou no card: Enter abre de novo, e o COMEÇAR (com o foco) joga.
     platform.tap('Enter');
-    expect(game.screen).toBe('more');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
     await untilRunning(platform, game);
     expect(platform.logLines.some((l) => l.includes('[cena] construto (play)'))).toBe(true);
@@ -2094,18 +2278,12 @@ describe('Bobo Training (M2, fase 5d)', () => {
     game.dispose();
   }, 60_000);
 
-  it('M6 (fase 2): Mais modos → Gun Game: a escada na receita e só a 1ª arma na mão', async () => {
+  it('M6 (fase 2; M13, E): Modos → Gun Game: a escada na receita e só a 1ª arma na mão', async () => {
     const { platform, game } = await bootToTitle();
     titleTo(platform, 'modes');
+    // O Gun Game abre a Festa, embaixo dos Times.
     platform.tap('ArrowDown');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
-    await settle();
-    platform.pump(2);
-    expect(game.screen).toBe('more');
-    // O Gun Game: o 3º card da 1ª linha (M6, fase 6: com mais de 6 cards, a página tem 3 colunas).
-    platform.tap('ArrowRight');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
     await untilRunning(platform, game);
     expect(game.save.presets.recent[0]!.weapons?.ladder?.[0]).toBe('rifle');
@@ -2118,19 +2296,13 @@ describe('Bobo Training (M2, fase 5d)', () => {
     game.dispose();
   }, 60_000);
 
-  it('M11 (fase 3): Mais modos → Fortaleza: a cena carrega a Fazenda à noite com o gerador na sala', async () => {
+  it('M11 (fase 3; M13, E): Modos → Fortaleza: a cena carrega a Fazenda à noite com o gerador na sala', async () => {
     const { platform, game } = await bootToTitle();
     titleTo(platform, 'modes');
+    // A Fortaleza: o 1º card da Sobrevivência (2 fileiras abaixo dos Times).
     platform.tap('ArrowDown');
-    platform.tap('ArrowRight');
+    platform.tap('ArrowDown');
     platform.tap('Enter');
-    await settle();
-    platform.pump(2);
-    expect(game.screen).toBe('more');
-    // A Fortaleza: o 2º card da 3ª linha (Paintball, Fortaleza, Horda Armada).
-    platform.tap('ArrowDown');
-    platform.tap('ArrowDown');
-    platform.tap('ArrowRight');
     platform.tap('Enter');
     await untilRunning(platform, game);
     expect(platform.logLines.some((l) => l.includes('[cena] farm (play)'))).toBe(true);
@@ -2144,17 +2316,14 @@ describe('Bobo Training (M2, fase 5d)', () => {
 
   it('Modos → Bobo Training: Ringue sem placar, alvos espalhados que não atacam e a linha dos números', async () => {
     const { platform, game } = await bootToTitle();
-    // Refino R3b: Título → Modos; M6 (fase 0): o 4º card (2ª linha, à direita) é o Mais modos, e o Bobo Training é o
-    // 1º card dele.
+    // M13 (E): Título → Modos → o 1º card de Criar e treinar (3 fileiras abaixo dos Times) → o briefing → COMEÇAR.
     titleTo(platform, 'modes');
     expect(game.screen).toBe('modes');
-    platform.tap('ArrowDown');
-    platform.tap('ArrowRight');
+    for (let i = 0; i < 3; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
-    await settle();
-    platform.pump(2);
-    expect(game.screen).toBe('more');
     platform.tap('Enter');
+    // O treino não vira a última partida (o JOGAR segue sendo a de antes).
+    expect(game.save.presets.recent).toHaveLength(0);
     await untilRunning(platform, game);
     expect(platform.logLines.some((l) => l.includes('[cena] ringue (play)'))).toBe(true);
     // 10 s de jogo: ninguém atira no jogador (os alvos não atacam) e nenhum nasce atrás do abrigo leste.
@@ -2370,6 +2539,176 @@ describe('sofá (M3, fase 1b)', () => {
   }, 120_000);
 });
 
+describe('o pedaço dos editores sob demanda (M13, E, AN7)', () => {
+  const bootSlow = async (extra: { localEdition?: boolean } = {}) => {
+    const slow = slowEditors();
+    const platform = createFakePlatform();
+    const game = startGame({
+      platform,
+      createRenderer: null,
+      nullRenderer: createNullRenderer,
+      loadScene,
+      loadEditors: slow.load,
+      ...extra,
+    });
+    platform.pump(2);
+    await settle();
+    platform.pump(2);
+    return { platform, game, slow };
+  };
+
+  it('o JOGAR logo de cara baixa a cena sozinho: o pedaço só é pedido com ela carregada e o menu parado', async () => {
+    const { platform, game, slow } = await bootSlow();
+    expect(game.screen).toBe('title');
+    // Antes de 1,5 s de menu, nada é pedido; o JOGAR abre a cena.
+    expect(slow.calls).toBe(0);
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
+    // A espera passou com a cena carregando: o pedaço continua esperando (não divide a banda com ela).
+    platform.pump(1, 1600);
+    expect(slow.calls).toBe(0);
+    await untilRunning(platform, game);
+    platform.pump(2);
+    expect(slow.calls).toBe(1);
+    slow.release();
+    await settle();
+    game.dispose();
+  }, 120_000);
+
+  it('MODOS antes de o pedaço chegar pede na hora ("Abrindo…") e abre o hub quando ele chega', async () => {
+    const { platform, game, slow } = await bootSlow();
+    titleTo(platform, 'modes');
+    expect(slow.calls).toBe(1);
+    expect(game.screen).toBe('title');
+    expect(platform.logLines.filter((l) => l.includes('[game] abrindo: esperando o pedaço'))).toHaveLength(1);
+    slow.release();
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('modes');
+    game.dispose();
+  }, 60_000);
+
+  it('no sofá da web, MODOS também espera o pedaço (com o "Abrindo…" na linha de cima) e abre o hub', async () => {
+    const { platform, game, slow } = await bootSlow();
+    titleTo(platform, 'couch');
+    expect(game.screen).toBe('couch');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    expect(slow.calls).toBe(1);
+    expect(game.screen).toBe('couch');
+    expect(platform.logLines.some((l) => l.includes('[game] abrindo: esperando o pedaço'))).toBe(true);
+    slow.release();
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('couch');
+    game.dispose();
+  }, 60_000);
+});
+
+describe('a volta dos Modos (M13, E, revisão)', () => {
+  it('a 1ª partida terminada jogada pelos Modos mostra o "Conheça o Laboratório" antes de voltar aos Modos', async () => {
+    const stats = {
+      ...EMPTY_STATS,
+      totals: { ...EMPTY_STATS.totals, matches: 1 },
+      onboarding: { tipsSeen: [], seenNews: GAME_VERSION },
+    };
+    const fake = signalScene();
+    const { platform, game } = await bootToTitle(
+      'web',
+      { loadScene: fake.loadScene },
+      { stats: JSON.stringify(stats) },
+    );
+    titleTo(platform, 'modes');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    fake.send('quit');
+    platform.pump(1);
+    expect(game.screen).toBe('labIntro');
+    // Agora não (o 3º botão): a casa (o card abre na volta; os Modos ficam para o próximo Sair).
+    platform.tap('ArrowRight');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    expect(game.screen).toBe('title');
+    game.dispose();
+  }, 120_000);
+
+  it('no lobby do Switch: o Sair de uma partida dos Modos volta a eles e o "Outro modo" abre o hub; o Voltar, o lobby', async () => {
+    const fake = signalScene();
+    const { platform, game } = await bootToTitle('web', { localEdition: true, loadScene: fake.loadScene });
+    expect(game.screen).toBe('couch');
+    platform.tap('Enter');
+    // COMEÇAR | MODOS: o hub, o card com o foco (os Times), o briefing e o COMEÇAR.
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    expect(game.screen).toBe('modes');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    fake.send('quit');
+    platform.pump(1);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('couch');
+    // Do lobby (o COMEÇAR com o foco), o "Outro modo" do resultado abre o hub; o Voltar dele, o lobby.
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    fake.send('modes');
+    platform.pump(1);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('couch');
+    game.dispose();
+  }, 120_000);
+});
+describe('sofá da web com os Modos (M13, E)', () => {
+  it('MODOS abre o hub com os assentos; PERSONALIZAR, a Personalizada da partida do painel; a volta é o sofá', async () => {
+    const { platform, game } = await bootToTitle();
+    titleTo(platform, 'couch');
+    expect(game.screen).toBe('couch');
+    const pad = platform.rawNext.gamepads[1]!;
+    pad.connected = true;
+    pad.id = 'controle de teste';
+    pad.buttons[PAD_BUTTON.faceDown] = 1;
+    platform.pump(1);
+    pad.buttons[PAD_BUTTON.faceDown] = 0;
+    platform.pump(1);
+    expect(platform.logLines.some((l) => l.includes('sofá: P2 entrou (Controle 2)'))).toBe(true);
+    // COMEÇAR | MODOS | PERSONALIZAR | VOLTAR: à direita do COMEÇAR, o MODOS; o Voltar do hub volta ao sofá.
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('couch');
+    // PERSONALIZAR: a Personalizada com a partida do painel; o Voltar dela volta ao sofá.
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('custom');
+    platform.tap('Escape');
+    expect(game.screen).toBe('couch');
+    // MODOS → Times → COMEÇAR: a partida sai com os 2 assentos; o Sair volta aos Modos e o Voltar deles, ao sofá.
+    platform.tap('ArrowLeft');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
+    expect(platform.logLines.some((l) => l.includes('sofá: 2 jogadores'))).toBe(true);
+    await untilRunning(platform, game);
+    platform.tap('KeyP');
+    for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    expect(game.screen).toBe('modes');
+    expect(platform.logLines.some((l) => l.includes('[game] sofá: 2 jogador(es) lembrados da partida'))).toBe(true);
+    platform.tap('Escape');
+    expect(game.screen).toBe('couch');
+    game.dispose();
+  }, 120_000);
+});
 describe('LOCAL EDITION (M4, fase 1)', () => {
   it('abre no lobby, sem título; o 1º Enter só põe o P1; as telas voltam para o lobby com ele sentado', async () => {
     const { platform, game, events } = await bootToTitle('web', { localEdition: true });
@@ -2411,9 +2750,10 @@ describe('LOCAL EDITION (M4, fase 1)', () => {
   it('Sair: o 1º aperto arma, sair do botão desarma, dois apertos seguidos fecham o jogo', async () => {
     const { platform, game } = await bootToTitle('web', { localEdition: true });
     platform.tap('Enter');
-    // Do COMEÇAR: baixo (Laboratório) e 3 para a direita (Ajustes, Testes, Sair).
+    // Do COMEÇAR: baixo (Laboratório) e 2 para a direita (Ajustes, Sair). M13 (E, AN4): a web não tem mais o Testes (a
+    // Cena-vitrine foi para Ajustes › Sobre).
     platform.tap('ArrowDown');
-    for (let i = 0; i < 3; i++) platform.tap('ArrowRight');
+    for (let i = 0; i < 2; i++) platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(platform.exits).toBe(0);
     platform.tap('ArrowLeft');
@@ -2661,7 +3001,13 @@ function fakeRoom(role: 'host' | 'client', code: string): FakeRoom {
   return room;
 }
 
-async function bootWithOnline(store: Readonly<Record<string, string>> = {}, onlineLink?: string, mobile = false) {
+async function bootWithOnline(
+  store: Readonly<Record<string, string>> = {},
+  onlineLink?: string,
+  mobile = false,
+  /** M13 (E): o pedaço dos editores que chega quando o teste quiser (`slowEditors`). */
+  editorsLoader: () => Promise<Editors> = loadEditors,
+) {
   const platform = createFakePlatform({ store });
   // M5 (fase 6b): um celular (o host com o teto menor e os snapshots a 20 Hz).
   if (mobile) (platform.features as { profileHint: string }).profileHint = 'mobile';
@@ -2690,13 +3036,14 @@ async function bootWithOnline(store: Readonly<Record<string, string>> = {}, onli
     createRenderer: null,
     nullRenderer: createNullRenderer,
     loadScene,
-    loadEditors,
+    loadEditors: editorsLoader,
     loadOnline: () => Promise.resolve({ module: ONLINE, rooms }),
     ...(onlineLink !== undefined ? { onlineLink } : {}),
   });
   platform.pump(2);
   await settle();
   platform.pump(2);
+  await editorsArrive(platform);
   return { platform, game, made };
 }
 
@@ -3033,7 +3380,7 @@ describe('o Online pelo título (M5 fase 4c)', () => {
     bad.game.dispose();
   });
 
-  it('M5 (fase 6a): a Partida da sala: X1, Bobo Zombies, a personalizada (Voltar não muda) e o Surpreenda-me', async () => {
+  it('M5 (fase 6a; M13, E): a partida da sala pelo hub: X1, Bobo Zombies, a personalizada (Voltar não muda), o Grande e o Surpreenda-me', async () => {
     const store = {
       [ONLINE.ONLINE_PROFILE_KEY]: JSON.stringify({
         format: 'boboforces/online@1',
@@ -3046,27 +3393,32 @@ describe('o Online pelo título (M5 fase 4c)', () => {
     platform.tap('Enter');
     const room = made[0]!;
     const summaries = () => room.calls.filter((c) => c.startsWith('summary:'));
-    // Começar → (baixo) Escolher partida: os cards, com o foco no Times.
+    // Começar → (baixo) Escolher partida: o hub da sala (os cards que ela joga), com o foco nos Times.
     platform.tap('ArrowDown');
+    platform.tap('Enter');
+    expect(game.screen).toBe('modes');
+    // O X1 (o 3º dos Clássicos): A abre o briefing, A ("Usar na sala") leva a partida para a sala.
+    platform.tap('ArrowRight');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
     platform.tap('Enter');
     expect(game.screen).toBe('online');
-    // X1 (o 3º card, embaixo do Times): o Ringue, 1 contra 1, com times.
-    platform.tap('ArrowDown');
-    platform.tap('Enter');
+    // O nível da sala é o das receitas dela (Normal), sem seguir as partidas solo; o briefing muda.
     expect(summaries().at(-1)).toBe('summary:Times · Normal · 1 contra 1 · Ringue:true');
     expect(platform.logLines.some((l) => l.includes('[online] partida da sala: x1 (warfare.tdm, ringue)'))).toBe(true);
-    // De novo: o foco volta no X1; o Bobo Zombies (do lado) é coop, sem times.
+    // De novo: o foco volta no X1; o Bobo Zombies (do lado) é coop, sem times, com os 3 bots de apoio.
     platform.tap('ArrowDown');
     platform.tap('Enter');
     platform.tap('ArrowRight');
     platform.tap('Enter');
+    platform.tap('Enter');
     expect(summaries().at(-1)).toBe('summary:Zombies · 10 ondas · Base Abandonada:false');
-    // A personalizada (M7, fase 8: na última linha, ao lado do Voltar, embaixo do Royale e do Surpreenda-me) abre a
-    // tela de sempre; Voltar não muda a partida e volta aos cards.
+    // A personalizada (E 2 vezes: a Sobrevivência e Criar e treinar na mesma coluna; à esquerda, a Personalizada) abre
+    // a tela de sempre; Voltar não muda a partida e volta ao hub da sala; o Voltar dele, à sala.
     platform.tap('ArrowDown');
     platform.tap('Enter');
-    platform.tap('ArrowDown');
-    platform.tap('ArrowDown');
+    platform.tap('KeyE');
+    platform.tap('KeyE');
     platform.tap('ArrowLeft');
     platform.tap('Enter');
     await settle();
@@ -3074,27 +3426,56 @@ describe('o Online pelo título (M5 fase 4c)', () => {
     expect(game.screen).toBe('custom');
     const before = summaries().length;
     platform.tap('Escape');
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
     expect(game.screen).toBe('online');
     expect(summaries().length).toBe(before);
-    // M11 (fase 5): com o host no PC, o card do Royale tem o "Grande" do lado (o Royale Grande no Arquipélago).
-    platform.tap('ArrowUp');
-    platform.tap('ArrowRight');
+    // M11 (fase 5): com o host no PC, o Royale Grande (o card ao lado do Royale) no Arquipélago, em duplas. O Voltar do
+    // hub deixou o foco no Escolher partida.
+    platform.tap('Enter');
+    platform.tap('KeyE');
+    platform.tap('Enter');
     platform.tap('Enter');
     expect(summaries().length).toBe(before + 1);
     expect(summaries().at(-1)).toMatch(/^summary:Royale Grande · .*Arquipélago:false$/);
     expect(
       platform.logLines.some((l) => l.includes('partida da sala: royaleGrande (royale.grande, archipelago)')),
     ).toBe(true);
-    // De novo (o foco volta no Grande): o Surpreenda-me, à direita dele, sorteia TDM ou FFA no Construto.
+    // De novo (o foco volta no Grande): o Surpreenda-me (embaixo, o último de Criar e treinar) sorteia TDM ou FFA.
     platform.tap('ArrowDown');
     platform.tap('Enter');
+    platform.tap('KeyE');
     platform.tap('ArrowRight');
     platform.tap('Enter');
+    expect(game.screen).toBe('online');
     expect(summaries().length).toBe(before + 2);
     expect(summaries().at(-1)).toMatch(/^summary:(Times|Todos).*Construto:(true|false)$/);
     game.dispose();
   }, 60_000);
-
+  it('M13 (E, AN7): o Escolher partida com o pedaço dos editores ainda chegando: a sala espera ("Abrindo…") e o hub abre', async () => {
+    const slow = slowEditors();
+    const store = {
+      [ONLINE.ONLINE_PROFILE_KEY]: JSON.stringify({
+        format: 'boboforces/online@1',
+        name: 'Erick',
+        privacy: ONLINE.ONLINE_PRIVACY_VERSION,
+      }),
+    };
+    const { platform, game } = await bootWithOnline(store, undefined, false, slow.load);
+    await openOnlineFromTitle(platform);
+    platform.tap('Enter');
+    platform.tap('ArrowDown');
+    platform.tap('Enter');
+    expect(game.screen).toBe('online');
+    expect(platform.logLines.some((l) => l.includes('[game] abrindo: esperando o pedaço'))).toBe(true);
+    slow.release();
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('online');
+    game.dispose();
+  }, 60_000);
   it('M5 (fase 6b): o host no celular: snapshots a 20 Hz, o celular na escolha, até 8 bots e 16 zumbis', async () => {
     const store = {
       [ONLINE.ONLINE_PROFILE_KEY]: JSON.stringify({

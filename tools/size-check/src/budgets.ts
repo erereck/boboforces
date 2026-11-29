@@ -160,6 +160,12 @@ export const ON_DEMAND_CODE: readonly RegExp[] = [
   /^assets\/shell-[^/]+\.js$/,
   /^assets\/(?:net|rtc)-[^/]+\.js$/,
   /^assets\/title-preview-[^/]+\.js$/,
+  // M13 (frente E, decisão menor revisável; ARCHITECTURE §24.5 (fase 9); pergunta AN7): o pedaço `editors` (o hub de
+  // Modos, o briefing, a Personalizada, a Oficina, os Ajustes, o carregador das miniaturas) não segura o JOGAR da casa
+  // (nem o primeiro jogo de quem nunca jogou): a cena importa só o menu, o pedaço comum e o `three`, e o `game` só o
+  // pede sozinho com o menu parado e nenhuma cena carregando (`autoLoadEditors`). Quem abre uma tela dele pede na hora
+  // e vê "Abrindo…" enquanto ele chega.
+  /^assets\/editors-[^/]+\.js$/,
 ];
 
 /**

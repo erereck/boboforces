@@ -568,6 +568,8 @@ const ACTION_HELP: Readonly<Record<string, StringKey>> = {
   tabReset: 'settings.help.tabReset',
   tipsReset: 'settings.help.tipsReset',
   playerName: 'settings.help.playerName',
+  // M13 (E, AN4): a Cena-vitrine saiu do título da web para o Sobre.
+  vitrine: 'settings.help.vitrine',
 };
 
 /**

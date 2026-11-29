@@ -6120,7 +6120,7 @@ de chegada.
 - **Revisão (Opus):** 1 achado alto (os cards do Continuar punham todos os bots num nível só, mesmo sem mexer), 5 médios
   (o hub não acompanhava partidas de fora, nomes longos estourando, testes lentos, o treino indo para os recentes pela
   Personalizada, o teto de bots no sofá) e 8 baixos, corrigidos antes da junção.
-- **Custo:** o pedaço `editors` +9,4 KB (a primeira partida conta com ele). Nenhum golden mudou.
+- **Custo:** o pedaço `editors` +9,4 KB (a primeira partida contava com ele até a fase 9, §24.5). Nenhum golden mudou.
 
 ### 24.7 O jogo junto: sofá, Online e Switch (29/11/2026)
 
@@ -6442,3 +6442,51 @@ de chegada.
 - **Contratos e formatos:** `MatchRecord.versus`, `stats@1.versus` (opcional, sem migração), `SettingsContext.touchHud`,
   `OptionDef.step` recebe `ctx`, `ScoreboardModel.tag`, `HudModel.crosshairColor/crosshairScale`. Nenhum golden mudou.
   **Custo:** menu +0,9 KB; primeira partida ~+6 KB.
+
+### 24.5 A integração do fluxo (29/11/2026)
+
+- **O hub no lugar das telas velhas** (`game.ts`, `followHub`): MODOS (a casa, o sofá da web e o lobby do Switch) abre o
+  `createModesHubFlow` do pedaço `editors`; o `+` chama `start()`; `ModesHubDeps.seats` são os assentos do sofá. Saíram
+  a Mais modos (AN1), a Partida Rápida (AN2), a tela "Partida da sala", o `modesScreen` e o `quickMatchScreen` do `ui`,
+  o `modesCardFor`, a lógica que só servia à Rápida (`quickFromPreset`, `stepQuick`, `quickValue`) e as chaves de texto
+  delas. Ficam as receitas (`moreModePreset`, `quickToPreset`, `factoryPresets`).
+- **O foco e as voltas:** `ModesHubFlow.open({ focus, focusId })`. O "Outro modo" do resultado abre no card da partida
+  que acabou (mesmo vinda do Aquário). Uma partida pedida pelos Modos (o hub, o briefing, a Personalizada ou o
+  Surpreenda-me abertos por eles: `nextFromModes` / `playingFromModes`, também no "De novo") volta aos Modos no Sair; o
+  Voltar deles leva à casa ou ao sofá (`modesReturn`); na LOCAL EDITION, ao lobby com o foco no COMEÇAR. O "Conheça o
+  Laboratório" vem antes da volta aos Modos; eles só abrem se o card não abriu.
+- **O Aquário por partida** (AN3): o ASSISTIR do briefing é `playPreset(receita, true)`. **A Cena-vitrine** (AN4) é a
+  linha "Cena-vitrine" em Ajustes › Sobre, só na web (`SettingsDeps.vitrine`, resultado `'vitrine'`); a volta é para os
+  Ajustes; o item da Cena-vitrine da tela Testes da web saiu (`VITRINE_ITEM_ID`). No Switch, o TESTES fica.
+- **A sala do Online pelo hub** (protocolo 16 sem mudança): o "Escolher partida" chama
+  `OnlineFlowDeps.pickMatch(receita, card, done)` e o `game` abre um 2º hub com `room`. Cards: `ROOM_HUB_IDS` (Times,
+  Todos contra todos, X1, Bobo Zombies, Domination, Royale, Royale Grande só com host no PC, Personalizada, Sandbox,
+  Surpreenda-me), mais o Continuar e os Prontos que a sala joga (`roomPlays`). Receitas: as de `roomPreset` (o X1 no
+  Ringue, miniatura `map:ringue`; o Bobo Zombies coop com 3 de apoio; o Royale em duplas). Na sala, os cards não abrem
+  com as linhas da última partida solo e ninguém mostra o chip do sofá. Briefing da sala: o título é "Partida da sala";
+  o COMEÇAR vira "Usar na sala" (`BriefingState.startLabel`); sem ASSISTIR; a Personalizada abre com
+  `CustomLimits.room`; o Surpreenda-me sorteia como antes. Na sala, o nível começa no das receitas dela (Normal) e só
+  segue o que o host escolhe nos briefings da sala, sem as partidas solo; a linha Bots usa o teto de host (`roomLimits`:
+  no celular, 8); a Personalizada da sala ganha o Royale Grande com o host no PC.
+- **O sofá da web:** MODOS (com os assentos) e PERSONALIZAR (a partida do painel) ligados, com o teto do perfil pelos
+  assentos; o Voltar volta ao sofá. **O loading** mostra a miniatura do mapa (`sprite: paintSprite`, no `game` e na
+  cena).
+- **Os apertos** (medidos em teste, a partir da casa): JOGAR 1, 2ª a 5ª última 2 a 5, Gun Game 5, BoboStrike 8, Bobo
+  Royale 8; no toque, 3 toques para os cards visíveis. Para o Gun Game caber em 5, ele abre a Festa (como no mockup
+  p02).
+- **Decisão menor revisável: o pedaço `editors` é sob demanda** (`ON_DEMAND_CODE`, pergunta AN7). Ele não conta na
+  primeira partida, e o `game` só o pede sozinho com o menu parado 1,5 s (`EDITORS_IDLE_MS`) e nenhuma cena carregando
+  (`autoLoadEditors`): o JOGAR logo de cara baixa a cena sozinho, e o pedaço vem depois que ela carrega. Quem abre uma
+  tela dele (MODOS, PERSONALIZAR, Ajustes, Oficina, Escolher partida) pede na hora (`withEditors`) e vê "Abrindo…" na
+  casa, no sofá e no lobby (`CouchState.opening`) e na sala, até ela abrir. As miniaturas começam quando o pedaço chega.
+  O bench não pede. O size-check reprova import estático de código sob demanda (`onDemandImports`). Pela regra antiga,
+  com o `editors` contado, a primeira partida seria ~990,6 KB.
+- **Revisão (Opus):** nenhum achado alto; 3 médios (o `online:web` que não acompanhou o hub da sala, o nível da sala que
+  seguia as partidas solo, o `editors` pedido antes da cena) e 10 baixos (o card do Laboratório, o "Abrindo…" fora da
+  casa, uma alocação por quadro, uma chave órfã, os tetos de bots da sala e do sofá, o Royale Grande na Personalizada da
+  sala, testes que faltavam, o item morto da Cena-vitrine), corrigidos antes da junção.
+- **Contratos:** `OnlineFlowDeps.pickMatch(recipe, card, done)` (saiu o `surprise()`), `ModesHubDeps.room?`,
+  `ModesHubFlow.open(options?)`/`ModesHubOpen`, `HubContext.room?`, `HubEntry.room?`, `ROOM_HUB_IDS`, `roomPlays`,
+  `BriefingState.startLabel?`, `SettingsDeps.vitrine?`, `CouchState.opening?`, `entryChips(…, maxBots?)`; saíram
+  `GameScreen` 'quick' e 'more' e as exportações das telas apagadas.
+- **Custo:** menu da web 344,9 → 343,2 KB; primeira partida 992,4 → 946,0 KB. Nenhum golden mudou.

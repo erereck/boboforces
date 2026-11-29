@@ -55,10 +55,15 @@ export interface SettingsDeps {
   log(line: string): void;
   /** O backup foi aplicado: o título refaz o resumo do JOGAR. */
   imported(): void;
+  /** M13 (E, AN4): a linha "Cena-vitrine" no Sobre (a web com a cena; ela saiu do título). Ausente = sem a linha. */
+  readonly vitrine?: boolean;
 }
 
-/** O que o frame pede ao `game`: seguir aberto, voltar ao título, abrir a Novidades ou o Calibrar mira. */
-export type SettingsOutcome = 'open' | 'back' | 'news' | 'calibrate';
+/**
+ * O que o frame pede ao `game`: seguir aberto, voltar ao título, abrir a Novidades, o Calibrar mira ou (M13, E) a
+ * Cena-vitrine.
+ */
+export type SettingsOutcome = 'open' | 'back' | 'news' | 'calibrate' | 'vitrine';
 
 export interface SettingsFlow {
   /** Abre na 1ª aba, ajustando o dispositivo do último aperto (`null` = o mesmo da última vez). */
@@ -152,6 +157,8 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
       { kind: 'action', id: 'copy', label: { key: 'settings.about.copy' } },
       // Refino R3b (#79): a Novidades mora aqui (saiu do menu principal).
       { kind: 'action', id: 'news', label: { key: 'menu.news' } },
+      // M13 (E, AN4): a Cena-vitrine (o TESTES saiu do título da web).
+      ...(deps.vitrine === true ? [{ kind: 'action', id: 'vitrine', label: { key: 'title.vitrine' } } as const] : []),
     ];
   }
 
@@ -247,6 +254,8 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
       show('');
     } else if (id === 'news') {
       return 'news';
+    } else if (id === 'vitrine' && deps.vitrine === true) {
+      return 'vitrine';
     } else if (id === 'copy') {
       const text = reportText();
       const clip = platform.clipboard;

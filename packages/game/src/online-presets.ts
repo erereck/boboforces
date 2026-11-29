@@ -15,22 +15,11 @@ import {
  */
 
 /**
- * Os cards, na ordem da tela. M11 (fase 5): o `royaleGrande` é o 2º botão do card do Bobo Royale, só com o host no PC
- * (GDD §4.1.3: o Royale Grande online "só com host PC").
+ * As partidas prontas da sala. M11 (fase 5): o `royaleGrande` só com o host no PC (GDD §4.1.3: o Royale Grande online
+ * "só com host PC"). M13 (E): a tela "Partida da sala" saiu; o hub de Modos da sala usa estas receitas nos cards dele
+ * (`modes-catalog.ts`, `ROOM_HUB_IDS`), com o Surpreenda-me e a Personalizada da sala.
  */
-export const ROOM_MODES = [
-  'warfare.tdm',
-  'warfare.ffa',
-  'x1',
-  'zombies',
-  'royale',
-  'surprise',
-  'custom',
-  'royaleGrande',
-] as const;
-export type RoomMode = (typeof ROOM_MODES)[number];
-/** Os cards que já são uma receita (o Surpreenda-me sorteia; a personalizada abre a tela de sempre). */
-export type RoomPresetMode = Exclude<RoomMode, 'surprise' | 'custom'>;
+export type RoomPresetMode = 'warfare.tdm' | 'warfare.ffa' | 'x1' | 'zombies' | 'royale' | 'royaleGrande';
 
 /** 5 min com a meta de abates da Partida Rápida para 5 min (TDM 30, FFA 15); o X1 vai a 15, como no GDD. */
 const SHORT_S = 300;

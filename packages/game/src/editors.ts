@@ -31,18 +31,18 @@ export { STRINGS_EXTRA_PT_BR as EXTRA_STRINGS };
 // M4 (fase 2c): o importador da pasta `oficina/` (só o Switch usa; fora do menu da web).
 export { importWorkshopFiles } from './workshop-files.ts';
 export { createOnscreenKeyboard } from './onscreen-keyboard.ts';
-// M6 (fase 0): a página "Mais modos" (os cards e as receitas dos modos novos).
-export { MORE_MODE_CARDS, MORE_WATCH_ACTION, moreCardFor, moreModePreset, moreModesRoot } from './more-modes.ts';
+// M6 (fase 0): as receitas dos modos da antiga "Mais modos" (M13, E: a tela saiu; os modos moram no hub).
+export { moreModePreset } from './more-modes.ts';
 // M8 (fase 1): compartilhar por código e por link.
 export { createShareFlow, shareAvailable } from './share.ts';
 // M8 (fase 2): a Oficina inteira (os bots e os esquadrões).
 export { createWorkshopFlow } from './workshop.ts';
-// M8 (fase 3): o Surpreenda-me completo.
-export { createSurpriseFlow, surpriseTree } from './surprise.ts';
+// M8 (fase 3): o Surpreenda-me completo. M13 (E): a ação do "Rolar de novo" (o + no card do hub sorteia e joga).
+export { createSurpriseFlow, SURPRISE_FLOW_ACTION, surpriseTree } from './surprise.ts';
 // M9 (fase 0): os Ajustes do menu inteiros (o menu da web estava no teto de 350 KB).
 export { createSettingsFlow } from './settings-flow.ts';
 // M13 (frente A): o carregador das miniaturas da UI (o menu leva só o desenho do sprite).
 export { createUiThumbsLoader } from './thumbs.ts';
 export { shareCodeFromHash } from '@boboforces/format';
-// M13 (frente C): o hub de Modos e o briefing (o catálogo dos modos e o fluxo; a frente E liga no `game.ts`).
-export { createModesHubFlow, type ModesHubFlow, type ModesHubOutcome } from './modes-hub.ts';
+// M13 (frente C): o hub de Modos e o briefing (o catálogo dos modos e o fluxo; a frente E ligou no `game.ts`).
+export { createModesHubFlow, type ModesHubFlow, type ModesHubOpen, type ModesHubOutcome } from './modes-hub.ts';

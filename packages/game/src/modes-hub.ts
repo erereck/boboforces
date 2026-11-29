@@ -47,6 +47,7 @@ import {
   type HubLimits,
   type HubSection,
 } from './modes-catalog.ts';
+import { roomLimits } from './online-presets.ts';
 import { presetSummary } from './presets-ui.ts';
 
 /**
@@ -86,11 +87,28 @@ export interface ModesHubDeps {
    * tanto de vistas (no Switch, 16 com 2 e 12 com 3 ou 4), como na hora de jogar.
    */
   readonly seats?: () => number;
+  /**
+   * M13 (E): o hub da sala do Online (o host escolhe a partida dela; `buildHub` com `room`): o título "Partida da sala",
+   * o COMEÇAR vira "Usar na sala" (o `play` devolve a receita para a sala), sem o ASSISTIR (não há Aquário online) e sem
+   * as linhas da última partida solo nos cards (cada card abre com a receita da sala).
+   */
+  readonly room?: boolean;
+}
+
+/** M13 (E): onde o foco abre (o "Outro modo" do resultado e a sala, que lembra o card escolhido). */
+export interface ModesHubOpen {
+  /** O card que joga esta receita (`cardForRecipe`; o "Outro modo": o card da partida que acabou). */
+  readonly focus?: MatchRecipe | null;
+  /** O id da entrada (`warfare.tdm`, `x1`, `recent:0`…); vale mais que `focus` quando existe no hub. */
+  readonly focusId?: string | null;
 }
 
 export interface ModesHubFlow {
-  /** Abre no hub (relê os recentes e os favoritos). */
-  open(): void;
+  /**
+   * Abre no hub (relê os recentes e os favoritos). M13 (E): com `options`, o foco abre no card pedido (senão, o da
+   * última partida, como antes).
+   */
+  open(options?: ModesHubOpen): void;
   readonly view: 'hub' | 'briefing';
   readonly sections: readonly HubSection[];
   /** O card da vitrine (o último card com o foco) e o do briefing aberto. */
@@ -168,9 +186,15 @@ interface Entrance {
 export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
   const platform = deps.platform;
   const family = platform.features.profileHint;
-  /** O teto da linha Bots com os assentos de agora (o sofá pode mudar entre uma abertura e outra). */
+  const room = deps.room === true;
+  /**
+   * O teto da linha Bots com os assentos de agora (o sofá pode mudar entre uma abertura e outra). M13 (E, revisão): na
+   * sala, o teto de host do aparelho (`roomLimits`: no celular, 8), o mesmo que o Começar da sala aplica.
+   */
   const limits = (): HubLimits => ({
-    maxBots: selectPlatformProfile(family, Math.max(1, deps.seats?.() ?? 1)).maxBots,
+    maxBots: room
+      ? roomLimits(family, false).maxBots
+      : selectPlatformProfile(family, Math.max(1, deps.seats?.() ?? 1)).maxBots,
   });
   const hubMenu = createMenuController();
   const showcaseMenu = createMenuController();
@@ -184,8 +208,11 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
   let recents: readonly MatchRecipe[] = [];
   /** As linhas de cada card na sessão (as do Continuar e dos Prontos valem até o próximo `open`). */
   const settings = new Map<string, BriefSettings>();
-  /** Revisão: sem partida nenhuma, o nível da estreia (De boa, o `DEBUT_PRESET`). */
-  let level: BotLevel = 'chill';
+  /**
+   * Revisão: sem partida nenhuma, o nível da estreia (De boa, o `DEBUT_PRESET`). M13 (E, revisão): na sala, o das
+   * receitas dela (Normal), e só o que o host escolhe nos briefings da sala segue (as partidas solo não mexem).
+   */
+  let level: BotLevel = room ? 'normal' : 'chill';
   let view: 'hub' | 'briefing' = 'hub';
   let selected: HubEntry | null = null;
   let current: HubEntry | null = null;
@@ -207,8 +234,9 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
     const lim = limits();
     let s = settings.get(e.id);
     if (s === undefined) {
-      // A última partida deste card abre como estava (como a Partida Rápida); senão, a receita de série.
-      const from = e.kind === 'mode' ? (recents.find((r) => cardForRecipe(r) === e.card) ?? null) : null;
+      // A última partida deste card abre como estava (como a Partida Rápida); senão, a receita de série. M13 (E): na
+      // sala, sempre a receita dela (o Bobo Zombies coop com os 3 bots de apoio, não o solo da última partida).
+      const from = e.kind === 'mode' && !room ? (recents.find((r) => cardForRecipe(r) === e.card) ?? null) : null;
       s = settingsFor(e, level, lim, from);
       settings.set(e.id, s);
     }
@@ -228,7 +256,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       const sw = platform.id === 'switch';
       return [
         { keys: [t('hub.key.confirm')], label: t('hub.hint.choose') },
-        { keys: [t('hub.key.start')], label: t('hub.hint.start') },
+        { keys: [t('hub.key.start')], label: t(room ? 'hub.hint.use' : 'hub.hint.start') },
         { keys: [t(sw ? 'hub.key.l' : 'hub.key.lb'), t(sw ? 'hub.key.r' : 'hub.key.rb')], label: t('hub.hint.row') },
       ];
     }
@@ -245,7 +273,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
     const out: HubHint[] = [];
     if (device === 'gamepad') {
       const sw = platform.id === 'switch';
-      out.push({ keys: [t('hub.key.start')], label: t('quick.start') });
+      out.push({ keys: [t('hub.key.start')], label: t(room ? 'hub.hint.use' : 'quick.start') });
       if (maps > 1) {
         out.push({
           keys: [t(sw ? 'hub.key.l' : 'hub.key.lb'), t(sw ? 'hub.key.r' : 'hub.key.rb')],
@@ -267,7 +295,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       color: HUB_CATEGORY_COLORS[e.category] ?? HUB_CATEGORY_COLORS['classics']!,
       name: e.name,
       line: e.line,
-      chips: entryChips(e, recipeOf(e), family),
+      chips: entryChips(e, recipeOf(e), family, room ? limits().maxBots : undefined),
     };
   }
 
@@ -293,6 +321,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       showcase: showcaseOf(selected),
       hints: hubHints(device),
       metrics,
+      ...(room ? { title: { key: 'online.match.title' } as const } : {}),
     };
     hubMenu.setRoot(modesHubTree(state));
     showcaseMenu.setRoot(modesHubShowcaseTree(state));
@@ -334,10 +363,12 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       summary:
         r === null ? '' : [presetSummary(r), durationText(r)].filter((p) => p !== '').join(t('summary.separator')),
       help,
-      watch: r !== null && r.mode !== 'training',
+      // M13 (E): na sala, sem o ASSISTIR (o Aquário não é online) e o COMEÇAR leva a partida para a sala.
+      watch: !room && r !== null && r.mode !== 'training',
       custom: r !== null && r.mode !== 'training',
       hints: briefHints(device, e.maps.length),
       metrics: briefingMetrics(ui, rows.length, e.maps.length),
+      ...(room ? { startLabel: { key: 'custom.useInRoom' } as const } : {}),
     };
   }
 
@@ -409,7 +440,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       case BRIEF_ACTION.start:
         return play(e, false);
       case BRIEF_ACTION.watch:
-        return recipeOf(e)?.mode === 'training' ? OPEN : play(e, true);
+        return room || recipeOf(e)?.mode === 'training' ? OPEN : play(e, true);
       case BRIEF_ACTION.custom: {
         // O Bobo Training não tem o PERSONALIZAR (a Personalizada levaria o treino para os recentes).
         const r = recipeOf(e);
@@ -455,10 +486,10 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
     return play(e, false);
   }
 
-  function open(): void {
+  function open(options: ModesHubOpen = {}): void {
     recents = deps.recent();
     const favorites = deps.favorites();
-    sections = buildHub({ family, recent: recents, favorites });
+    sections = buildHub({ family, recent: recents, favorites, ...(room ? { room: true } : {}) });
     byAction.clear();
     byId.clear();
     for (const s of sections) {
@@ -486,7 +517,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
     const last = recents[0] ?? null;
     // Revisão: uma partida nova (jogada daqui ou de fora: o JOGAR, a Personalizada, o sofá) puxa o nível dela e as linhas
     // do card dela. Na 1ª abertura, o nível da última partida que tem bots de nível.
-    if (last !== lastSeen && last !== null) {
+    if (!room && last !== lastSeen && last !== null) {
       const own = presetLevel(last) ?? (lastSeen === undefined ? firstLevel(recents) : null);
       if (own !== null) level = own;
       const card = cardForRecipe(last);
@@ -500,6 +531,15 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       if (e !== null) hubMenu.focus(HUB_CARD_PREFIX + e.id);
       selected = e;
     } else selected = byAction.get(focusId) ?? null;
+    // M13 (E): o foco pedido (o card da partida do "Outro modo"; o card que a sala escolheu da última vez).
+    const asked = options.focusId ?? null;
+    const askedCard = options.focus ? cardForRecipe(options.focus) : null;
+    const want =
+      (asked !== null ? byId.get(asked) : undefined) ?? (askedCard !== null ? byId.get(askedCard) : undefined);
+    if (want !== undefined) {
+      hubMenu.focus(HUB_CARD_PREFIX + want.id);
+      selected = want;
+    }
     lastSeen = last;
     view = 'hub';
     current = null;

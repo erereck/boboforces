@@ -1,17 +1,8 @@
-import { builtinBotRef, DEBUT_PRESET, type MatchRecipe } from '@boboforces/format';
-import {
-  createDrawList,
-  MOTION,
-  pushRect,
-  registerStrings,
-  resetDrawList,
-  STRINGS_EXTRA_PT_BR,
-  t,
-} from '@boboforces/ui';
+import { DEBUT_PRESET } from '@boboforces/format';
+import { createDrawList, MOTION, pushRect, registerStrings, resetDrawList, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
-import { modesCardFor } from './game.ts';
 import { createMenuEntry, firstContentCommand } from './menu-entry.ts';
-import { fortressName, MORE_MODE_CARDS, moreCardFor, moreModePreset, moreModesHelp } from './more-modes.ts';
+import { fortressName, MORE_MODE_CARDS, moreCardFor, moreModePreset } from './more-modes.ts';
 import { createQuitGuard, PAUSE_ACTION, pauseHelp, pauseScreen } from './pause.ts';
 import { trainingPreset } from './training.ts';
 import { stepCustom } from './custom-match.ts';
@@ -105,51 +96,17 @@ describe('M12 (fase 3): o Sair da partida em dois apertos', () => {
   });
 });
 
-describe('M12 (fase 3): os cards da última partida e a linha de ajuda da Mais modos', () => {
-  const normal = builtinBotRef('normal');
-  it('cada card da Mais modos se acha pela receita dele', () => {
+describe('M12 (fase 3): os cards da última partida', () => {
+  // M13 (E): a tela Mais modos e os Modos antigos saíram (o `modesCardFor` e a linha de ajuda dela): o hub acha o card
+  // de qualquer receita pelo `cardForRecipe` (`modes-catalog.test.ts`); o `moreCardFor` fica para a Personalizada.
+  it('cada card que veio da Mais modos se acha pela receita dele', () => {
     for (const card of MORE_MODE_CARDS) {
       const r = card.id === 'training' ? trainingPreset() : moreModePreset(card.id)!;
       expect(moreCardFor(r), card.id).toBe(card.id);
-      expect(modesCardFor(r), card.id).toBe('more');
     }
     expect(moreCardFor(moreModePreset('royaleGrande')!)).toBe('royaleGrande');
     expect(moreCardFor(DEBUT_PRESET)).toBeNull();
-    expect(modesCardFor(DEBUT_PRESET)).toBe(DEBUT_PRESET.mode);
-    const ffa: MatchRecipe = {
-      ...DEBUT_PRESET,
-      mode: 'warfare.ffa',
-      teams: [{ humans: 'all', bots: [{ ref: normal, count: 5 }] }],
-    };
-    expect(modesCardFor(ffa)).toBe('warfare.ffa');
-    expect(modesCardFor({ ...DEBUT_PRESET, mode: 'zombies', map: 'base' })).toBe('zombies');
   });
-
-  it('a linha diz o resumo do card com o foco; no Aquário, o que ele faz; no toque, a descrição junto', () => {
-    expect(moreModesHelp(false, 'mode:warfare.domination')).toContain('Domination');
-    expect(moreModesHelp(false, 'mode:training')).toContain('Training');
-    expect(moreModesHelp(true, 'watch')).toBe('Ligado: só bots jogam; você assiste.');
-    expect(moreModesHelp(false, 'watch')).toContain('Desligado');
-    expect(moreModesHelp(false, 'back')).toBe('');
-    expect(moreModesHelp(false, 'mode:strike', true)).toMatch(/^Plante ou desarme a bomba\. /);
-  });
-
-  it('revisão: começa pelo nome do card; o Infection e o Juggernaut são "N bobos", não "N contra 0"', () => {
-    const name = (id: string): string => t(MORE_MODE_CARDS.find((c) => c.id === id)!.nameKey);
-    for (const card of MORE_MODE_CARDS) {
-      const line = moreModesHelp(false, `mode:${card.id}`);
-      expect(line.startsWith(`${name(card.id)} · `), line).toBe(true);
-      expect(line, card.id).not.toMatch(/contra 0/);
-    }
-    expect(moreModesHelp(false, 'mode:infection')).toContain('8 bobos');
-    expect(moreModesHelp(false, 'mode:juggernaut')).toContain('8 bobos');
-    expect(moreModesHelp(false, 'mode:juggernautFixed')).toContain('4 bobos');
-    expect(moreModesHelp(false, 'mode:chaos')).toMatch(/^Bobo Chaos · /);
-    expect(moreModesHelp(false, 'mode:gunGame')).toMatch(/^Gun Game · /);
-    expect(moreModesHelp(false, 'mode:royaleGrande')).toMatch(/^Bobo Royale Grande · /);
-    expect(moreModesHelp(false, 'mode:warfare.domination')).toContain('4 contra 4');
-  });
-
   it('a Fortaleza leva o mapa no nome, também quando a Personalizada troca o mapa', () => {
     const card = moreModePreset('zombiesFortress')!;
     expect(card.name).toBe('Fortaleza: Fazenda');

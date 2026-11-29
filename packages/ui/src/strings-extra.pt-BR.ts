@@ -246,8 +246,7 @@ export const STRINGS_EXTRA_PT_BR = {
   'debug.on': 'ligado',
   'debug.off': 'desligado',
   'debug.unknown': '—',
-  // M6 (fase 0): a página "Mais modos" (no pedaço dos editores).
-  'modes.more.title': 'Mais modos',
+  // M6 (fase 0): os modos da antiga página "Mais modos" (no pedaço dos editores; M13: os cards do hub).
   'mode.name.domination': 'Domination',
   'mode.desc.domination': 'Segure os pontos para ganhar.',
   'mode.name.gunGame': 'Gun Game',
@@ -318,8 +317,6 @@ export const STRINGS_EXTRA_PT_BR = {
   // M7 (fase 8): o Bobo Royale.
   'mode.name.royale': 'Bobo Royale',
   'mode.desc.royale': 'O último de pé vence.',
-  // M11 (fase 5): o botão do Bobo Royale Grande no card do Royale (só no PC).
-  'mode.extra.royaleGrande': 'Grande',
   'weapon.rarity.rare': '{name} rara',
   'weapon.rarity.epic': '{name} épica',
   'hud.royale.wait': '{alive} vivos · zona {stage} de {stages}',
@@ -631,11 +628,6 @@ export const STRINGS_EXTRA_PT_BR = {
   'surprise.levelStars': '{level} + {n} estrelas',
   'surprise.starsNamed': 'Estrelas: {names}',
   'surprise.enemiesMode': 'Os do modo',
-  'modes.watch.off': 'Aquário: desligado',
-  'modes.watch.on': 'Aquário: ligado',
-  // M12 (fase 3): a linha de ajuda da Mais modos com o foco no Aquário.
-  'modes.watch.help.off': 'Desligado: você joga. Ligado: só bots jogam; você assiste.',
-  'modes.watch.help.on': 'Ligado: só bots jogam; você assiste.',
   'aquarium.title': 'Aquário',
   'aquarium.cam.follow': 'Seguindo {name}',
   'aquarium.cam.eyes': 'Nos olhos de {name}',
@@ -1739,9 +1731,10 @@ export const STRINGS_EXTRA_PT_BR = {
   'workshop.renameTitle': 'Nome da partida',
   'workshop.renameTyping': 'Digite o nome e aperte Enter (Esc desfaz).',
   'workshop.renamed': 'Agora ela se chama {name}.',
-  'workshop.presetFavorite': 'Favorita: aparece nos atalhos.',
-  'workshop.presetFavorited': 'Favorita: ela aparece nos atalhos.',
-  'workshop.presetUnfavorited': 'Saiu dos atalhos.',
+  // M13 (E): os atalhos da Partida Rápida viraram a fileira Continuar dos Modos.
+  'workshop.presetFavorite': 'Favorita: aparece em Continuar, nos Modos.',
+  'workshop.presetFavorited': 'Favorita: ela aparece em Continuar, nos Modos.',
+  'workshop.presetUnfavorited': 'Saiu de Continuar, nos Modos.',
   'workshop.presetFavoritesFull': 'Já há 6 partidas favoritas.',
   'workshop.presetDeleted': '{name} foi apagada.',
   'surprise.adjust': 'Ajustar regras',
@@ -1752,6 +1745,9 @@ export const STRINGS_EXTRA_PT_BR = {
   'custom.editBackAsk': 'Só o Salvar grava em {name}: aperte Voltar de novo para descartar.',
   'bobo.row.turn': 'Girar',
   'bobo.turnValue': '{n}°',
+  // M13 (E): o hub da sala do Online (o + usa a partida na sala na hora) e a Cena-vitrine em Ajustes › Sobre.
+  'hub.hint.use': 'Usar já',
+  'settings.help.vitrine': 'Anda pelo Construto sem bots: a cena de ver o mapa, a luz e os bonecos.',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type ExtraStringKey = keyof typeof STRINGS_EXTRA_PT_BR;

@@ -1,72 +1,41 @@
 import { DEBUT_PRESET, presetBotCounts, validateMatchRecipe } from '@boboforces/format';
 import { describe, expect, it } from 'vitest';
 import { presetShortcut } from './presets-ui.ts';
-import {
-  factoryPresets,
-  quickFromPreset,
-  quickToPreset,
-  quickValue,
-  scoreFor,
-  sizeRange,
-  stepQuick,
-} from './quick-match.ts';
+import { factoryPresets, quickToPreset, scoreFor } from './quick-match.ts';
 
-/** M2, fase 4d: a lógica da Partida Rápida e os presets de fábrica. */
+/**
+ * M2, fase 4d: a lógica da Partida Rápida e os presets de fábrica. M13 (E, AN2): a tela saiu (o briefing de cada modo,
+ * no hub, faz as linhas: `modes-catalog.test.ts`); ficam a receita das linhas dos Times e do Todos contra todos e os prontos.
+ */
 
 const PC = 40;
 const PHONE = 12;
 
-describe('Partida Rápida', () => {
-  it('abre como o preset estava e volta para o mesmo jeito de partida', () => {
-    const q = quickFromPreset(DEBUT_PRESET, PC);
-    expect(q).toEqual({ mode: 'warfare.tdm', map: 'construto', level: 'chill', size: 4, minutes: 5 });
-    const back = quickToPreset(q);
+describe('as receitas dos Times e do Todos contra todos', () => {
+  it('as linhas viram a receita da estreia; a meta segue a duração (sem limite: a dos 10 min)', () => {
+    const back = quickToPreset({ mode: 'warfare.tdm', map: 'construto', level: 'chill', size: 4, minutes: 5 });
     expect(back.teams).toEqual(DEBUT_PRESET.teams);
     expect(back.match).toEqual({ timeLimitS: 300, scoreLimit: 30 });
-    expect(quickValue(q, 'size')).toBe('4 contra 4');
-    expect(quickValue(q, 'minutes')).toBe('5 min');
-  });
-
-  it('trocar o modo mantém a quantidade de bobos (4 contra 4 vira 7 bots no FFA, e volta)', () => {
-    const tdm = quickFromPreset(DEBUT_PRESET, PC);
-    const ffa = stepQuick(tdm, 'mode', 1, PC);
-    expect([ffa.mode, ffa.size]).toEqual(['warfare.ffa', 7]);
-    expect(quickValue(ffa, 'size')).toBe('7 bots');
-    expect(presetBotCounts(quickToPreset(ffa))).toEqual([7]);
-    expect(stepQuick(ffa, 'mode', -1, PC).size).toBe(4);
-  });
-
-  it('o tamanho para no teto do aparelho; o nível para nas pontas; a duração dá a volta', () => {
-    let q = quickFromPreset(DEBUT_PRESET, PHONE);
-    for (let i = 0; i < 20; i++) q = stepQuick(q, 'size', 1, PHONE);
-    expect(q.size).toBe(sizeRange('warfare.tdm', PHONE).max);
-    const preset = quickToPreset(q);
-    expect(presetBotCounts(preset).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(PHONE);
-    for (let i = 0; i < 9; i++) q = stepQuick(q, 'level', 1, PHONE);
-    expect(q.level).toBe('tryhard');
-    for (let i = 0; i < 9; i++) q = stepQuick(q, 'level', -1, PHONE);
-    expect(q.level).toBe('vibe');
-    expect(stepQuick({ ...q, minutes: 0 }, 'minutes', 1, PHONE).minutes).toBe(3);
-    expect(quickValue({ ...q, minutes: 0 }, 'minutes')).toBe('Sem limite');
-    expect(quickToPreset({ ...q, minutes: 0 }).match).toEqual({
+    expect(
+      presetBotCounts(quickToPreset({ mode: 'warfare.ffa', map: 'construto', level: 'chill', size: 7, minutes: 5 })),
+    ).toEqual([7]);
+    expect(quickToPreset({ mode: 'warfare.tdm', map: 'construto', level: 'vibe', size: 4, minutes: 0 }).match).toEqual({
       timeLimitS: 0,
       scoreLimit: scoreFor('warfare.tdm', 0),
     });
   });
 
   it('toda combinação vira uma receita válida no teto do celular', () => {
-    let q = quickFromPreset(DEBUT_PRESET, PHONE);
-    for (const mode of [0, 1]) {
-      if (mode === 1) q = stepQuick(q, 'mode', 1, PHONE);
-      for (let s = 0; s < 14; s++) {
-        q = stepQuick(q, 'size', s < 7 ? 1 : -1, PHONE);
+    for (const mode of ['warfare.tdm', 'warfare.ffa'] as const) {
+      const max = mode === 'warfare.tdm' ? Math.floor((PHONE + 1) / 2) : PHONE;
+      for (let size = 1; size <= max; size++) {
+        const q = { mode, map: 'construto', level: 'normal' as const, size, minutes: 5 };
         const r = validateMatchRecipe(quickToPreset(q), { maxBots: PHONE, maxLocalHumans: 1, maxViewDistanceM: 90 });
-        expect(r.ok && r.warnings, `${q.mode} ${q.size}`).toEqual([]);
+        expect(r.ok && r.warnings, `${mode} ${size}`).toEqual([]);
       }
     }
   });
 });
-
 describe('presets de fábrica', () => {
   it('Vibe, Tryhard e Imortais: válidos, com nome e o atalho pelo nome', () => {
     const presets = factoryPresets();

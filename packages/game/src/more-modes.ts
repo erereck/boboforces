@@ -1,15 +1,20 @@
 import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
-import { MODES_PREFIX, modesScreen, t, type ModeCard, type StringKey, type UiNode } from '@boboforces/ui';
+import { t, type StringKey } from '@boboforces/ui';
 import { FORTRESS_MAPS } from './maps.ts';
-import { presetSummary } from './presets-ui.ts';
-import { trainingPreset } from './training.ts';
 
 /**
- * M6 (fase 0): a página "Mais modos" (o card dos Modos que entrou no lugar do Bobo Training). Mora no pedaço dos
- * editores, fora do menu da web (o menu está no teto de 350 KB): os cards, os textos (tabela extra) e a receita de cada
- * modo. Cada card começa direto, como o Bobo Zombies dos Modos; a Partida personalizada ajusta.
+ * M6 (fase 0): os modos da antiga página "Mais modos": os cards, os textos (tabela extra) e a receita de cada modo. Mora
+ * no pedaço dos editores, fora do menu da web. M13 (E, AN1): a tela saiu (todos os modos moram no hub de Modos,
+ * `modes-catalog.ts`); ficam as receitas (`moreModePreset`), que o catálogo, a Personalizada e o Surpreenda-me usam.
  */
-export const MORE_MODE_CARDS: readonly ModeCard[] = [
+export interface MoreModeCard {
+  readonly id: string;
+  readonly nameKey: StringKey;
+  readonly descKey: StringKey;
+}
+
+/** Os cards que vieram da Mais modos (os testes conferem a receita e o card de cada um). */
+export const MORE_MODE_CARDS: readonly MoreModeCard[] = [
   { id: 'training', nameKey: 'mode.name.training', descKey: 'mode.desc.training' },
   { id: 'warfare.domination', nameKey: 'mode.name.domination', descKey: 'mode.desc.domination' },
   // M6 (fase 2): os presets de festa.
@@ -33,71 +38,9 @@ export const MORE_MODE_CARDS: readonly ModeCard[] = [
   { id: 'royale', nameKey: 'mode.name.royale', descKey: 'mode.desc.royale' },
 ];
 
-/** M7 (fase 9): a ação do botão do Aquário na linha do título. */
-export const MORE_WATCH_ACTION = 'more:watch';
-
 /**
- * M11 (fase 5): os cards do aparelho: no PC, o card do Bobo Royale ganha o botão "Grande" (o Royale Grande, 48 no
- * Arquipélago; GDD §4.1.3: só PC). No celular e no Switch ele não aparece.
- */
-export function moreModeCards(pc: boolean): readonly ModeCard[] {
-  if (!pc) return MORE_MODE_CARDS;
-  return MORE_MODE_CARDS.map((c) =>
-    c.id === 'royale' ? { ...c, extra: { id: 'royaleGrande', textKey: 'mode.extra.royaleGrande' } } : c,
-  );
-}
-
-/**
- * M7 (fase 9): a página com o liga/desliga do Aquário: ligado, o card escolhido começa só com bots, para assistir (o
- * Bobo Training continua sendo jogado). M11 (fase 5): `pc` = o aparelho é um PC (o botão do Royale Grande). M12 (fase
- * 3): `focusedId` escolhe a linha de ajuda; `bare` (o toque) tira a descrição dos cards e a põe na linha de ajuda.
- */
-export function moreModesRoot(watch: boolean, pc = false, focusedId: string | null = null, bare = false): UiNode {
-  return modesScreen.build({
-    modes: moreModeCards(pc),
-    ...(bare ? { bare } : {}),
-    titleKey: 'modes.more.title',
-    headingExtra: {
-      kind: 'button',
-      id: 'watch',
-      text: { key: watch ? 'modes.watch.on' : 'modes.watch.off' },
-      action: MORE_WATCH_ACTION,
-      variant: watch ? 'primary' : 'secondary',
-    },
-    help: moreModesHelp(watch, focusedId, bare),
-  });
-}
-
-/**
- * M12 (fase 3): a linha de ajuda embaixo da grade (cada card começa direto, sem mostrar mapa, bots e tempo): o resumo
- * da partida do card com o foco, começando pelo nome do card ("Domination · Normal · 4 contra 4 · Construto") e, no
- * Aquário, o que ele faz. Sem foco num card, a linha fica vazia (a grade não pula). Revisão: o nome do card no lugar do
- * modo da receita (o Chaos é um TDM, o Gun Game um FFA), e "8 bobos" no Infection e no Juggernaut, que começam todos do
- * mesmo lado (o 2º time nasce vazio; não é "8 contra 0").
- */
-export function moreModesHelp(watch: boolean, focusedId: string | null, bare = false): string {
-  if (focusedId === 'watch') return t(watch ? 'modes.watch.help.on' : 'modes.watch.help.off');
-  if (focusedId === null || !focusedId.startsWith(MODES_PREFIX)) return '';
-  const id = focusedId.slice(MODES_PREFIX.length);
-  const recipe = id === 'training' ? trainingPreset() : moreModePreset(id);
-  if (recipe === null) return '';
-  const card = MORE_MODE_CARDS.find((c) => c.id === id);
-  const sep = t('summary.separator');
-  const parts = presetSummary(recipe).split(sep);
-  parts[0] = card !== undefined ? t(card.nameKey) : t(`mode.${recipe.mode}` as StringKey);
-  const second = recipe.teams[1];
-  if (recipe.mode !== 'zombies' && second !== undefined && second.bots.length === 0 && second.humans === undefined) {
-    const n = 1 + recipe.teams[0]!.bots.reduce((sum, b) => sum + b.count, 0);
-    const at = parts.indexOf(t('summary.teams', { a: n, b: 0 }));
-    if (at >= 0) parts[at] = t('summary.ffa', { n });
-  }
-  const line = parts.join(sep);
-  return bare && card !== undefined ? `${t(card.descKey)} ${line}` : line;
-}
-
-/**
- * M12 (fase 3): o card desta página que joga a receita (a última partida: o foco abre nele); `null` = nenhum (os Times,
- * o Todos contra todos e o Bobo Zombies de sempre moram na página Modos).
+ * M12 (fase 3): o card destes modos que joga a receita (a linha Modo da Personalizada); `null` = nenhum (os Times, o
+ * Todos contra todos e o Bobo Zombies de sempre). O hub usa o `cardForRecipe` do catálogo, que cobre todos.
  */
 export function moreCardFor(r: MatchRecipe): string | null {
   switch (r.mode) {

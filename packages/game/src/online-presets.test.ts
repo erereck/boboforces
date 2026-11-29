@@ -1,28 +1,15 @@
 import { builtinBotRef, presetBotCounts, validateMatchRecipe, type MatchRecipe } from '@boboforces/format';
-import { ONLINE_MATCH_CARDS, onlineMatchCards } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { MAP_MODES, type MenuMap } from './maps.ts';
 import { onlineRecipe } from './online-api.ts';
-import {
-  capRoomRecipe,
-  hostSnapshotHz,
-  ROOM_MODES,
-  roomLimits,
-  roomPreset,
-  type RoomPresetMode,
-} from './online-presets.ts';
+import { capRoomRecipe, hostSnapshotHz, roomLimits, roomPreset, type RoomPresetMode } from './online-presets.ts';
 import { STORAGE_RECIPE_LIMITS } from './save-store.ts';
 
 const PRESETS: readonly RoomPresetMode[] = ['warfare.tdm', 'warfare.ffa', 'x1', 'zombies', 'royale', 'royaleGrande'];
 
 describe('as partidas da sala (M5 fase 6a)', () => {
-  it('os cards da tela são os modos da sala, na mesma ordem (M11: o Grande é o 2º botão do Royale, só com host PC)', () => {
-    expect(ONLINE_MATCH_CARDS.map((c) => c.id)).toEqual(ROOM_MODES.filter((m) => m !== 'royaleGrande'));
-    const pc = onlineMatchCards(true).find((c) => c.id === 'royale')!;
-    expect(pc.extra?.id).toBe('royaleGrande');
-    expect(onlineMatchCards(false).some((c) => c.extra !== undefined)).toBe(false);
-  });
-
+  // M13 (E): a tela "Partida da sala" saiu (os cards dela e o "Grande" ao lado do Royale): o hub de Modos da sala usa
+  // estas receitas (`modes-catalog.test.ts`).
   it('M11 (fase 5): o Royale Grande da sala tem o teto dele (48 com o host no PC; o celular entre os amigos baixa)', () => {
     const r = roomPreset('royaleGrande');
     expect(r.mode).toBe('royale.grande');

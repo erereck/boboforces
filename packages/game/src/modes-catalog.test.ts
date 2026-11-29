@@ -9,7 +9,7 @@ import {
   type MatchRecipe,
   type PlatformFamily,
 } from '@boboforces/format';
-import { registerStrings, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
+import { registerStrings, STRINGS_EXTRA_PT_BR, STRINGS_ONLINE_PT_BR } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { MAP_MODES, type MenuMap } from './maps.ts';
 import {
@@ -21,6 +21,8 @@ import {
   durationText,
   entryChips,
   HUB_MODE_IDS,
+  ROOM_HUB_IDS,
+  roomPlays,
   settingsFor,
   sizeRange,
   stepBrief,
@@ -28,6 +30,7 @@ import {
   type HubEntry,
 } from './modes-catalog.ts';
 import { MORE_MODE_CARDS, moreModePreset } from './more-modes.ts';
+import { roomPreset } from './online-presets.ts';
 import { factoryPresets, quickToPreset } from './quick-match.ts';
 import { STORAGE_RECIPE_LIMITS } from './save-store.ts';
 
@@ -66,7 +69,7 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     expect(pc.map((s) => s.category)).toEqual(['classics', 'party', 'survival', 'create', 'ready']);
     const of = (c: string) => pc.find((s) => s.category === c)!.entries.map((e) => e.id);
     expect(of('classics')).toEqual(['warfare.tdm', 'warfare.ffa', 'zombies', 'warfare.domination', 'strike']);
-    expect(of('party')).toEqual(['paintball', 'gunGame', 'infection', 'chaos', 'juggernaut', 'juggernautFixed']);
+    expect(of('party')).toEqual(['gunGame', 'paintball', 'infection', 'chaos', 'juggernaut', 'juggernautFixed']);
     expect(of('survival')).toEqual(['zombiesFortress', 'zombiesArmed', 'royale', 'royaleGrande']);
     expect(of('create')).toEqual(['training', 'custom', 'sandbox', 'surprise']);
     expect(of('ready')).toHaveLength(factoryPresets().length);
@@ -79,6 +82,49 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     const grande = entries('pc').find((e) => e.id === 'royaleGrande')!;
     expect(grande.pcOnly).toBe(true);
     expect(entryChips(grande, null, 'pc')).toEqual(['Só no PC']);
+  });
+
+  it('M13 (E): o hub da sala do Online: os cards que ela joga, com as receitas dela, em toda combinação', () => {
+    registerStrings(STRINGS_ONLINE_PT_BR);
+    const gun = moreModePreset('gunGame')!;
+    const tdm = quickToPreset({ mode: 'warfare.tdm', map: 'port', level: 'tryhard', size: 5, minutes: 10 });
+    const room = (family: PlatformFamily): HubEntry[] =>
+      buildHub({ family, recent: [gun, tdm], favorites: [moreModePreset('paintball')!], room: true }).flatMap(
+        (s) => s.entries,
+      );
+    const pc = room('pc');
+    const modes = pc.filter((e) => e.category !== 'continue' && e.category !== 'ready').map((e) => e.id);
+    expect(modes).toEqual(ROOM_HUB_IDS);
+    expect(room('mobile').map((e) => e.id)).not.toContain('royaleGrande');
+    // O Continuar só com o que a sala joga; os Prontos (Times e Zombies) todos.
+    expect(pc.filter((e) => e.category === 'continue').map((e) => e.recipe)).toEqual([tdm]);
+    expect(pc.filter((e) => e.category === 'ready')).toHaveLength(factoryPresets().length);
+    const limits = limitsOf('pc');
+    const at = (id: string): MatchRecipe => {
+      const e = pc.find((x) => x.id === id)!;
+      return briefRecipe(e, settingsFor(e, 'normal', limits), limits)!;
+    };
+    // As receitas de antes da sala (o X1, o Bobo Zombies coop com 3 de apoio, o Royale e o Grande em duplas).
+    expect(at('x1')).toEqual(roomPreset('x1'));
+    expect(at('zombies')).toEqual(roomPreset('zombies'));
+    expect(at('royale')).toEqual(roomPreset('royale'));
+    expect(at('royaleGrande')).toEqual(roomPreset('royaleGrande'));
+    expect(pc.find((e) => e.id === 'x1')!.sprite).toBe('map:ringue');
+    for (const e of pc) {
+      // Ninguém mostra o sofá (cada um joga no aparelho dele).
+      expect(e.couch, e.id).toBe(1);
+      expect(
+        entryChips(e, null, 'pc').some((c) => c.startsWith('Sofá')),
+        e.id,
+      ).toBe(false);
+      if (e.kind === 'custom' || e.kind === 'surprise') continue;
+      for (const s of combos(e, 'pc')) {
+        const r = briefRecipe(e, s, limits)!;
+        const tag = `${e.id} ${s.map} ${s.size} ${s.minutes}`;
+        expect(validateMatchRecipe(r, STORAGE_RECIPE_LIMITS).ok, tag).toBe(true);
+        expect(roomPlays(r), tag).toBe(true);
+      }
+    }
   });
 
   it('cada entrada tem nome, frase e miniatura; a de modo abre uma receita válida em toda combinação, em cada aparelho', () => {

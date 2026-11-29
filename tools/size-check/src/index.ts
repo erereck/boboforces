@@ -18,7 +18,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BUDGETS, RETIRED_ASSETS_FAIL } from './budgets.ts';
-import { checkBudgets, formatBytes, formatReport, measureDist } from './measure.ts';
+import { checkBudgets, formatBytes, formatReport, measureDist, onDemandImports } from './measure.ts';
 import { checkMenuModules, formatModuleCheck, type ModuleCheck } from './modules.ts';
 import { lateKeysIn } from './strings-check.ts';
 
@@ -98,6 +98,13 @@ for (const f of report.initial) {
   if (!f.path.endsWith('.js') && !f.path.endsWith('.mjs')) continue;
   const late = lateKeysIn(readFileSync(join(dist, f.path), 'utf8'));
   if (late.length > 0) problems.push(`${f.path} cita chaves de texto de fora da tabela do menu: ${late.join(', ')}`);
+}
+// M13 (frente E): o código sob demanda (o `editors`) só por `import()`: um import estático da primeira partida o puxaria.
+for (const f of report.firstMatch) {
+  if (!/\.m?js$/.test(f.path)) continue;
+  for (const to of onDemandImports(f.path, readFileSync(join(dist, f.path), 'utf8'))) {
+    problems.push(`${f.path} importa ${to} direto (sem import()): o código sob demanda entraria na primeira partida`);
+  }
 }
 if (strictRetired && report.retired.files.length > 0) {
   problems.push(`assets aposentados pelo porte ainda no build: ${report.retired.files.map((f) => f.path).join(', ')}`);

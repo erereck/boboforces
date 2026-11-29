@@ -2,8 +2,8 @@
 // pelo `vite preview` e duas abas no mesmo Edge:
 //   1. o host abre o título, vai em Online, lê o aviso e cria a sala (pelo teclado, como um jogador);
 //   2. o amigo abre o link da sala (`#sala=XXXXX`) e cai direto no Entrar; entra;
-//   3. o host escolhe o X1 nos cards da sala (M5 fase 6c) e começa; os dois jogam no Ringue pela rede (WebRTC de verdade
-//      entre as abas) por alguns segundos;
+//   3. o host escolhe o X1 no hub da sala (M5 fase 6c; M13: o card e o briefing, "Usar na sala") e começa; os dois
+//      jogam no Ringue pela rede (WebRTC de verdade entre as abas) por alguns segundos;
 //   4. o host sai pela pausa: os dois voltam à sala; o host escolhe o Bobo Zombies e começa de novo, na Base Abandonada;
 //   5. o host sai pela pausa outra vez, sai da sala e o amigo vê "o host saiu".
 // Sem relay nenhum por padrão (`?sinal=local`: as abas se acham por um BroadcastChannel). `--relays`: a mesma rodada
@@ -105,13 +105,18 @@ const logOf = (page: Page, n: number): Promise<readonly string[]> =>
 
 /**
  * M5 (fase 6c): da sala (o foco no Começar), o host abre o Escolher partida e anda nos cards até o que quer (`keys`,
- * a partir do foco que a tela dá) e confirma; volta à sala com o foco no Começar.
+ * a partir do foco que a tela dá) e confirma; volta à sala com o foco no Começar. M13 (E): o Escolher partida é o hub
+ * da sala (o foco no card escolhido da última vez; os Times na 1ª): Enter abre o briefing, e o 2º Enter ("Usar na
+ * sala") leva a partida para a sala.
  */
 async function pickRoomMatch(page: Page, keys: readonly string[], card: string, print: string | null): Promise<void> {
   await tap(page, 'ArrowDown');
   await tap(page, 'Enter');
+  await until(page, 'o hub da sala', (s) => s.screen === 'modes');
   if (print !== null) await shot(page, print);
   for (const key of keys) await tap(page, key);
+  await tap(page, 'Enter');
+  if (print !== null) await shot(page, `${print}-briefing`);
   await tap(page, 'Enter');
   const start = Date.now();
   while (!(await logOf(page, 6)).some((l) => l.includes(`[online] partida da sala: ${card} `))) {
@@ -212,20 +217,22 @@ async function main(): Promise<number> {
     steps['sala'] = code;
     await shot(host, 'sala-host-sozinho');
     if (printsDir !== null) {
-      // Escolher partida: os cards da sala; a Personalizada (embaixo, à direita) com "Usar na sala"; Voltar não muda
-      // nada e volta aos cards; Voltar de novo, à sala.
+      // Escolher partida: o hub da sala; a Personalizada (E 2 vezes, na coluna dos Times: Criar e treinar) com "Usar
+      // na sala"; Voltar não muda nada e volta ao hub; Voltar de novo, à sala (o foco no Escolher partida; cima, Começar).
       await tap(host, 'ArrowDown');
       await tap(host, 'Enter');
-      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'Enter']) await tap(host, key);
+      await until(host, 'o hub da sala', (s) => s.screen === 'modes');
+      for (const key of ['KeyE', 'KeyE', 'Enter']) await tap(host, key);
       await until(host, 'a Partida personalizada', (s) => s.screen === 'custom');
       await shot(host, 'escolher-partida');
       await tap(host, 'Escape');
-      await until(host, 'os cards de novo', (s) => s.screen === 'online');
+      await until(host, 'o hub da sala de novo', (s) => s.screen === 'modes');
       await tap(host, 'Escape');
+      await until(host, 'a sala de novo', (s) => s.screen === 'online');
       await tap(host, 'ArrowUp');
     }
-    // M5 (fase 6c): o X1 (o 3º card, embaixo do Times), antes de o amigo chegar.
-    await pickRoomMatch(host, ['ArrowDown'], 'x1', 'partida-da-sala');
+    // M5 (fase 6c): o X1 (o 3º dos Clássicos, 2 à direita dos Times), antes de o amigo chegar.
+    await pickRoomMatch(host, ['ArrowRight', 'ArrowRight'], 'x1', 'partida-da-sala');
 
     // 2. O amigo: o link da sala abre direto no Entrar.
     await host.evaluate((p) => localStorage.setItem('boboforces:online', p), profile('Bia', 1));
@@ -287,12 +294,14 @@ async function main(): Promise<number> {
     await openPause(host);
     await shot(host, 'pausa-host');
     for (let i = 0; i < 4; i++) await tap(host, 'ArrowDown');
+    // M12 (fase 3): o Sair pede dois apertos.
+    await tap(host, 'Enter');
     await tap(host, 'Enter');
     await until(host, 'o host de volta à sala', (s) => s.screen === 'online' && s.online?.status === 'lobby');
     await until(friend, 'o amigo de volta à sala', (s) => s.screen === 'online' && s.online?.status === 'lobby');
     await shot(host, 'sala-de-volta');
 
-    // 5. M5 (fase 6c): o Bobo Zombies (do lado do X1, onde o foco volta), na Base Abandonada, com o pool do host.
+    // 5. M5 (fase 6c): o Bobo Zombies (à direita do X1, onde o foco volta), na Base Abandonada, com o pool do host.
     await pickRoomMatch(host, ['ArrowRight'], 'zombies', null);
     await shot(friend, 'sala-amigo-zombies');
     await tap(host, 'Enter');
@@ -327,6 +336,8 @@ async function main(): Promise<number> {
       failures.push('o host não começou o Bobo Zombies');
     await openPause(host);
     for (let i = 0; i < 4; i++) await tap(host, 'ArrowDown');
+    // M12 (fase 3): o Sair pede dois apertos.
+    await tap(host, 'Enter');
     await tap(host, 'Enter');
     await until(host, 'o host de volta à sala (Zombies)', (s) => s.screen === 'online' && s.online?.status === 'lobby');
     await until(

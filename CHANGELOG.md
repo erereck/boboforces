@@ -15,7 +15,7 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
 - **O hub de Modos e o briefing (fase 3):** os 17 modos em fileiras por categoria (Continuar, Clássicos, Festa,
   Sobrevivência, Criar e treinar, Prontos), com uma vitrine do card em foco e um briefing por modo com mapa, nível, bots
   e duração, e os botões Voltar, Personalizar, Assistir e Começar; o nível dos bots escolhido vale para todos os modos.
-  (O hub entra no menu na fase de integração.)
+  (O hub entrou no menu na fase 9.)
 - **O jogo junto (fase 6):** no sofá cada um é chamado pelo próprio número (o P2 "Contra" não vira mais "P3"), o
   lobby lembra quem entrou no meio, saiu ou trocou de controle, segurar A mostra "P3 entrando…" e avisa no lugar de quem
   ele entrou, o P2 a P4 trocam de time na pausa, cada vista se apresenta na contagem e o minimapa do 3P mostra os
@@ -51,6 +51,12 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   Novidades está em dia; os Ajustes ganham o tamanho da HUD, a cor e o tamanho da retícula, a HUD de alto contraste, os
   times para daltônicos, o balanço da câmera separado, a arma na mão opcional e o "Padrão desta aba"; e as dicas voltam
   quando você pede, aparecem no sofá para cada jogador e ensinam a trocar de arma e a dar ordens.
+- **Os menus novos no lugar (fase 9):** o MODOS agora abre o hub novo com a miniatura de cada modo em todo lugar (a
+  casa, o sofá e o lobby do Switch), cada card abre o briefing com mapa, nível, bots e duração, e o + começa na hora; o
+  ASSISTIR de cada partida substituiu o Aquário global da Mais modos, que saiu junto com a Partida Rápida; o "Outro
+  modo" do resultado e o Sair voltam aos Modos no card da partida, a sala do Online escolhe a partida pelos mesmos
+  cards, o loading mostra a imagem do mapa e a Cena-vitrine foi para Ajustes › Sobre. Do título a qualquer modo são no
+  máximo 8 apertos (o Gun Game em 5), e no toque 3 toques.
 
 ### M12: o refino (fechado em 28/11/2026)
 

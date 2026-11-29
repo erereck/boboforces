@@ -79,8 +79,7 @@ export const STRINGS_PT_BR = {
   'summary.timeOrScore': '{min} min ou {n} abates',
   'summary.time': '{min} min',
   'summary.score': 'até {n} abates',
-  // M2 (fase 4d): Partida Rápida, Modos e presets de fábrica.
-  'quick.title': 'Partida Rápida',
+  // M2 (fase 4d): Partida Rápida, Modos e presets de fábrica (M13: as linhas do briefing de cada modo).
   'quick.mode': 'Modo',
   'quick.map': 'Mapa',
   'quick.level': 'Nível',
@@ -89,18 +88,14 @@ export const STRINGS_PT_BR = {
   'quick.bots': '{n} bots',
   'quick.noTime': 'Sem limite',
   'quick.start': 'Começar',
-  'quick.shortcuts': 'Atalhos',
-  'quick.recent': 'Últimas',
-  'quick.favorites': 'Favoritos',
-  'quick.factory': 'Prontos',
   'modes.title': 'Modos',
   'mode.name.warfare.tdm': 'Times',
   'mode.name.warfare.ffa': 'Todos contra todos',
+  // M13 (E): lidas pela chave montada (`mode.desc.<card>`, o `homeCardPitch`: a vitrine da casa e o loading).
   'mode.desc.warfare.tdm': 'Dois times; vence quem abater mais.',
   'mode.desc.warfare.ffa': 'Cada um por si, sem aliados.',
   // Refino R3b (#79): os dois cards novos dos Modos.
   'mode.desc.surprise': 'Modo, mapa e regras sorteados.',
-  'mode.desc.custom': 'Todas as regras; salve como preset.',
   // M5 (fase 6a): o nome no card ("Partida personalizada" estourava o botão do card em 1280×720).
   'mode.name.custom': 'Personalizada',
   'preset.name.vibe': 'Vibe',
@@ -110,9 +105,6 @@ export const STRINGS_PT_BR = {
   'preset.name.couchZombies': 'Sofá Zombies',
   'preset.name.zombiesBlitz': 'Zombies Relâmpago',
   // M2 (fase 4e): Partida personalizada.
-  // M12 (fase 3, pergunta AM3): um nome por tela: "Personalizada" no card, no botão da Partida Rápida, no título da
-  // tela e no resultado (eram "Mais regras", "Partida personalizada" e "Mudar regras").
-  'menu.custom': 'Personalizada',
   'menu.back': 'Voltar',
   // M2 (fase 5a): a Oficina (biblioteca dos bots).
   'menu.lab': 'Laboratório',
@@ -126,9 +118,6 @@ export const STRINGS_PT_BR = {
    * na ordem dos índices do `FigureLook`.
    */
   'menu.bobo': 'Meu Bobo',
-  // M6 (fase 0): o card que abre a página dos modos novos (o Bobo Training foi para lá).
-  'mode.name.more': 'Mais modos',
-  'mode.desc.more': 'Training, Domination e os de festa.',
 
   /** Tela de loading (etapas cronometradas no bench: `loading_ms`). */
   'loading.title': 'Carregando',

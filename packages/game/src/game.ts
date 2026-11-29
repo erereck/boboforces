@@ -5,7 +5,6 @@ import {
   effectiveQuality,
   GAME_CODENAME,
   GAME_VERSION,
-  MATCH_RECIPE_FORMAT,
   guessQuality,
   qualityKnobs,
   recipeLimitsFor,
@@ -48,17 +47,10 @@ import {
   type CouchSeatView,
   LAB_INTRO_ACTION,
   labIntroScreen,
-  MODES_ACTION,
   NEWS_ACTION,
   NEWS_ITEMS,
   newsScreen,
-  MODES_PREFIX,
-  modesScreen,
-  type ModesState,
-  QUICK_ACTION,
-  QUICK_ROWS,
-  QUICK_SHORTCUT_PREFIX,
-  quickMatchScreen,
+  paintSprite,
   registerStrings,
   MIN_TEXT,
   MIN_TOUCH_TARGET,
@@ -90,7 +82,7 @@ import { createMenuController, setMenuSoundSink, type UiFrame } from './menu.ts'
 import { createMenuEntry } from './menu-entry.ts';
 import { createCustomDraft, startButtonHeld } from './menu-memory.ts';
 import type { SettingsFlow } from './settings-flow.ts';
-import { presetShortcut, presetSummary, rollSurprise } from './presets-ui.ts';
+import { presetSummary, rollSurprise } from './presets-ui.ts';
 import {
   couchMatchView,
   homeSummary,
@@ -112,16 +104,7 @@ import type { OnlineRoom, OnlineRooms, OnlineSession } from './online-api.ts';
 import { trainingPreset } from './training.ts';
 import { playableOn, soloViewMode } from './maps.ts';
 import { colorName, setColorblindTeams, teamColorIndex } from './team-colors.ts';
-import {
-  factoryPresets,
-  QUICK_MODES,
-  quickFromPreset,
-  quickToPreset,
-  quickValue,
-  stepQuick,
-  type QuickMode,
-  type QuickSettings,
-} from './quick-match.ts';
+import { factoryPresets } from './quick-match.ts';
 import { createSaveStore, libraryCapsFor, STORAGE_RECIPE_LIMITS, type SaveStore } from './save-store.ts';
 import { addMatch, addPlayTime, markNewsSeen, markTipSeen, migratedCount, newsOnBoot } from './stats.ts';
 import { skipCappedFrame } from './frame-cap.ts';
@@ -156,9 +139,6 @@ const NO_VIEWS: readonly ViewDesc[] = [];
 
 /** Linha que o `game` grava no log da plataforma no primeiro frame do menu (o portcheck e o Teste Zero procuram). */
 export const MENU_READY_MARKER = '[boot] menu-ready';
-
-/** Item extra do título na web (decisão da integração do M1): andar no Construto sem bots. */
-export const VITRINE_ITEM_ID = 'vitrine';
 
 /** Ganchos da casca (todos opcionais; o Switch e os testes passam só o que têm). */
 export interface GameHooks {
@@ -255,9 +235,8 @@ export type GameScreen =
   | 'workshop'
   | 'lab'
   | 'labIntro'
-  | 'quick'
+  // M13 (E): o hub de Modos (e o briefing; o da sala do Online também). A Partida Rápida e a Mais modos saíram.
   | 'modes'
-  | 'more'
   | 'tests'
   | 'custom'
   | 'surprise'
@@ -316,16 +295,8 @@ function minTextFor(platform: Platform): number {
   return MIN_TEXT.phone * Math.max(1, platform.graphics.pixelRatio);
 }
 
-/**
- * M12 (fase 3): o card dos Modos que joga a receita (o foco abre nele): os Times, o Todos contra todos e o Bobo Zombies
- * de sempre; o Sandbox é da Personalizada; o resto (as festas, as variantes) mora na Mais modos.
- */
-export function modesCardFor(r: MatchRecipe): string {
-  if (r.mode === 'zombies') return r.zombies?.variant === undefined ? 'zombies' : 'more';
-  if (r.mode === 'sandbox') return 'custom';
-  if (r.mode !== 'warfare.tdm' && r.mode !== 'warfare.ffa') return 'more';
-  return r.weapons?.ladder !== undefined || r.infection !== undefined || r.chaos !== undefined ? 'more' : r.mode;
-}
+/** M13 (E): o hub segue aberto (sem alocar por quadro). */
+const HUB_OPEN: EditorsModule.ModesHubOutcome = { kind: 'open' };
 
 function routesOf(bench: BenchConfig | null | undefined): RendererRoutes {
   return bench ? { textureMode: bench.textureMode, vertexAttributes: bench.vertexAttributes } : DEFAULT_RENDERER_ROUTES;
@@ -457,13 +428,8 @@ export function startGame(deps: GameDeps): GameHandle {
   const titleMenu = createMenuController();
   const testItems = deps.testItems ?? [];
   const localEdition = deps.localEdition === true;
-  const extraItems: TitleExtraItem[] = [
-    // M5 (fase 4c): no celular com o Online, a Cena-vitrine sai do título (a 4ª fileira de botões de toque não cabe).
-    ...(platform.id === 'web' && deps.loadScene && !(deps.loadOnline && platform.features.profileHint === 'mobile')
-      ? [{ id: VITRINE_ITEM_ID, labelKey: 'title.vitrine' as const }]
-      : []),
-    ...testItems.map((item) => ({ id: item.id, labelKey: item.labelKey })),
-  ];
+  // M13 (E, AN4): só os itens da casca (o Switch e a prévia do título dele); a Cena-vitrine da web mora em Ajustes › Sobre.
+  const extraItems: TitleExtraItem[] = testItems.map((item) => ({ id: item.id, labelKey: item.labelKey }));
   // Refino R3b (#79): a tela dos itens de teste (antes, à direita do título).
   const testsMenu = createMenuController();
   testsMenu.setRoot(testListScreen.build({ items: extraItems }));
@@ -479,9 +445,8 @@ export function startGame(deps: GameDeps): GameHandle {
   const currentPreset = (): MatchRecipe => save.presets.recent.find(playableHere) ?? DEBUT_PRESET;
   /** O preset da partida em andamento (para De novo, Mais fácil, Mais difícil, Mudar regras e Salvar preset). */
   let playingPreset: MatchRecipe | null = null;
-  /** M7 (fase 9): a última partida pedida foi um Aquário (o "De novo" repete assim) e o liga/desliga do Mais modos. */
+  /** M7 (fase 9): a última partida pedida foi um Aquário (o "De novo" repete assim; M13: o ASSISTIR do briefing). */
   let lastSpectate = false;
-  let moreWatch = false;
   /** M8 (fase 3): o Surpreenda-me completo (a tela mora no pedaço dos editores). O sorteio simples fica para a sala. */
   let surpriseFlow: SurpriseFlow | null = null;
   const surpriseRng = createRng(Math.floor(platform.now()) >>> 0);
@@ -594,6 +559,8 @@ export function startGame(deps: GameDeps): GameHandle {
   let labTesting = false;
   /** M2 (fase 6c): a cena aberta é o Meu Bobo (o Voltar dela leva ao menu principal). */
   let wardrobeOpen = false;
+  /** M13 (E): a cena aberta é a Cena-vitrine pedida pelo Sobre (a volta é para os Ajustes). */
+  let vitrineOpen = false;
   const allBotNames = (): Set<string> => new Set([...save.bots, ...factoryBots].map(botDisplayName));
   /** De fábrica: edita uma cópia nova (o original fica); dos seus: o próprio (salvar substitui). */
   function openLab(bot: BotDocument, fresh = false): void {
@@ -631,54 +598,141 @@ export function startGame(deps: GameDeps): GameHandle {
     screen = 'news';
   }
 
-  // M2 (fase 4d): Partida Rápida e Modos.
-  const quickMenu = createMenuController();
-  const modesMenu = createMenuController();
-  const moreMenu = createMenuController();
-  const MODES_STATE: ModesState = {
-    modes: [
-      ...QUICK_MODES.map((id) => ({
-        id,
-        nameKey: id === 'warfare.tdm' ? ('mode.name.warfare.tdm' as const) : ('mode.name.warfare.ffa' as const),
-        descKey: id === 'warfare.tdm' ? ('mode.desc.warfare.tdm' as const) : ('mode.desc.warfare.ffa' as const),
-      })),
-      // M3 (fase 2d): o Bobo Zombies começa direto (fase 5a: na Base Abandonada).
-      { id: 'zombies', nameKey: 'mode.name.zombies' as const, descKey: 'mode.desc.zombies' as const },
-      // M6 (fase 0): o Bobo Training foi para a página "Mais modos", com os modos novos (fora do menu).
-      { id: 'more', nameKey: 'mode.name.more' as const, descKey: 'mode.desc.more' as const },
-      // Refino R3b (#79): o Surpreenda-me e a Partida personalizada (com a última partida) moram aqui agora.
-      { id: 'surprise', nameKey: 'title.surprise' as const, descKey: 'mode.desc.surprise' as const },
-      { id: 'custom', nameKey: 'mode.name.custom' as const, descKey: 'mode.desc.custom' as const },
-    ],
-  };
+  // M2 (fase 4d): os Modos. M13 (E, AN1/AN2): o hub de Modos (`modes-hub.ts`, no pedaço dos editores: o catálogo, as
+  // fileiras com miniatura e o briefing de cada modo) no lugar dos Modos, da Mais modos e da Partida Rápida. O mesmo hub,
+  // com `room`, escolhe a partida da sala do Online.
+  let modesHub: EditorsModule.ModesHubFlow | null = null;
+  let roomHub: EditorsModule.ModesHubFlow | null = null;
+  /** O hub na tela (o dos Modos ou o da sala). */
+  let hub: EditorsModule.ModesHubFlow | null = null;
+  /** Para onde o Voltar dos Modos leva: a casa ou o sofá (o da web e o lobby do Switch). */
+  let modesReturn: 'title' | 'couch' = 'title';
+  /** A sala do Online esperando a escolha do hub dela (`null` = o hub na tela é o dos Modos). */
+  let roomPick: ((recipe: MatchRecipe | null, card: string) => void) | null = null;
+  /** A partida da sala quando o hub dela abriu (a Personalizada da sala começa dela). */
+  let roomRecipe: MatchRecipe = DEBUT_PRESET;
   /**
-   * M12 (fase 3): os Modos com o "Abrindo…" na linha do título enquanto o pedaço dos editores chega (só ele: o Online
-   * é do título).
+   * M13 (E): a partida em andamento veio dos Modos (o hub, o briefing, a Personalizada ou o Surpreenda-me abertos por
+   * eles): o Sair volta aos Modos, e não à casa. `nextFromModes` é o pedido da próxima cena (`requestScene`).
    */
-  let modesOpeningShown = false;
-  function rebuildModes(): void {
-    modesMenu.setRoot(modesScreen.build(modesOpeningShown ? { ...MODES_STATE, note: t('menu.opening') } : MODES_STATE));
+  let playingFromModes = false;
+  let nextFromModes = false;
+  /** As partidas salvas favoritas que existem (o Continuar do hub; o catálogo tira o que o aparelho não roda). */
+  const favoritePresets = (): MatchRecipe[] =>
+    save.presets.favorites
+      .map((name) => save.presets.saved.find((p) => p.name === name))
+      .filter((p): p is MatchRecipe => p !== undefined);
+  function createHub(room: boolean): EditorsModule.ModesHubFlow {
+    return editors!.createModesHubFlow({
+      platform,
+      recent: () => save.presets.recent,
+      favorites: favoritePresets,
+      reduceMotion: () => save.settings.accessibility.reduceShake,
+      // O teto da linha Bots é o do perfil com os assentos do sofá (a sala: cada um no aparelho dele).
+      seats: () => (!room && couchActive ? Math.max(1, couchSeats().length) : 1),
+      ...(room ? { room: true } : {}),
+    });
   }
-  rebuildModes();
   /**
-   * M12 (fase 3): na 1ª vez da sessão, os Modos e a Mais modos abrem com o foco no card da última partida (depois, o
-   * controlador lembra o último foco).
+   * Abre o hub dos Modos (o foco no card pedido; senão, no da última partida). `back` = de onde abriu (o Voltar leva para
+   * lá); ausente = o de antes (a volta do Sair de uma partida dos Modos). Com o pedaço dos editores ainda chegando, a
+   * casa diz "Abrindo…" (`syncOpening`) e o hub abre quando ele chegar, se o jogador ainda estiver onde pediu.
    */
-  let modesOpened = false;
-  let moreOpened = false;
-  function openModes(): void {
-    if (!modesOpened) {
-      modesOpened = true;
-      modesMenu.focus(MODES_PREFIX + modesCardFor(currentPreset()));
+  function openModes(options: EditorsModule.ModesHubOpen = {}, back?: 'title' | 'couch'): void {
+    const from = screen;
+    withEditors(() => {
+      if (screen !== from) return;
+      modesHub ??= createHub(false);
+      if (back !== undefined) modesReturn = back;
+      roomPick = null;
+      hub = modesHub;
+      modesHub.open(options);
+      screen = 'modes';
+    });
+  }
+  /** M13 (E): a sala do Online escolhe a partida pelo hub dela (`OnlineFlowDeps.pickMatch`). */
+  function openRoomHub(
+    recipe: MatchRecipe,
+    card: string,
+    done: (recipe: MatchRecipe | null, card: string) => void,
+  ): void {
+    const from = screen;
+    withEditors(() => {
+      if (screen !== from) return;
+      roomHub ??= createHub(true);
+      roomPick = done;
+      roomRecipe = recipe;
+      hub = roomHub;
+      roomHub.open({ focusId: card, focus: recipe });
+      screen = 'modes';
+    });
+  }
+  /** A escolha da sala acabou (`null` = Voltar): de volta à sala, com a partida nova. */
+  function finishRoomPick(recipe: MatchRecipe | null, card: string): void {
+    const done = roomPick;
+    roomPick = null;
+    hub = null;
+    screen = 'online';
+    done?.(recipe, card);
+  }
+  /** M13 (E): a tela de agora é a casa ou o sofá (a volta de uma partida que pode seguir para os Modos)? */
+  function backHome(): 'title' | 'couch' | null {
+    return screen === 'title' ? 'title' : screen === 'couch' ? 'couch' : null;
+  }
+  /** O Voltar do hub dos Modos: a casa (o foco no MODOS) ou o sofá (o lobby do Switch, com o foco no COMEÇAR). */
+  function leaveModes(): void {
+    hub = null;
+    // A LOCAL EDITION não tem título: a volta a ele cai no lobby (`enterLobby`), como toda tela de lá.
+    if (localEdition) {
+      screen = 'title';
+      return;
     }
-    screen = 'modes';
+    if (modesReturn === 'couch' && couchActive) {
+      couchStartPrev = true;
+      couchSig = -1;
+      screen = 'couch';
+      return;
+    }
+    screen = 'title';
+    titleMenu.focus(TITLE_ACTION.modes);
   }
-  /** A Mais modos, com a linha de ajuda do card com o foco (refeita quando o foco anda). */
-  let moreFocus: string | null = null;
-  function rebuildMore(): void {
-    moreFocus = moreMenu.focusedId;
-    const pc = platform.features.profileHint === 'pc';
-    moreMenu.setRoot(editors!.moreModesRoot(moreWatch, pc, moreFocus, platform.features.touch));
+  /** O + no card do Surpreenda-me: sorteia e joga, sem abrir a tela dele. */
+  function playSurpriseNow(): void {
+    withEditors(() => {
+      surpriseFlow ??= editors!.createSurpriseFlow({ platform, rng: surpriseRng });
+      surpriseFlow.open();
+      surpriseFlow.act(editors!.SURPRISE_FLOW_ACTION.reroll);
+      playPreset(surpriseFlow.play(), false, true);
+    });
+  }
+  /** O que o hub pediu neste quadro (o dos Modos ou o da sala). */
+  function followHub(r: EditorsModule.ModesHubOutcome): void {
+    if (roomPick !== null) {
+      // A sala: o COMEÇAR ("Usar na sala") e o + levam a partida para ela; o Surpreenda-me sorteia como antes; a
+      // Personalizada é a da sala (`CustomLimits.room`), e o Voltar dela volta ao hub da sala.
+      if (r.kind === 'back') finishRoomPick(null, '');
+      else if (r.kind === 'play') finishRoomPick(r.recipe, r.entry);
+      else if (r.kind === 'surprise') finishRoomPick(rollSurprise(surpriseRng), 'surprise');
+      else if (r.kind === 'custom') {
+        openCustom(r.recipe ?? roomRecipe, 'modes', (picked) => {
+          if (picked !== null) finishRoomPick(picked, 'custom');
+        });
+      }
+      return;
+    }
+    if (r.kind === 'back') leaveModes();
+    else if (r.kind === 'play') {
+      // O Bobo Training não vira a última partida (como antes); o ASSISTIR é o Aquário daquela partida (AN3).
+      if (r.recipe.mode === 'training') playTraining(r.recipe, false, true);
+      else playPreset(r.recipe, r.watch, true);
+    } else if (r.kind === 'custom') {
+      // O card Personalizada abre o rascunho da sessão (ou a última partida); o PERSONALIZAR, a partida do briefing.
+      if (r.recipe === null) openCustom(customDraft.recipeOr(currentPreset()), 'modes', null, customDraft.tab);
+      else openCustom(r.recipe, 'modes');
+    } else if (r.kind === 'surprise') {
+      if (r.play) playSurpriseNow();
+      else openSurprise();
+    }
   }
   /**
    * M12 (fase 3): o rascunho da Personalizada aberta pelos Modos e a aba dele (na sessão; `menu-memory.ts`): o Voltar
@@ -686,50 +740,24 @@ export function startGame(deps: GameDeps): GameHandle {
    */
   const customDraft = createCustomDraft();
   /**
-   * M3 (fase 2d): o Bobo Zombies dos Modos: a Curta (10 ondas), só os humanos contra as ondas. Fase 5a: na Base
-   * Abandonada, à noite (o Posto Avançado e o Construto continuam nos recentes).
+   * O perfil do aparelho com os jogadores locais de agora (a Personalizada não deixa passar o teto dele). M13 (E,
+   * revisão): com o sofá aberto (o PERSONALIZAR dele, os Modos abertos por ele), os assentos contam, como na partida.
    */
-  const ZOMBIES_PRESET: MatchRecipe = {
-    format: MATCH_RECIPE_FORMAT,
-    mode: 'zombies',
-    map: 'base',
-    seed: 0,
-    match: { timeLimitS: 0, scoreLimit: 0 },
-    teams: [{ humans: 'all', bots: [] }],
-  };
-  /** Teto de bots do aparelho com 1 jogador local (a Partida Rápida não deixa passar). */
-  const maxBots = selectPlatformProfile(platform.features.profileHint, 1).maxBots;
-  let quick: QuickSettings = quickFromPreset(DEBUT_PRESET, maxBots);
-  /** Os atalhos na tela, por grupo, para achar o preset do botão apertado. */
-  const quickGroups = new Map<string, readonly MatchRecipe[]>();
-  function rebuildQuick(): void {
-    // M11 (fase 5, revisão): só o que este aparelho roda (o Royale Grande de um backup do PC some no celular).
-    const favorites = save.presets.favorites
-      .map((name) => save.presets.saved.find((p) => p.name === name))
-      .filter((p): p is MatchRecipe => p !== undefined && playableHere(p));
-    const groups = [
-      { id: 'recent', titleKey: 'quick.recent' as const, presets: save.presets.recent.filter(playableHere) },
-      { id: 'favorites', titleKey: 'quick.favorites' as const, presets: favorites },
-      { id: 'factory', titleKey: 'quick.factory' as const, presets: factoryPresets() },
-    ];
-    quickGroups.clear();
-    for (const g of groups) quickGroups.set(g.id, g.presets);
-    quickMenu.setRoot(
-      quickMatchScreen.build({
-        values: QUICK_ROWS.map((row) => quickValue(quick, row)),
-        groups: groups.map((g) => ({ id: g.id, titleKey: g.titleKey, items: g.presets.map(presetShortcut) })),
-      }),
-    );
-  }
+  const customProfile = () =>
+    selectPlatformProfile(platform.features.profileHint, couchActive ? Math.max(1, couchSeats().length) : 1);
   // M2 (fase 4e): Partida personalizada. M13 (Q3a): a tela inteira mora no pedaço dos editores (`custom-flow.ts`).
   let customFlow: EditorsModule.CustomFlow | null = null;
-  let customReturn: GameScreen = 'quick';
+  let customReturn: GameScreen = 'title';
   /** M5 (fase 4c): aberta pela sala do Online: o Começar devolve a receita para a sala (`null` = Voltar). */
   let customDone: ((recipe: MatchRecipe | null) => void) | null = null;
   // M2 (fase 5b): os bots da Oficina entram na escolha do bot de cada time (lidos na hora: a Oficina muda).
   const customLimits = {
-    maxBots,
-    maxViewM: selectPlatformProfile(platform.features.profileHint, 1).maxViewDistanceM,
+    get maxBots(): number {
+      return customProfile().maxBots;
+    },
+    get maxViewM(): number {
+      return customProfile().maxViewDistanceM;
+    },
     // M13 (Q3a): o Royale Grande na linha Modo só no aparelho que o roda, com o teto dele (47 bots no PC).
     grandeBots: Math.max(0, selectPlatformProfile(platform.features.profileHint, 1).royaleGrandeMaxParticipants - 1),
     get savedBots(): readonly BotDocument[] {
@@ -739,6 +767,10 @@ export function startGame(deps: GameDeps): GameHandle {
       return save.squads;
     },
   };
+  /** M13 (E): a Personalizada aberta pelos Modos (direto, ou pelo Surpreenda-me que eles abriram): o Sair volta a eles. */
+  function customFromModes(): boolean {
+    return customReturn === 'modes' || (customReturn === 'surprise' && surpriseReturn === 'modes');
+  }
   /** M13 (Q3a): `editing` = o nome da partida salva aberta pela Oficina (o Salvar grava por cima). */
   function openCustom(
     recipe: MatchRecipe,
@@ -750,7 +782,7 @@ export function startGame(deps: GameDeps): GameHandle {
     const from = screen;
     withEditors(() => {
       // M5 (fase 4c): o pedaço dos editores chegou depois de o host já ter começado a partida: não abre por cima dela.
-      // M12 (fase 3, revisão): vale para todo caminho (os Modos, a Partida Rápida): só abre com o jogador onde pediu.
+      // M12 (fase 3, revisão): vale para todo caminho (os Modos, o sofá): só abre com o jogador onde pediu.
       if (screen !== from) return;
       customFlow ??= editors!.createCustomFlow({
         platform,
@@ -808,8 +840,8 @@ export function startGame(deps: GameDeps): GameHandle {
           // M11 (fase 5, revisão): o `currentPreset` já pula o que o aparelho não roda (o Grande no celular).
           initialRecipe: () => (currentPreset().mode === 'training' ? DEBUT_PRESET : currentPreset()),
           summary: presetSummary,
-          pickMatch: (recipe, done) => openCustom(recipe, 'online', done),
-          surprise: () => rollSurprise(surpriseRng),
+          // M13 (E): o Escolher partida da sala abre o hub da sala (os cards que ela joga e a Personalizada dela).
+          pickMatch: openRoomHub,
           play: (recipe, seed, session) => requestScene('play', null, recipe, false, { session, seed }),
           exit: () => {
             screen = 'title';
@@ -850,6 +882,20 @@ export function startGame(deps: GameDeps): GameHandle {
   let editorsPromise: Promise<void> | null = null;
   /** O que ficou esperando o módulo (abrir a tela pedida); roda no primeiro frame depois que ele chega. */
   let editorsAfter: (() => void) | null = null;
+  /**
+   * M13 (E, decisão menor revisável; pergunta AN7): o pedaço dos editores (as telas de edição, o hub de Modos e o
+   * carregador das miniaturas) não conta na primeira partida (`ON_DEMAND_CODE` do size-check). Para isso valer na rede
+   * lenta, o pedido automático espera o menu ficar na tela `EDITORS_IDLE_MS` e nunca sai com uma cena carregando: o
+   * JOGAR logo de cara baixa a cena sozinho, e o pedaço vem depois que ela carregar. Quem abre uma tela dele (MODOS,
+   * PERSONALIZAR, Ajustes, Oficina, Escolher partida) pede na hora (`withEditors`). O bench não pede.
+   */
+  const EDITORS_IDLE_MS = 1500;
+  let editorsAutoAt = Number.POSITIVE_INFINITY;
+  function autoLoadEditors(): void {
+    if (editorsPromise !== null || platform.now() < editorsAutoAt) return;
+    if (pendingScene !== null || (scene !== null && scene.phase !== 'running')) return;
+    loadEditors();
+  }
   function loadEditors(): void {
     if (editorsPromise !== null || !deps.loadEditors) return;
     editorsPromise = deps.loadEditors().then(
@@ -871,6 +917,8 @@ export function startGame(deps: GameDeps): GameHandle {
             platform.diagnostics.appendLog(`[save] oficina: ${got.bots} bot(s) e ${got.presets} preset(s) novos`);
           }
         }
+        // M13 (frente A): as miniaturas da UI vêm com o pedaço (depois do 1º quadro do menu).
+        if (menuReady) startThumbs();
       },
       (error: unknown) => fail(error),
     );
@@ -885,16 +933,10 @@ export function startGame(deps: GameDeps): GameHandle {
       log('[game] telas de edição indisponíveis nesta casca (sem loadEditors)');
       return;
     }
+    // M13 (E): a tela pedida espera o pedaço (a casa, o sofá e a sala dizem "Abrindo…" até ela abrir).
+    if (editorsAfter === null) log('[game] abrindo: esperando o pedaço dos editores');
     editorsAfter = then;
     loadEditors();
-  }
-  /** Abre a Partida Rápida como o último preset estava (com o modo pedido, se veio dos Modos). */
-  function openQuick(mode: QuickMode | null): void {
-    quick = quickFromPreset(currentPreset(), maxBots);
-    if (mode !== null && mode !== quick.mode) quick = stepQuick(quick, 'mode', 1, maxBots);
-    rebuildQuick();
-    quickMenu.focus('start');
-    screen = 'quick';
   }
   // M2 (fase 4f): Ajustes. M9 (fase 0): a tela inteira mora no pedaço dos editores (`settings-flow.ts`, como a Oficina);
   // aqui só abre, desenha e segue o que ela pede. Na web o pedaço já veio logo depois do título; se ainda não chegou,
@@ -910,12 +952,14 @@ export function startGame(deps: GameDeps): GameHandle {
         renderer: () => renderer,
         log,
         imported: refreshTitle,
+        // M13 (E, AN4): a Cena-vitrine saiu do título da web para Ajustes › Sobre (no Switch, o TESTES fica).
+        ...(platform.id === 'web' && deps.loadScene ? { vitrine: true } : {}),
       });
       settingsFlow.open(menuInput.lastDevice);
       screen = 'settings';
     });
   }
-  /** M12 (fase 3, revisão): de onde o Surpreenda-me abriu (os Modos ou o lobby do Switch): o voltar leva para lá. */
+  /** M12 (fase 3, revisão): de onde o Surpreenda-me abriu (a casa, os Modos ou o lobby): o voltar leva para lá. */
   let surpriseReturn: GameScreen = 'modes';
   function openSurprise(): void {
     const from = screen;
@@ -1135,6 +1179,9 @@ export function startGame(deps: GameDeps): GameHandle {
     if (quitArmed) sig |= 1 << 25;
     const note = platform.now() < couchNoteUntil;
     if (note) sig |= 1 << 26;
+    // M13 (E): MODOS ou PERSONALIZAR pedidos com o pedaço dos editores ainda chegando: "Abrindo…".
+    const opening = editorsAfter !== null;
+    if (opening) sig |= 1 << 27;
     if (sig === couchSig) return;
     couchSig = sig;
     const n = couchSideCount();
@@ -1162,6 +1209,7 @@ export function startGame(deps: GameDeps): GameHandle {
         keyboardFree: locals.slotOf(KEYBOARD_DEVICE) < 0,
         ...(localEdition ? { home: { tests: extraItems.length > 0, quitArmed } } : {}),
         ...(note ? { note: true } : {}),
+        ...(opening ? { opening: true } : {}),
       }),
     );
   }
@@ -1284,7 +1332,7 @@ export function startGame(deps: GameDeps): GameHandle {
         if (quitArmed) platform.exit();
         quitArmed = true;
         couchSig = -1;
-      } else if (a === COUCH_ACTION.modes) openModes();
+      } else if (a === COUCH_ACTION.modes) openModes({}, 'couch');
       else if (a === COUCH_ACTION.surprise) openSurprise();
       else if (a === COUCH_ACTION.settings) openSettings();
       else if (a === COUCH_ACTION.lab) openWorkshop();
@@ -1300,6 +1348,13 @@ export function startGame(deps: GameDeps): GameHandle {
         closeCouch();
         screen = 'title';
       }
+    } else if (a === COUCH_ACTION.modes) {
+      // M13 (E): o MODOS do sofá da web abre o hub com os assentos (o teto da linha Bots é o do sofá); o Voltar volta.
+      openModes({}, 'couch');
+    } else if (a === COUCH_ACTION.custom && couchPresets[couchPreset]) {
+      // M13 (E): o PERSONALIZAR abre a Personalizada com a partida do painel (o Voltar volta ao sofá; o COMEÇAR joga com
+      // os assentos).
+      openCustom(couchPresets[couchPreset]!, 'couch');
     } else if (nav.activated === COUCH_ACTION.match && couchPresets.length > 0) {
       const n = couchPresets.length;
       couchPreset = (couchPreset + (nav.delta === 0 ? 1 : nav.delta) + n) % n;
@@ -1317,6 +1372,9 @@ export function startGame(deps: GameDeps): GameHandle {
     online: { readonly session: OnlineSession; readonly seed: number } | null = null,
     spectate = false,
   ): void {
+    // M13 (E): só a partida pedida pelos Modos volta a eles no Sair (o pedido vale para esta cena só).
+    const fromModes = nextFromModes;
+    nextFromModes = false;
     if (!deps.loadScene) {
       log('[game] cena indisponível nesta casca (sem loadScene)');
       return;
@@ -1334,6 +1392,7 @@ export function startGame(deps: GameDeps): GameHandle {
     }
     titleNote = '';
     matches++;
+    playingFromModes = fromModes;
     // M3 (fase 1b): os assentos da tela do sofá. O Bobo Training (e a calibração) é de 1 jogador: o treino lê só o
     // humano 0. M11 (fase 5, revisão): o Royale Grande também (1 vista só): do sofá, vai só o P1 (o dispositivo dele).
     const couchSeatsNow =
@@ -1465,6 +1524,13 @@ export function startGame(deps: GameDeps): GameHandle {
       screen = 'title';
       return;
     }
+    if (vitrineOpen) {
+      // M13 (E, AN4): a Cena-vitrine aberta pelo Sobre volta aos Ajustes (na aba Sobre, que eles lembram).
+      vitrineOpen = false;
+      screen = 'title';
+      openSettings();
+      return;
+    }
     if (labTesting) {
       labTesting = false;
       labFlow?.tested(report);
@@ -1519,9 +1585,13 @@ export function startGame(deps: GameDeps): GameHandle {
     save.saveBot({ ...doc, id: newBotId(botRng, ids), name: names.has(base) ? copyName(base, names) : base });
   }
 
-  /** M2 (fase 4c): joga um preset: ele vira o último (o do JOGAR) e a partida começa com semente nova. */
-  function playPreset(preset: MatchRecipe, spectate = false): void {
+  /**
+   * M2 (fase 4c): joga um preset: ele vira o último (o do JOGAR) e a partida começa com semente nova. M13 (E):
+   * `fromModes` = pedido pelos Modos (o Sair volta a eles).
+   */
+  function playPreset(preset: MatchRecipe, spectate = false, fromModes = false): void {
     playingPreset = preset;
+    nextFromModes = fromModes;
     // M13 (D, revisão): qualquer partida (o JOGAR, os Modos, o sofá) vira a 1ª das últimas: o ◀ ▶ volta a ela.
     home.index = 0;
     // M7 (fase 9): o Aquário não vira o último preset (o JOGAR continua sendo a última partida jogada). M11 (fase 5,
@@ -1531,8 +1601,9 @@ export function startGame(deps: GameDeps): GameHandle {
   }
 
   /** M2 (fase 5d): o treino não vira o último preset (o JOGAR continua sendo a última partida). */
-  function playTraining(preset: MatchRecipe, calibrate = false): void {
+  function playTraining(preset: MatchRecipe, calibrate = false, fromModes = false): void {
     playingPreset = preset;
+    nextFromModes = fromModes;
     requestScene('play', null, preset, calibrate);
   }
 
@@ -1569,18 +1640,15 @@ export function startGame(deps: GameDeps): GameHandle {
     else hooks.releasePointerLock?.();
   }
 
-  /** M12 (fase 3): o "Abrindo…" do título e dos Modos segue o pedaço pedido (refaz as telas só quando muda). */
+  /**
+   * M12 (fase 3): o "Abrindo…" do título segue o pedaço pedido (refaz a tela só quando muda). M13 (E): o MODOS da casa
+   * também espera por ele (o hub mora no pedaço dos editores, que é sob demanda): a casa diz "Abrindo…" até o hub abrir.
+   */
   function syncOpening(): void {
     const busy = editorsAfter !== null || onlineLoading;
     if (busy !== openingShown) {
       openingShown = busy;
       refreshTitle();
-    }
-    // Revisão: nos Modos, só o pedaço dos editores (o Online é do título).
-    const modesBusy = editorsAfter !== null;
-    if (modesBusy !== modesOpeningShown) {
-      modesOpeningShown = modesBusy;
-      rebuildModes();
     }
   }
 
@@ -1628,9 +1696,10 @@ export function startGame(deps: GameDeps): GameHandle {
       log('[game] versão nova: aplicando no título');
       platform.updates.apply();
     }
-    // M9 (fase 0, revisão): o pedaço dos editores (onde moram os Ajustes) é pedido no 1º frame de qualquer tela, não
-    // só do título: com as Novidades no boot, ou um clique rápido em Ajustes, ele já está a caminho.
-    if (frames > 0 && screen !== 'loading' && screen !== 'error') loadEditors();
+    // M9 (fase 0, revisão): o pedaço dos editores (onde moram os Ajustes) é pedido em qualquer tela de menu, não só no
+    // título (com as Novidades no boot ele já vem). M13 (E, AN7): o pedido automático espera o menu parado e a cena
+    // carregada (`autoLoadEditors`); um clique em Ajustes pede na hora.
+    if (screen !== 'loading' && screen !== 'error') autoLoadEditors();
     // M3: a tela de edição pedida antes de o módulo chegar abre agora.
     if (editors !== null && editorsAfter !== null) {
       const then = editorsAfter;
@@ -1642,10 +1711,10 @@ export function startGame(deps: GameDeps): GameHandle {
     platform.input.poll(raw);
     menuInput.update(raw, dt);
     frameMs = intervalMs;
-    // M12 (fase 3): o +/Start (borda de subida) começa a Rápida, a Personalizada e o Surpreenda-me. Só lido nessas
-    // telas; fora delas conta como apertado, para o + que entrou segurado não começar nada.
+    // M12 (fase 3): o +/Start (borda de subida) começa a Personalizada e o Surpreenda-me (M13: e o card ou o briefing do
+    // hub de Modos). Só lido nessas telas; fora delas conta como apertado, para o + que entrou segurado não começar nada.
     let startPressed = false;
-    if (screen === 'quick' || screen === 'custom' || screen === 'surprise') {
+    if (screen === 'modes' || screen === 'custom' || screen === 'surprise') {
       const startDown = startButtonHeld(raw, couchActive ? locals.slots[0]!.device : null);
       startPressed = startDown && !startWasDown;
       startWasDown = startDown;
@@ -1705,7 +1774,7 @@ export function startGame(deps: GameDeps): GameHandle {
           refreshTitle();
         } else if (action === TITLE_ACTION.play) play();
         else if (action === TITLE_ACTION.surprise) openSurprise();
-        else if (action === TITLE_ACTION.modes) openModes();
+        else if (action === TITLE_ACTION.modes) openModes({}, 'title');
         else if (action === TITLE_ACTION.online) openOnline();
         else if (action === TITLE_ACTION.couch) openCouch(raw);
         else if (action === TITLE_ACTION.settings) openSettings();
@@ -1738,17 +1807,14 @@ export function startGame(deps: GameDeps): GameHandle {
         break;
       }
       case 'tests': {
-        // Refino R3b (#79): os itens de teste da casca (bench, controles, teclado, áudio; a cena-vitrine na web).
+        // Refino R3b (#79): os itens de teste da casca (bench, controles, teclado, áudio). M13 (E): a Cena-vitrine da web saiu\n        // daqui para Ajustes › Sobre.
         const nav = testsMenu.update(menuInput, raw, u);
         const action = nav.activated;
         if (nav.back || action === TEST_LIST_ACTION.back) screen = 'title';
         else if (action !== null && action.startsWith(TITLE_ACTION_TEST_PREFIX)) {
           const id = action.slice(TITLE_ACTION_TEST_PREFIX.length);
-          if (id === VITRINE_ITEM_ID) requestScene('vitrine', null);
-          else {
-            const item = testItems.find((i) => i.id === id);
-            if (item) startTest(item);
-          }
+          const item = testItems.find((i) => i.id === id);
+          if (item) startTest(item);
         }
         if (screen === 'tests') {
           testsMenu.draw(list, u);
@@ -1827,28 +1893,6 @@ export function startGame(deps: GameDeps): GameHandle {
         }
         break;
       }
-      case 'quick': {
-        const nav = quickMenu.update(menuInput, raw, u);
-        const a = startPressed ? QUICK_ACTION.start : nav.activated;
-        // Refino R3b (#79): a Partida Rápida se abre pelos Modos (Times, Todos contra todos).
-        if (nav.back || a === QUICK_ACTION.back) screen = 'modes';
-        else if (a === QUICK_ACTION.start) playPreset(quickToPreset(quick));
-        else if (a === QUICK_ACTION.custom) openCustom(quickToPreset(quick), 'quick');
-        else if (a !== null && (QUICK_ROWS as readonly string[]).includes(a)) {
-          // Linha de opção: esquerda e direita andam; o confirmar avança um.
-          quick = stepQuick(quick, a as (typeof QUICK_ROWS)[number], nav.delta === 0 ? 1 : nav.delta, maxBots);
-          rebuildQuick();
-        } else if (a !== null && a.startsWith(QUICK_SHORTCUT_PREFIX)) {
-          const [group, index] = a.slice(QUICK_SHORTCUT_PREFIX.length).split(':');
-          const preset = quickGroups.get(group ?? '')?.[Number(index)];
-          if (preset) playPreset(preset);
-        }
-        if (screen === 'quick') {
-          quickMenu.draw(list, u);
-          presentMenu();
-        }
-        break;
-      }
       case 'custom': {
         // M13 (Q3a): a tela mora no pedaço dos editores; o rascunho e o 2º Voltar são dela.
         const r = customFlow!.frame(menuInput, raw, u, list, startPressed);
@@ -1860,76 +1904,29 @@ export function startGame(deps: GameDeps): GameHandle {
           // M13 (Q3a, revisão): de volta à Oficina, a lista mostra o que a Personalizada salvou.
           if (screen === 'workshop') workshopFlow?.refresh();
           done?.(r.kind === 'start' ? r.recipe : null);
-        } else if (r.kind === 'start') playPreset(r.recipe);
-        else if (r.kind === 'watch') playPreset(r.recipe, true);
+        } else if (r.kind === 'start') playPreset(r.recipe, false, customFromModes());
+        else if (r.kind === 'watch') playPreset(r.recipe, true, customFromModes());
         else presentMenu();
         break;
       }
       case 'modes': {
-        const nav = modesMenu.update(menuInput, raw, u);
-        const a = nav.activated;
-        if (nav.back || a === MODES_ACTION.back) screen = 'title';
-        else if (a !== null && a.startsWith(MODES_PREFIX)) {
-          const id = a.slice(MODES_PREFIX.length);
-          if ((QUICK_MODES as readonly string[]).includes(id)) openQuick(id as QuickMode);
-          else if (id === 'more') {
-            withEditors(() => {
-              // M12 (fase 3, revisão): o pedaço chegou com o jogador em outra tela: não puxa para a Mais modos.
-              if (screen !== 'modes') return;
-              moreWatch = false;
-              // M12 (fase 3): na 1ª vez da sessão, o foco no card da última partida.
-              if (!moreOpened) {
-                moreOpened = true;
-                const card = editors!.moreCardFor(playingPreset ?? currentPreset());
-                if (card !== null) moreMenu.focus(MODES_PREFIX + card);
-              }
-              rebuildMore();
-              screen = 'more';
-            });
-          } else if (id === 'zombies') playPreset(ZOMBIES_PRESET);
-          else if (id === 'surprise') openSurprise();
-          else if (id === 'custom') openCustom(customDraft.recipeOr(currentPreset()), 'modes', null, customDraft.tab);
-        }
-        if (screen === 'modes') {
-          modesMenu.draw(list, u);
-          presentMenu();
-        }
-        break;
-      }
-      case 'more': {
-        // M6 (fase 0): os modos novos (e o Bobo Training): cada card começa direto.
-        const nav = moreMenu.update(menuInput, raw, u);
-        const a = nav.activated;
-        if (nav.back || a === MODES_ACTION.back) {
-          screen = 'modes';
-          modesMenu.focus(MODES_PREFIX + 'more');
-        } else if (a === editors!.MORE_WATCH_ACTION) {
-          // M7 (fase 9): o Aquário liga e desliga (o foco fica no botão).
-          moreWatch = !moreWatch;
-          rebuildMore();
-        } else if (a !== null && a.startsWith(MODES_PREFIX)) {
-          const id = a.slice(MODES_PREFIX.length);
-          const preset = editors!.moreModePreset(id);
-          if (id === 'training') playTraining(trainingPreset());
-          else if (preset !== null) playPreset(preset, moreWatch);
-        }
-        // M12 (fase 3): a linha de ajuda segue o foco (o resumo do card; o que o Aquário faz).
-        if (screen === 'more' && moreMenu.focusedId !== moreFocus) rebuildMore();
-        if (screen === 'more') {
-          moreMenu.draw(list, u);
-          presentMenu();
-        }
+        // M13 (E): o hub de Modos (ou o da sala): o + começa o card com o foco ou o briefing aberto, na hora.
+        const h = hub!;
+        let r: EditorsModule.ModesHubOutcome = startPressed ? h.start() : HUB_OPEN;
+        if (r.kind === 'open') r = h.frame(menuInput, raw, u, list, frameMs);
+        if (r.kind === 'open') presentMenu();
+        else followHub(r);
         break;
       }
       case 'surprise': {
         // M12 (fase 3): o +/Start joga o sorteio da tela, como o Jogar.
         if (startPressed) {
-          playPreset(surpriseFlow!.play());
+          playPreset(surpriseFlow!.play(), false, surpriseReturn === 'modes');
           break;
         }
         const r = surpriseFlow!.frame(menuInput, raw, u, list);
         if (r.kind === 'back') screen = surpriseReturn;
-        else if (r.kind === 'play') playPreset(r.recipe);
+        else if (r.kind === 'play') playPreset(r.recipe, false, surpriseReturn === 'modes');
         // M13 (Q3a): "Ajustar regras" abre a Personalizada com o sorteio (o Voltar dela volta ao sorteio).
         else if (r.kind === 'custom') openCustom(r.recipe, 'surprise');
         else {
@@ -1943,6 +1940,11 @@ export function startGame(deps: GameDeps): GameHandle {
         if (r === 'back') screen = 'title';
         else if (r === 'news') openNews('settings');
         else if (r === 'calibrate') playTraining(trainingPreset(), true);
+        else if (r === 'vitrine') {
+          // M13 (E, AN4): a Cena-vitrine do Sobre (a volta é para os Ajustes).
+          vitrineOpen = true;
+          requestScene('vitrine', null);
+        }
         presentMenu();
         break;
       }
@@ -1980,9 +1982,11 @@ export function startGame(deps: GameDeps): GameHandle {
         if (bundle !== null) startPendingScene();
         else {
           // O código da cena ainda está chegando (web: o chunk do `import()`).
+          // M13 (E): com a miniatura do mapa (`map:<id>`; a chapa enquanto as páginas não chegam).
           drawLoadingScreen(list, fonts, pendingLoading, u.width, u.height, {
             minTextPx: u.options.minTextPx ?? MIN_TEXT.phone,
             safeArea: platform.graphics.safeArea,
+            sprite: paintSprite,
           });
           renderer.renderViews(NO_VIEWS);
           renderer.drawUi(list);
@@ -1991,16 +1995,23 @@ export function startGame(deps: GameDeps): GameHandle {
       const signal = scene !== null ? scene.frame(dt, raw, menuInput, u, list, intervalMs) : 'none';
       if (signal === 'leave') leaveScene(true);
       else if (signal === 'quit') {
+        // M13 (E): a partida que veio dos Modos volta a eles (o foco no card dela; o Voltar deles leva à casa ou ao
+        // sofá); a da casa volta à casa.
+        // Revisão: o "Conheça o Laboratório" vem antes (a 1ª partida jogada pelos Modos também o mostra); os Modos só
+        // abrem se ele não abriu.
+        const toModes = playingFromModes;
         leaveScene();
         maybeLabIntro();
+        if (toModes && backHome() !== null) openModes();
       } else if (signal === 'again' || signal === 'easier' || signal === 'harder') {
         // M2 (fase 2e): De novo / Mais fácil / Mais difícil: a mesma partida com semente nova, um passo de nível.
         const level = scene!.level;
         const next = signal === 'easier' ? stepLevel(level, -1) : signal === 'harder' ? stepLevel(level, 1) : level;
         const preset = playingPreset ?? currentPreset();
+        const fromModes = playingFromModes;
         leaveScene();
         // M2 (fase 4c): o nível novo vale para todos os bots de nível do preset, e ele vira o último.
-        playPreset(withPresetLevel(preset, next), lastSpectate);
+        playPreset(withPresetLevel(preset, next), lastSpectate, fromModes);
       } else if (signal === 'rules') {
         // M2 (fase 4e): Mudar regras abre a Partida personalizada com o preset desta partida (e o sofá acaba).
         const preset = playingPreset ?? currentPreset();
@@ -2013,9 +2024,12 @@ export function startGame(deps: GameDeps): GameHandle {
         withEditors(() => void editors!.saveCustomPreset(save, preset));
       } else if (signal === 'nemesis') saveNemesis();
       else if (signal === 'modes') {
-        // M13 (Q4): Outro modo: os Modos de hoje (a frente E liga ao hub novo).
+        // M13 (Q4, E): Outro modo: o hub de Modos com o foco no card da partida que acabou (o Voltar dele leva à casa,
+        // ou ao sofá de onde ela veio).
+        const preset = playingPreset;
         leaveScene();
-        openModes();
+        const back = backHome();
+        if (back !== null) openModes({ focus: preset }, back);
       } else if (signal === 'calibrate') {
         // M13 (Q4): o Calibrar mira do resultado da 1ª partida: o Bobo Training calibrando, como o dos Ajustes.
         leaveScene();
@@ -2039,8 +2053,8 @@ export function startGame(deps: GameDeps): GameHandle {
    */
   let thumbs: UiThumbsLoader | null = null;
   function startThumbs(): void {
-    if (disposed || !editors || deps.bench) return;
-    thumbs ??= editors.createUiThumbsLoader(
+    if (disposed || !editors || deps.bench || thumbs !== null) return;
+    thumbs = editors.createUiThumbsLoader(
       platform.assets,
       () => uiAtlas,
       (atlas) => {
@@ -2061,8 +2075,9 @@ export function startGame(deps: GameDeps): GameHandle {
     hooks.onMenuReady?.();
     void startSoundFiles();
     pickAutoQuality();
-    loadEditors();
-    void editorsPromise?.then(startThumbs);
+    // M13 (E, AN7): o pedaço dos editores não é pedido aqui (`autoLoadEditors`); se ele já chegou (um Ajustes aberto
+    // nas Novidades do boot), as miniaturas começam agora.
+    if (editors !== null) startThumbs();
     // M5 (fase 4d): aberto por um link de sala: direto no Entrar.
     if (deps.onlineLink !== undefined && deps.loadOnline) openOnline(deps.onlineLink);
 
@@ -2106,6 +2121,8 @@ export function startGame(deps: GameDeps): GameHandle {
       uiAtlas = loaded.uiAtlas;
       renderer.setUiAtlas(loaded.uiAtlas);
       screen = 'title';
+      // M13 (E, AN7): o pedaço dos editores é pedido com o menu parado (`autoLoadEditors`); o bench não pede.
+      if (!deps.bench) editorsAutoAt = platform.now() + EDITORS_IDLE_MS;
       // M2 (fase 4g): versão nova para quem já jogava: Novidades antes do título; instalação nova só marca como vista.
       const news = newsOnBoot(save.stats, GAME_VERSION);
       if (news === 'show') openNews('title');

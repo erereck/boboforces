@@ -104,6 +104,9 @@ Segunda onda (depois das telas novas):
 
 9. **A integração do fluxo** (E): o `game.ts` com as telas novas, a saída da Mais modos e da Partida Rápida, o Assistir
    por partida, a Cena-vitrine no Sobre, a sala do Online no hub, o "Outro modo" e o Sair que volta aos Modos.
+   - **feita em 29/11** (ARCHITECTURE §24.5): o MODOS abre o hub em todo lugar, saem a Mais modos e a Partida Rápida, o
+     ASSISTIR por partida, a Cena-vitrine no Sobre, a sala do Online pelo hub, o Outro modo e o Sair que voltam aos
+     Modos, o loading com a miniatura, e o pedaço dos editores fora da primeira partida (AN7).
 10. **A navegação dos menus** (Q3b): o D-pad sem saltos, a volta do fim ao começo, a rolagem por arrasto e pela roda, o
     hover que roubava o foco, as listas que usam a altura da tela.
 11. **O toque e a mira** (Q1b): "usar" e o placar no toque, os botões de toque, a calibração, a plaquinha com o botão
@@ -123,3 +126,4 @@ Segunda onda (depois das telas novas):
 | AN4 | **O TESTES sai do título da web** (a Cena-vitrine vai para Ajustes › Sobre); no Switch fica. | Assim |
 | AN5 | **As miniaturas** (~140 KB) num grupo próprio, carregado depois do menu, que não conta no menu nem na primeira partida. | Assim |
 | AN6 | **O JOGAR do título** anda pelas 5 últimas partidas (◀ ▶), com a imagem da partida à direita. | Assim |
+| AN7 | **O pedaço dos editores** (o hub, o briefing, a Personalizada, a Oficina e o carregador das miniaturas, ~45 KB) fica fora da conta da primeira partida: ele é baixado depois do menu, só com o menu parado e nenhuma partida carregando, e na hora quando se abre uma tela dele. | Assim |

@@ -15,6 +15,7 @@ import {
   stepCustom,
   versusRecipe,
   wrapSideLines,
+  type CustomLimits,
 } from './custom-match.ts';
 import type { UiFrame } from './menu.ts';
 import { createCustomDraft } from './menu-memory.ts';
@@ -42,7 +43,7 @@ const platform = {
   textInput: { available: false, open: () => null },
 } as unknown as Platform;
 
-function setup(limits = PC) {
+function setup(limits: CustomLimits = PC) {
   const save = createSaveStore(memoryStorage(), libraryCapsFor('web'));
   const draft = createCustomDraft();
   const flow = createCustomFlow({
@@ -362,6 +363,26 @@ describe('M13 (Q3a, revisão): os achados do Opus', () => {
     }
     expect(seen).toEqual(['warfare.tdm', 'warfare.ffa', 'warfare.domination', 'royale', 'zombies', 'sandbox']);
     expect(customCard(flow.recipe)).toBe('warfare.tdm');
+  });
+
+  it('M13 (E, revisão): na sala com o host no PC, o Royale Grande entra na linha Modo (e o ciclo volta a ele)', () => {
+    const { flow } = setup({ ...PC, grandeBots: 47 });
+    flow.open({ recipe: DEBUT_PRESET, room: true });
+    const seen: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      seen.push(customCard(flow.recipe));
+      flow.act(row('mode'), 1);
+    }
+    expect(seen).toEqual([
+      'warfare.tdm',
+      'warfare.ffa',
+      'warfare.domination',
+      'royale',
+      'royaleGrande',
+      'zombies',
+      'sandbox',
+      'warfare.tdm',
+    ]);
   });
 
   it('o nível por time; a Horda Armada não achata ao entrar; o time zerado volta no nível da partida', () => {

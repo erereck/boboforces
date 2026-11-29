@@ -128,6 +128,20 @@ export function resolveRef(fromFile: string, ref: string): string | null {
   return normal.startsWith('..') ? null : normal;
 }
 
+/**
+ * M13 (frente E): os chunks sob demanda (`ON_DEMAND_CODE`, como o `editors`) que o JS `path` importa ESTATICAMENTE. Um
+ * chunk da primeira partida (o menu, a cena, o pedaço comum) que importasse um deles o puxaria junto: ele contaria nela
+ * de verdade, e a conta do size-check mentiria. Só o `import()` dinâmico pode chegar a eles.
+ */
+export function onDemandImports(path: string, js: string): string[] {
+  const out: string[] = [];
+  for (const ref of staticImports(js)) {
+    const to = resolveRef(path, ref);
+    if (to !== null && /\.m?js$/.test(to) && ON_DEMAND_CODE.some((re) => re.test(to))) out.push(to);
+  }
+  return out;
+}
+
 /** Mede um `dist` do Vite. Falha se não houver `index.html`. */
 export function measureDist(dir: string): DistReport {
   const contents = new Map<string, Uint8Array>();

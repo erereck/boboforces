@@ -5,7 +5,9 @@
  *
  * O fluxo: o aviso de privacidade na 1ª vez → a casa (o nome, Criar sala, Entrar com código) → a sala (os 4 lugares, o
  * time, e para o host Começar, Escolher partida, Trancar e Tirar) → a partida (a cena de sempre, com a sessão online)
- * → de volta à sala. M5 (fase 6a): o Escolher partida abre a "Partida da sala" (os cards dos modos do online). O nome e o aviso lido ficam no perfil `online@1`, numa chave própria do storage.
+ * → de volta à sala. M5 (fase 6a): o Escolher partida abre a "Partida da sala" (os cards dos modos do online); M13 (E):
+ * pelo hub de Modos da sala (`OnlineFlowDeps.pickMatch`). O nome e o aviso lido ficam no perfil `online@1`, numa chave
+ * própria do storage.
  */
 import {
   DEFAULT_ONLINE_PROFILE,
@@ -21,12 +23,9 @@ import type { Platform, TextInputSession } from '@boboforces/platform-api';
 import { isFfaMode } from '@boboforces/sim';
 import {
   COLORS,
-  MODES_ACTION,
-  MODES_PREFIX,
   ONLINE_ACTION,
   onlineHomeScreen,
   onlineJoinScreen,
-  onlineMatchScreen,
   onlinePrivacyScreen,
   onlineRoomScreen,
   onlineStatusScreen,
@@ -52,16 +51,7 @@ import {
 } from './online-api.ts';
 import { ownerReserveFor } from './owner-reserve.ts';
 import { displayColorIndex, teamColorIndexRaw } from './team-colors.ts';
-import {
-  capRoomRecipe,
-  hostSnapshotHz,
-  ROOM_MODES,
-  roomLimits,
-  roomRecipeFor,
-  roomPreset,
-  type RoomLimits,
-  type RoomMode,
-} from './online-presets.ts';
+import { capRoomRecipe, hostSnapshotHz, roomLimits, roomRecipeFor, type RoomLimits } from './online-presets.ts';
 import type { KeyboardResult, OnscreenKeyboard, OnscreenKeyboardOptions } from './onscreen-keyboard.ts';
 
 registerStrings(STRINGS_ONLINE_PT_BR);
@@ -80,10 +70,12 @@ export interface OnlineFlowDeps {
   initialRecipe(): MatchRecipe;
   /** "Times · De boa · 4 contra 4 · Construto". */
   summary(recipe: MatchRecipe): string;
-  /** A Partida personalizada para o host; volta com a receita escolhida (`null` = Voltar, sem mudar). */
-  pickMatch(recipe: MatchRecipe, done: (recipe: MatchRecipe | null) => void): void;
-  /** M5 (fase 6a): o sorteio do Surpreenda-me (o mesmo do jogo sozinho), no aparelho do host. */
-  surprise(): MatchRecipe;
+  /**
+   * M13 (E): o "Escolher partida" do host abre o hub de Modos da sala (os cards que a sala joga, o briefing com "Usar na
+   * sala", a Personalizada da sala e o Surpreenda-me; quem monta é o `game`, com o pedaço dos editores). Volta com a
+   * receita e o card escolhidos (`null` = Voltar, sem mudar). `card` é o card de antes (o foco abre nele).
+   */
+  pickMatch(recipe: MatchRecipe, card: string, done: (recipe: MatchRecipe | null, card: string) => void): void;
   /** Entra na partida (a cena, com a sessão online). */
   play(recipe: MatchRecipe, seed: number, session: OnlineSession): void;
   /** Sai do Online (o título). */
@@ -123,7 +115,10 @@ export interface OnlineFlow {
   dispose(): void;
 }
 
-type Page = 'privacy' | 'home' | 'join' | 'status' | 'room' | 'match';
+type Page = 'privacy' | 'home' | 'join' | 'status' | 'room';
+
+/** M13 (E): o card do hub da sala com que ela nasce (os Times). */
+const FIRST_ROOM_CARD = 'warfare.tdm';
 
 /** M13 (Q2, revisão): a carência da linha "sem relay" ao abrir a sala e o ritmo da olhada na rede (ms). */
 const NET_GRACE_MS = 5000;
@@ -221,8 +216,8 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
   let ready = true;
   /** O host: a partida da sala (a Partida personalizada muda). */
   let recipe: MatchRecipe = deps.initialRecipe();
-  /** M5 (fase 6a): o card da Partida da sala escolhido por último (o foco volta nele). */
-  let lastCard: RoomMode = ROOM_MODES[0];
+  /** M5 (fase 6a): o card da Partida da sala escolhido por último (o foco volta nele; M13: o id da entrada do hub). */
+  let lastCard = FIRST_ROOM_CARD;
   /** M5 (fase 6b): o resumo que os amigos já receberam (muda também quando um celular entra ou sai). */
   let sentSummary = '';
   let summaryView: unknown = null;
@@ -470,7 +465,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
   // --- a sala ---
 
   /** M5 (fase 6a): a partida nova da sala (os amigos veem o resumo). */
-  function useRecipe(r: OnlineRoom, picked: MatchRecipe, card: RoomMode): void {
+  function useRecipe(r: OnlineRoom, picked: MatchRecipe, card: string): void {
     // M11 (fase 5, revisão): o Royale Grande só com o host no PC (fora dele, a sala troca pelo Times).
     recipe = roomRecipeFor(picked, platform.features.profileHint);
     lastCard = card;
@@ -481,7 +476,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
 
   function createRoom(): void {
     recipe = roomRecipeFor(deps.initialRecipe(), platform.features.profileHint);
-    lastCard = ROOM_MODES[0];
+    lastCard = FIRST_ROOM_CARD;
     team = -1;
     ready = true;
     room = rooms.create(choice(), hostSnapshotHz(mobile));
@@ -657,8 +652,6 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     builtView = view;
     if (page === 'privacy') menu.setRoot(onlinePrivacyScreen.build({}));
     else if (page === 'home') menu.setRoot(onlineHomeScreen.build({ name: nameDraft ?? profile.name, note }));
-    else if (page === 'match')
-      menu.setRoot(onlineMatchScreen.build({ pcHost: platform.features.profileHint === 'pc' }));
     else if (page === 'join') {
       menu.setRoot(
         onlineJoinScreen.build({
@@ -817,26 +810,6 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
         note = '';
         go('home', 'create');
       }
-    } else if (page === 'match') {
-      const r = room;
-      if (r === null) return;
-      if (nav.back || a === MODES_ACTION.back) go('room', ONLINE_ACTION.match);
-      else if (a !== null && a.startsWith(MODES_PREFIX)) {
-        const card = a.slice(MODES_PREFIX.length) as RoomMode;
-        if (card === 'custom') {
-          deps.pickMatch(recipe, (picked) => {
-            if (picked === null) {
-              go('match', a);
-              return;
-            }
-            useRecipe(r, picked, card);
-            go('room', ONLINE_ACTION.start);
-          });
-        } else if ((ROOM_MODES as readonly string[]).includes(card)) {
-          useRecipe(r, card === 'surprise' ? deps.surprise() : roomPreset(card), card);
-          go('room', ONLINE_ACTION.start);
-        }
-      }
     } else if (room !== null) {
       const r = room;
       // Voltar não sai da sala (o host fecharia para todos sem querer): o foco vai para o Sair da sala.
@@ -865,8 +838,22 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       } else if (r.role === 'host') {
         if (a === ONLINE_ACTION.start) startMatch(r);
         else if (a === ONLINE_ACTION.lock) r.setLocked(!(r.view?.locked ?? false));
-        else if (a === ONLINE_ACTION.match) go('match', MODES_PREFIX + lastCard);
-        else if (a !== null && a.startsWith(ONLINE_ACTION.kickPrefix)) {
+        else if (a === ONLINE_ACTION.match) {
+          // M13 (E): o hub da sala (a tela é do `game`); a volta cai no Começar (escolheu) ou no Escolher partida. Com o
+          // pedaço dos editores ainda chegando, a sala diz "Abrindo…" até o hub abrir (e a volta limpa).
+          note = t('menu.opening');
+          rebuild();
+          deps.pickMatch(recipe, lastCard, (picked, card) => {
+            note = '';
+            if (room !== r) return;
+            if (picked === null) {
+              go('room', ONLINE_ACTION.match);
+              return;
+            }
+            useRecipe(r, picked, card);
+            go('room', ONLINE_ACTION.start);
+          });
+        } else if (a !== null && a.startsWith(ONLINE_ACTION.kickPrefix)) {
           r.kick(Number(a.slice(ONLINE_ACTION.kickPrefix.length)));
           menu.focus('start');
         }
@@ -954,4 +941,4 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
 }
 
 // M5 (fase 6a): as partidas da sala (o teste da web joga cada uma pela rede de mentira).
-export { ROOM_MODES, roomPreset, type RoomMode, type RoomPresetMode } from './online-presets.ts';
+export { roomPreset, type RoomPresetMode } from './online-presets.ts';

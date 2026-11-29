@@ -77,6 +77,11 @@ export interface CouchState {
    * por uns segundos. Ausente = a linha de sempre.
    */
   readonly note?: boolean;
+  /**
+   * M13 (E): a tela pedida (os Modos, a Personalizada) está chegando com o pedaço dos editores: a linha de apresentação
+   * diz "Abrindo…" em âmbar, como a casa, até ela abrir.
+   */
+  readonly opening?: boolean;
 }
 
 /** M4 (fase 1): largura da coluna dos botões (a dos 4 cartões). M13 (D): a do sofá da web também. */
@@ -319,9 +324,12 @@ export const couchScreen: Screen<CouchState> = {
             {
               kind: 'text',
               id: 'pitch',
-              text: { key: state.note === true ? 'couch.joyConSingle' : 'couch.pitch' },
+              text: {
+                key:
+                  state.note === true ? 'couch.joyConSingle' : state.opening === true ? 'menu.opening' : 'couch.pitch',
+              },
               style: 'body',
-              color: state.note === true ? COLORS.perigo : COLORS.textoBaixo,
+              color: state.note === true ? COLORS.perigo : state.opening === true ? COLORS.acao : COLORS.textoBaixo,
             },
             {
               kind: 'row',
@@ -381,10 +389,21 @@ function homeScreen(state: CouchState, home: CouchHome): UiNode {
             id: 'pitch',
             // M13 (Q2): o aviso do Joy-Con sozinho também vai nesta linha (sem empurrar os cartões).
             text: {
-              key: home.quitArmed ? 'lobby.quitArmed' : state.note === true ? 'couch.joyConSingle' : 'lobby.pitch',
+              key: home.quitArmed
+                ? 'lobby.quitArmed'
+                : state.note === true
+                  ? 'couch.joyConSingle'
+                  : state.opening === true
+                    ? 'menu.opening'
+                    : 'lobby.pitch',
             },
             style: 'body',
-            color: home.quitArmed || state.note === true ? COLORS.perigo : COLORS.textoBaixo,
+            color:
+              home.quitArmed || state.note === true
+                ? COLORS.perigo
+                : state.opening === true
+                  ? COLORS.acao
+                  : COLORS.textoBaixo,
           },
           {
             kind: 'row',

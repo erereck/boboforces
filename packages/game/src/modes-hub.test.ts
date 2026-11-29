@@ -17,6 +17,7 @@ import {
   registerStrings,
   resetDrawList,
   STRINGS_EXTRA_PT_BR,
+  STRINGS_ONLINE_PT_BR,
   type LayoutResult,
   type Rect,
   type UiNode,
@@ -25,6 +26,7 @@ import { describe, expect, it } from 'vitest';
 import type { UiFrame } from './menu.ts';
 import { createModesHubFlow, type ModesHubFlow } from './modes-hub.ts';
 import { moreModePreset } from './more-modes.ts';
+import { roomPreset } from './online-presets.ts';
 import { quickToPreset } from './quick-match.ts';
 import { trainingPreset } from './training.ts';
 
@@ -81,7 +83,8 @@ describe('M13 (C): a navegação do hub de Modos', { timeout: 60_000 }, () => {
     expect(flow.focused?.id).toBe('warfare.ffa');
     step(flow, 'left');
     step(flow, 'down');
-    expect(flow.focusedId).toBe('hub:paintball');
+    // M13 (E): o Gun Game abre a Festa (embaixo dos Times).
+    expect(flow.focusedId).toBe('hub:gunGame');
     step(flow, 'up');
     step(flow, 'up');
     expect(flow.focusedId).toBe('hub:recent:0');
@@ -92,9 +95,10 @@ describe('M13 (C): a navegação do hub de Modos', { timeout: 60_000 }, () => {
   });
 
   it('LB/RB pulam de fileira na mesma coluna (sem dar a volta nas pontas)', () => {
-    const flow = setup([moreModePreset('gunGame')!]);
+    // M13 (E): o Paintball é o 2º da Festa (o Gun Game a abre): a coluna 1 desce e sobe junto.
+    const flow = setup([moreModePreset('paintball')!]);
     step(flow);
-    expect(flow.focusedId).toBe('hub:gunGame');
+    expect(flow.focusedId).toBe('hub:paintball');
     step(flow, 'tabNext');
     expect(flow.focusedId).toBe('hub:zombiesArmed');
     step(flow, 'tabPrev');
@@ -252,14 +256,111 @@ describe('M13 (C): a navegação do hub de Modos', { timeout: 60_000 }, () => {
     flow.open();
     step(flow);
     step(flow, 'down');
-    expect(flow.focusedId).toBe('hub:paintball');
+    expect(flow.focusedId).toBe('hub:gunGame');
     flow.open();
     step(flow);
-    expect(flow.focusedId).toBe('hub:paintball');
+    expect(flow.focusedId).toBe('hub:gunGame');
     recent.unshift(moreModePreset('royale')!);
     flow.open();
     step(flow);
     expect(flow.focusedId).toBe('hub:royale');
+  });
+
+  it('M13 (E): o foco pedido na abertura (o "Outro modo" e o card que a sala escolheu da última vez)', () => {
+    const flow = setup([tdm]);
+    flow.open({ focus: moreModePreset('royale')! });
+    step(flow);
+    expect(flow.focusedId).toBe('hub:royale');
+    expect(flow.focused?.id).toBe('royale');
+    // O id da entrada vale mais que a receita; um id que não existe cai no card da receita.
+    flow.open({ focusId: 'strike', focus: tdm });
+    step(flow);
+    expect(flow.focusedId).toBe('hub:strike');
+    flow.open({ focusId: 'nada', focus: moreModePreset('chaos')! });
+    step(flow);
+    expect(flow.focusedId).toBe('hub:chaos');
+    // Sem pedido e sem partida nova, onde estava.
+    flow.open();
+    step(flow);
+    expect(flow.focusedId).toBe('hub:chaos');
+  });
+
+  it('M13 (E): o hub da sala: os cards dela, "Usar na sala" sem o ASSISTIR, e as receitas da sala', () => {
+    registerStrings(STRINGS_ONLINE_PT_BR);
+    const flow = createModesHubFlow({
+      platform: platformOf('pc'),
+      recent: () => [moreModePreset('gunGame')!, tdm],
+      favorites: () => [],
+      reduceMotion: () => true,
+      room: true,
+    });
+    flow.open({ focusId: 'x1' });
+    step(flow);
+    expect(flow.focusedId).toBe('hub:x1');
+    // O Continuar só com o que a sala joga (o Gun Game fica de fora); nem Festa nem o Bobo Training.
+    expect(flow.sections.map((s) => s.category)).toEqual(['continue', 'classics', 'survival', 'create', 'ready']);
+    expect(flow.sections[0]!.entries.map((e) => e.recipe)).toEqual([tdm]);
+    expect(flow.layout!.byId.get('heading')).toMatchObject({ text: { key: 'online.match.title' } });
+    // As receitas da sala: o X1 no Ringue, o Bobo Zombies coop com os 3 de apoio, o Royale em duplas.
+    expect(flow.recipeFor('x1')).toEqual(roomPreset('x1'));
+    expect(flow.recipeFor('zombies')).toEqual(roomPreset('zombies'));
+    expect(flow.recipeFor('royale')!.royale).toEqual({ squad: 'duo' });
+    // O briefing: sem o ASSISTIR, o COMEÇAR é "Usar na sala" (e devolve a receita com o card).
+    expect(step(flow, 'confirm').kind).toBe('open');
+    step(flow);
+    const ids = flow.layout!.focusable.map((b) => b.id);
+    expect(ids).not.toContain('brief:watch');
+    expect(flow.layout!.byId.get('brief:start')).toMatchObject({ text: { key: 'custom.useInRoom' } });
+    expect(flow.act('brief:watch')).toEqual({ kind: 'open' });
+    expect(flow.act('brief:start')).toEqual({ kind: 'play', recipe: roomPreset('x1'), watch: false, entry: 'x1' });
+    // A Personalizada (a da sala, no `game`) e o Surpreenda-me (o + sorteia na hora).
+    flow.act('brief:back');
+    expect(flow.act('hub:custom')).toEqual({ kind: 'custom', recipe: null });
+    flow.act('hub:surprise');
+    expect(flow.start()).toEqual({ kind: 'surprise', play: true });
+  });
+
+  it('M13 (E, revisão): na sala, o nível é o das receitas dela (Normal), sem seguir as partidas solo', () => {
+    registerStrings(STRINGS_ONLINE_PT_BR);
+    const tryhard = quickToPreset({ mode: 'warfare.tdm', map: 'construto', level: 'tryhard', size: 4, minutes: 5 });
+    for (const recent of [[tryhard], []]) {
+      const flow = createModesHubFlow({
+        platform: platformOf('pc'),
+        recent: () => recent,
+        favorites: () => [],
+        room: true,
+      });
+      flow.open({ focusId: 'x1', focus: tryhard });
+      expect(flow.level, `${recent.length} recentes`).toBe('normal');
+      expect(presetLevel(flow.recipeFor('x1')!)).toBe('normal');
+      expect(presetLevel(flow.recipeFor('warfare.tdm')!)).toBe('normal');
+      // O que o host escolhe num briefing da sala segue entre os cards dela (e numa abertura nova).
+      flow.act('hub:x1');
+      flow.act('brief:row:level', 1);
+      expect(presetLevel(flow.recipeFor('warfare.ffa')!)).toBe('sweaty');
+      flow.open({ focusId: 'x1', focus: tryhard });
+      expect(flow.level).toBe('sweaty');
+    }
+  });
+
+  it('M13 (E, revisão): a linha Bots da sala usa o teto de host do aparelho (no celular, 8), não o do jogo sozinho', () => {
+    registerStrings(STRINGS_ONLINE_PT_BR);
+    const flow = createModesHubFlow({
+      platform: platformOf('mobile'),
+      recent: () => [],
+      favorites: () => [],
+      room: true,
+    });
+    flow.open();
+    flow.act('hub:warfare.ffa');
+    for (let i = 0; i < 20; i++) flow.act('brief:row:size', 1);
+    expect(flow.settingsOf('warfare.ffa')!.size).toBe(8);
+    // O hub do jogo sozinho no celular vai até o teto dele (12).
+    const solo = createModesHubFlow({ platform: platformOf('mobile'), recent: () => [], favorites: () => [] });
+    solo.open();
+    solo.act('hub:warfare.ffa');
+    for (let i = 0; i < 20; i++) solo.act('brief:row:size', 1);
+    expect(solo.settingsOf('warfare.ffa')!.size).toBe(12);
   });
 });
 
@@ -554,6 +655,38 @@ describe('M13 (C): o hub e o briefing cabem nos alvos (atlas real)', { timeout: 
           }
           const seen = reachable(l.order[0]!, t, 'brief:start');
           for (const b of l.focusable) expect(seen.has(b.id!), `${t.name}: ${where} ${b.id!}`).toBe(true);
+          flow.act('brief:back');
+        }
+      }
+    }
+  });
+
+  it('M13 (E): o hub da sala e o briefing dela ("Usar na sala") cabem; tudo alcançável pelo D-pad', () => {
+    registerStrings(STRINGS_ONLINE_PT_BR);
+    for (const t of TARGETS) {
+      if (t.family === 'switch') continue;
+      const ui = uiOf(t);
+      const flow = createModesHubFlow({
+        platform: platformOf(t.family, t.minTarget > 0),
+        recent: () => WORST_RECENT,
+        favorites: () => WORST_FAVORITES,
+        reduceMotion: () => true,
+        room: true,
+      });
+      flow.open();
+      step(flow, '', ui, 'gamepad');
+      const l = flow.layout!;
+      expectFits(l, t, 'hub da sala');
+      const seen = reachable(l.order[0]!, t, flow.focusedId!);
+      for (const b of l.focusable) expect(seen.has(b.id!), `${t.name}: sala ${b.id!}`).toBe(true);
+      for (const section of flow.sections) {
+        for (const e of section.entries) {
+          if (e.kind === 'custom' || e.kind === 'surprise') continue;
+          flow.act(`hub:${e.id}`);
+          step(flow, '', ui, 'gamepad');
+          expectFits(flow.layout!, t, `briefing da sala ${e.id}`);
+          const inBrief = reachable(flow.layout!.order[0]!, t, 'brief:start');
+          for (const b of flow.layout!.focusable) expect(inBrief.has(b.id!), `${t.name}: ${e.id} ${b.id!}`).toBe(true);
           flow.act('brief:back');
         }
       }

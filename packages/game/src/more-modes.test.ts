@@ -1,12 +1,11 @@
 import { PLATFORM_PROFILES, recipeLimitsFor, validateMatchRecipe } from '@boboforces/format';
-import type { UiNode } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { MAP_MODES, type MenuMap } from './maps.ts';
-import { MORE_MODE_CARDS, MORE_WATCH_ACTION, moreModeCards, moreModePreset, moreModesRoot } from './more-modes.ts';
+import { MORE_MODE_CARDS, moreModePreset } from './more-modes.ts';
 import { STORAGE_RECIPE_LIMITS } from './save-store.ts';
 
 /**
- * M7 (fase 8): cada card da página Mais modos tem uma receita válida (o BoboStrike, o Royale e, desde o M10, o Bobo
+ * M7 (fase 8): cada card da antiga página Mais modos tem uma receita válida (o BoboStrike, o Royale e, desde o M10, o Bobo
  * Paintball, no mapa deles).
  */
 describe('os cards da página Mais modos', () => {
@@ -40,50 +39,9 @@ describe('os cards da página Mais modos', () => {
   });
 });
 
-describe('M7 (fase 9): o Aquário na página Mais modos', () => {
-  const button = (node: UiNode, id: string): UiNode | null => {
-    if (node.id === id) return node;
-    const kids = 'children' in node && node.children ? node.children : [];
-    for (const k of kids) {
-      const hit = button(k, id);
-      if (hit) return hit;
-    }
-    return null;
-  };
-
-  it('o botão na linha do título liga e desliga (o ligado em destaque)', () => {
-    expect(button(moreModesRoot(false), 'watch')).toMatchObject({
-      action: MORE_WATCH_ACTION,
-      variant: 'secondary',
-      text: { key: 'modes.watch.off' },
-    });
-    expect(button(moreModesRoot(true), 'watch')).toMatchObject({ variant: 'primary', text: { key: 'modes.watch.on' } });
-    // Os 12 cards continuam lá.
-    expect(button(moreModesRoot(true), 'mode:royale')).not.toBeNull();
-  });
-});
-
-describe('M11 (fase 5): o Bobo Royale Grande no card do Royale', () => {
-  const find = (node: UiNode, id: string): UiNode | null => {
-    if (node.id === id) return node;
-    const kids = 'children' in node && node.children ? node.children : [];
-    for (const k of kids) {
-      const hit = find(k, id);
-      if (hit) return hit;
-    }
-    return null;
-  };
-
-  it('o botão "Grande" só aparece no PC, ao lado do Bobo Royale (os 12 cards seguem 12)', () => {
-    expect(find(moreModesRoot(false, true), 'mode:royaleGrande')).toMatchObject({
-      action: 'mode:royaleGrande',
-      text: { key: 'mode.extra.royaleGrande' },
-    });
-    expect(find(moreModesRoot(false, false), 'mode:royaleGrande')).toBeNull();
-    expect(find(moreModesRoot(true, true), 'mode:royale')).not.toBeNull();
-    expect(moreModeCards(true).length).toBe(MORE_MODE_CARDS.length);
-  });
-
+// M13 (E, AN1/AN3): a tela Mais modos saiu (o liga/desliga do Aquário virou o ASSISTIR do briefing, e o "Grande" virou
+// card do hub): ficam as receitas.
+describe('M11 (fase 5): o Bobo Royale Grande', () => {
   it('a receita: solo no Arquipélago, 48 participantes; o PC joga inteira, o celular e o Switch recusam', () => {
     const r = moreModePreset('royaleGrande')!;
     expect(r.mode).toBe('royale.grande');

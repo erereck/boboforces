@@ -16,7 +16,7 @@ import {
   mapWeaponsInEffect,
   MENU_MAPS,
 } from './maps.ts';
-import { quickFromPreset, quickToPreset, quickValue, stepQuick } from './quick-match.ts';
+import { briefRecipe, briefValue, buildHub, settingsFor, stepBrief } from './modes-catalog.ts';
 
 /** M2, fase 5c: os mapas dos menus (Construto e Ringue) e os modos de cada um. */
 
@@ -109,16 +109,19 @@ describe('mapas dos menus', () => {
     }
   });
 
-  it('Partida Rápida: o Ringue só no TDM, até 4 contra 4; trocar para FFA volta ao Construto', () => {
-    let q = quickFromPreset(DEBUT_PRESET, 40);
-    q = stepQuick(q, 'map', 1, 40);
-    expect(q.map).toBe('ringue');
-    expect(quickValue(q, 'map')).toBe('Ringue');
-    for (let i = 0; i < 10; i++) q = stepQuick(q, 'size', 1, 40);
-    expect(q.size).toBe(4);
-    expect(quickToPreset(q).map).toBe('ringue');
-    const ffa = stepQuick(q, 'mode', 1, 40);
-    expect(ffa.map).toBe('construto');
+  it('M13 (E): o briefing dos Times no Ringue vai até 4 contra 4; o do Todos contra todos não tem o Ringue', () => {
+    // A Partida Rápida virou o briefing de cada modo (AN2): as mesmas regras do mapa, agora por card.
+    const limits = { maxBots: 40 };
+    const all = buildHub({ family: 'pc', recent: [], favorites: [] }).flatMap((s) => s.entries);
+    const tdm = all.find((e) => e.id === 'warfare.tdm')!;
+    let s = settingsFor(tdm, 'normal', limits);
+    s = stepBrief(tdm, s, 'map', 1, limits);
+    expect(s.map).toBe('ringue');
+    expect(briefValue(tdm, s, 'map')).toBe('Ringue');
+    for (let i = 0; i < 10; i++) s = stepBrief(tdm, s, 'size', 1, limits);
+    expect(s.size).toBe(4);
+    expect(briefRecipe(tdm, s, limits)!.map).toBe('ringue');
+    expect(all.find((e) => e.id === 'warfare.ffa')!.maps).not.toContain('ringue');
   });
 
   it('Partida personalizada: o mapa anda pelos do modo e corta os bots no teto do Ringue', () => {

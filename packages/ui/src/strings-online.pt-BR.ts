@@ -94,13 +94,6 @@ export const STRINGS_ONLINE_PT_BR = {
   'online.match.title': 'Partida da sala',
   'online.mode.x1': 'X1',
   'online.mode.x1.desc': '1 contra 1 no Ringue; com 4, vira 2 contra 2.',
-  'online.mode.zombies.desc': 'Juntos contra as ondas de zumbis.',
-  'online.mode.royale': 'Bobo Royale',
-  'online.mode.royale.desc': 'Em dupla na Ilha; o último de pé vence.',
-  // M11 (fase 5): o 2º botão do card do Royale com o host no PC (o Royale Grande em duplas, no Arquipélago).
-  'online.mode.royaleGrande': 'Grande',
-  'online.mode.surprise.desc': 'Sorteia a partida; de novo, sorteia outra.',
-  'online.mode.custom.desc': 'Todas as regras, como no jogo sozinho.',
   // M5 (fase 6b): o host no celular e o menor teto da sala (tecnico.md §13.4; GDD §2).
   'online.room.phoneHost': 'Você é o host: não troque de app durante a partida.',
   'online.room.capped': 'Com celular na sala, a partida vai com até {n} bots.',

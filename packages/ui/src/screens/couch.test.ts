@@ -53,4 +53,13 @@ describe('tela do sofá (M3, fase 1b)', () => {
     const match = find(root, 'match');
     expect(match?.kind === 'button' && match.value !== undefined).toBe(true);
   });
+
+  it('M13 (E): com os Modos ou a Personalizada chegando, a linha de cima diz "Abrindo…" (no sofá e no lobby)', () => {
+    expect(keyOf(find(root, 'pitch'))).toBe('couch.pitch');
+    expect(keyOf(find(couchScreen.build({ ...state, opening: true }), 'pitch'))).toBe('menu.opening');
+    const lobby = { ...state, opening: true, home: { tests: false, quitArmed: false } };
+    expect(keyOf(find(couchScreen.build(lobby), 'pitch'))).toBe('menu.opening');
+    // O Joy-Con sozinho e o Sair armado passam na frente.
+    expect(keyOf(find(couchScreen.build({ ...state, opening: true, note: true }), 'pitch'))).toBe('couch.joyConSingle');
+  });
 });

@@ -19,7 +19,6 @@ import {
   ONLINE_ROOM,
   onlineHomeScreen,
   onlineJoinScreen,
-  onlineMatchScreen,
   onlinePrivacyScreen,
   onlineRoomScreen,
   onlineStatusScreen,
@@ -28,13 +27,11 @@ import { registerStrings } from './text.ts';
 import { t } from './text.ts';
 import { TEAM_COLORS, COLORS } from './tokens.ts';
 import { drawnCommands } from './test-fixtures.ts';
-import { modesScreen, type ModeCard } from './screens/modes.ts';
 import { NEWS_ITEMS, newsScreen } from './screens/news.ts';
 import { rotateScreen } from './screens/rotate.ts';
 import { workshopScreen } from './screens/workshop.ts';
 import { labScreen } from './screens/lab.ts';
 import { labIntroScreen } from './screens/lab-intro.ts';
-import { quickMatchScreen } from './screens/quick-match.ts';
 import { surpriseScreen } from './screens/surprise.ts';
 import { CUSTOM_NAME_VALUE_WIDTH, customMatchScreen } from './screens/custom-match.ts';
 import { BUTTON, BUTTON_COMPACT, MIN_TEXT, MIN_TOUCH_TARGET, OPTION } from './tokens.ts';
@@ -279,6 +276,9 @@ function settingsFixtures(): UiNode[] {
       { kind: 'text' as const, id: 'f2', text: t('settings.about.fonts2'), dim: true },
       { kind: 'text' as const, id: 'three', text: t('settings.about.three'), dim: true },
       { kind: 'action' as const, id: 'copy', label: { key: 'settings.about.copy' as const } },
+      // Refino R3b: a Novidades; M13 (E, AN4): a Cena-vitrine da web (saiu do título).
+      { kind: 'action' as const, id: 'news', label: { key: 'menu.news' as const } },
+      { kind: 'action' as const, id: 'vitrine', label: { key: 'title.vitrine' as const } },
     ],
   ];
   return rows.map((r, tab) =>
@@ -353,103 +353,6 @@ function reachable(layout: LayoutResult, start: string): Set<string> {
     }
   }
   return seen;
-}
-
-/**
- * M5 (fase 6c): o texto de um card (um `box` com id `card:*`) fica dentro dele. O `expectNoOverflow` só confere a tela:
- * a descrição longa do X1 passava por baixo do card vizinho e o teste não via.
- */
-function expectCardsFit(layout: LayoutResult, t: Target): void {
-  const inside = (node: UiNode, out: UiNode[]): UiNode[] => {
-    if (node.kind === 'text' || node.kind === 'button') out.push(node);
-    for (const child of 'children' in node ? (node.children ?? []) : []) inside(child, out);
-    return out;
-  };
-  for (const node of layout.order) {
-    if (node.kind !== 'box' || !node.id?.startsWith('card:')) continue;
-    const card = layout.rects.get(node) as Rect;
-    const pad = (node.padding ?? 0) * layout.scale;
-    const leaves = inside(node, []);
-    for (const child of leaves) {
-      const text = layout.texts.get(child);
-      const r = layout.rects.get(child) as Rect | undefined;
-      if (!text || !r || child.kind !== 'text') continue;
-      expect(r.x + text.width, `${t.name}: "${text.text}" no ${node.id}`).toBeLessThanOrEqual(
-        card.x + card.w - pad + 0.5,
-      );
-      // E embaixo: o texto não passa da borda de baixo do card.
-      expect(r.y + text.height, `${t.name}: "${text.text}" embaixo do ${node.id}`).toBeLessThanOrEqual(
-        card.y + card.h - pad + 1,
-      );
-    }
-    // M11 (consertos dos prints): nada do card se sobrepõe. O nome do botão é desenhado centrado e pode vazar dos dois
-    // lados: no PC, o "BOBO ROYALE" passava por baixo do botão "Grande" ao lado (lia-se "BOBO ROYALEGRANDE").
-    const ink = leaves.flatMap((child): { name: string; rect: Rect }[] => {
-      const r = layout.rects.get(child) as Rect | undefined;
-      const text = layout.texts.get(child);
-      if (!r || !text) return [];
-      if (child.kind === 'text') return [{ name: text.text, rect: { x: r.x, y: r.y, w: text.width, h: text.height } }];
-      const left = Math.min(r.x, r.x + (r.w - text.width) / 2);
-      const right = Math.max(r.x + r.w, r.x + (r.w + text.width) / 2);
-      return [{ name: text.text, rect: { x: left, y: r.y, w: right - left, h: r.h } }];
-    });
-    for (let a = 0; a < ink.length; a++) {
-      for (let b = a + 1; b < ink.length; b++) {
-        const shrink = (r: Rect): Rect => ({ x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1, h: r.h - 1 });
-        expect(
-          overlaps(shrink(ink[a]!.rect), shrink(ink[b]!.rect)),
-          `${t.name}: "${ink[a]!.name}" × "${ink[b]!.name}" no ${node.id}`,
-        ).toBe(false);
-      }
-    }
-  }
-}
-
-/** Os 12 cards da página Mais modos (M6 e M7), na ordem do `game`. */
-const MORE_MODES_CARDS: readonly ModeCard[] = [
-  { id: 'training', nameKey: 'mode.name.training', descKey: 'mode.desc.training' },
-  { id: 'warfare.domination', nameKey: 'mode.name.domination', descKey: 'mode.desc.domination' },
-  { id: 'gunGame', nameKey: 'mode.name.gunGame', descKey: 'mode.desc.gunGame' },
-  { id: 'infection', nameKey: 'mode.name.infection', descKey: 'mode.desc.infection' },
-  { id: 'juggernaut', nameKey: 'mode.name.juggernaut', descKey: 'mode.desc.juggernaut' },
-  { id: 'chaos', nameKey: 'mode.name.chaos', descKey: 'mode.desc.chaos' },
-  { id: 'paintball', nameKey: 'mode.name.paintball', descKey: 'mode.desc.paintball' },
-  { id: 'zombiesFortress', nameKey: 'mode.name.zombiesFortress', descKey: 'mode.desc.zombiesFortress' },
-  { id: 'zombiesArmed', nameKey: 'mode.name.zombiesArmed', descKey: 'mode.desc.zombiesArmed' },
-  { id: 'juggernautFixed', nameKey: 'mode.name.juggernautFixed', descKey: 'mode.desc.juggernautFixed' },
-  { id: 'strike', nameKey: 'mode.name.strike', descKey: 'mode.desc.strike' },
-  { id: 'royale', nameKey: 'mode.name.royale', descKey: 'mode.desc.royale' },
-];
-
-/**
- * M11 (consertos dos prints): os alvos em que o PC desenha a página Mais modos com o botão "Grande" (o `game` só o põe
- * com `profileHint === 'pc'`): a web sem toque (16:9 nas 3 escalas, o 640×360 e o 4:3) e o notebook com tela de toque
- * (que continua PC). O celular e o Switch não têm o botão: lá o card fica como antes (os testes acima).
- */
-const PC_TARGETS: readonly Target[] = [
-  ...WEB_TARGETS.filter((t) => t.minTarget === 0),
-  web('notebook de toque 1366×768 (DPR 1)', 1366, 768, 1, true),
-  web('notebook de toque 1920×1080 (DPR 1,5)', 1920, 1080, 1.5, true),
-];
-
-/**
- * M11 (fase 5): a página Mais modos como o PC a monta (`moreModesRoot` do `game`): o botão "Grande" no card do Bobo
- * Royale e o Aquário na linha do título.
- */
-function morePcScreen(): UiNode {
-  return modesScreen.build({
-    modes: MORE_MODES_CARDS.map((c) =>
-      c.id === 'royale' ? { ...c, extra: { id: 'royaleGrande', textKey: 'mode.extra.royaleGrande' } } : c,
-    ),
-    titleKey: 'modes.more.title',
-    headingExtra: {
-      kind: 'button',
-      id: 'watch',
-      text: { key: 'modes.watch.off' },
-      action: 'more:watch',
-      variant: 'secondary',
-    },
-  });
 }
 
 /**
@@ -585,7 +488,8 @@ describe('estouro de texto com o atlas real', () => {
     }
   });
 
-  it('menus da fase 4 (Novidades, Partida Rápida, Modos, Surpreenda-me): cabem nos 6 alvos e no Switch', () => {
+  // M13 (E): a Partida Rápida, os Modos e a Mais modos saíram (o hub e o briefing têm os testes deles, no `game`).
+  it('menus da fase 4 (Novidades, Surpreenda-me, Personalizada): cabem nos 6 alvos e no Switch', () => {
     const screens: UiNode[] = [
       // M2 (fase 5e): o card Conheça o Laboratório (o Jorge, com as regras).
       labIntroScreen.build({
@@ -603,87 +507,6 @@ describe('estouro de texto com o atlas real', () => {
         codename: 'Primeiro Bloco',
         items: NEWS_ITEMS,
         migrated: t('news.migrated', { n: 12 }),
-      }),
-      quickMatchScreen.build({
-        // Os valores mais longos de cada linha.
-        values: ['Todos contra todos', 'Construto', 'Pela vibe', '6 contra 6', 'Sem limite'],
-        groups: [
-          {
-            id: 'recent',
-            titleKey: 'quick.recent',
-            items: [{ label: '12 bots Pela vibe', caption: 'Todos contra todos · 10 min ou 25 abates' }],
-          },
-          {
-            id: 'factory',
-            titleKey: 'quick.factory',
-            items: [{ label: 'Imortais', caption: 'Times · 10 min ou 75 abates' }],
-          },
-        ],
-      }),
-      modesScreen.build({
-        modes: [
-          { id: 'warfare.tdm', nameKey: 'mode.name.warfare.tdm', descKey: 'mode.desc.warfare.tdm' },
-          { id: 'warfare.ffa', nameKey: 'mode.name.warfare.ffa', descKey: 'mode.desc.warfare.ffa' },
-          { id: 'training', nameKey: 'mode.name.training', descKey: 'mode.desc.training' },
-        ],
-      }),
-      // Os 6 cards de verdade (refino R3b): o Surpreenda-me e a Partida personalizada.
-      modesScreen.build({
-        modes: [
-          { id: 'warfare.tdm', nameKey: 'mode.name.warfare.tdm', descKey: 'mode.desc.warfare.tdm' },
-          { id: 'warfare.ffa', nameKey: 'mode.name.warfare.ffa', descKey: 'mode.desc.warfare.ffa' },
-          { id: 'zombies', nameKey: 'mode.name.zombies', descKey: 'mode.desc.zombies' },
-          { id: 'more', nameKey: 'mode.name.more', descKey: 'mode.desc.more' },
-          { id: 'surprise', nameKey: 'title.surprise', descKey: 'mode.desc.surprise' },
-          { id: 'custom', nameKey: 'mode.name.custom', descKey: 'mode.desc.custom' },
-        ],
-      }),
-      // M6 (fase 0): a página "Mais modos".
-      modesScreen.build({
-        modes: [
-          { id: 'training', nameKey: 'mode.name.training', descKey: 'mode.desc.training' },
-          { id: 'warfare.domination', nameKey: 'mode.name.domination', descKey: 'mode.desc.domination' },
-          { id: 'gunGame', nameKey: 'mode.name.gunGame', descKey: 'mode.desc.gunGame' },
-          { id: 'infection', nameKey: 'mode.name.infection', descKey: 'mode.desc.infection' },
-          // M6 e M7: os cards (a página inteira).
-          { id: 'juggernaut', nameKey: 'mode.name.juggernaut', descKey: 'mode.desc.juggernaut' },
-          { id: 'chaos', nameKey: 'mode.name.chaos', descKey: 'mode.desc.chaos' },
-          { id: 'paintball', nameKey: 'mode.name.paintball', descKey: 'mode.desc.paintball' },
-          { id: 'zombiesFortress', nameKey: 'mode.name.zombiesFortress', descKey: 'mode.desc.zombiesFortress' },
-          { id: 'zombiesArmed', nameKey: 'mode.name.zombiesArmed', descKey: 'mode.desc.zombiesArmed' },
-          { id: 'juggernautFixed', nameKey: 'mode.name.juggernautFixed', descKey: 'mode.desc.juggernautFixed' },
-          { id: 'strike', nameKey: 'mode.name.strike', descKey: 'mode.desc.strike' },
-          { id: 'royale', nameKey: 'mode.name.royale', descKey: 'mode.desc.royale' },
-        ],
-        titleKey: 'modes.more.title',
-        // M12 (fase 3): a linha de ajuda (o resumo do card com o foco; a mais comprida é a do Aquário).
-        help: 'Desligado: você joga. Ligado: só bots jogam; você assiste.',
-      }),
-      // M12 (fase 3): a mesma página no toque, sem as descrições (a linha de ajuda diz o que o card faz). Revisão: na
-      // variante do PC com toque (o Grande no card do Royale, que fica com a descrição) e com uma ajuda de 80 letras.
-      modesScreen.build({
-        modes: [
-          { id: 'training', nameKey: 'mode.name.training', descKey: 'mode.desc.training' },
-          { id: 'warfare.domination', nameKey: 'mode.name.domination', descKey: 'mode.desc.domination' },
-          { id: 'gunGame', nameKey: 'mode.name.gunGame', descKey: 'mode.desc.gunGame' },
-          { id: 'infection', nameKey: 'mode.name.infection', descKey: 'mode.desc.infection' },
-          { id: 'juggernaut', nameKey: 'mode.name.juggernaut', descKey: 'mode.desc.juggernaut' },
-          { id: 'chaos', nameKey: 'mode.name.chaos', descKey: 'mode.desc.chaos' },
-          { id: 'paintball', nameKey: 'mode.name.paintball', descKey: 'mode.desc.paintball' },
-          { id: 'zombiesFortress', nameKey: 'mode.name.zombiesFortress', descKey: 'mode.desc.zombiesFortress' },
-          { id: 'zombiesArmed', nameKey: 'mode.name.zombiesArmed', descKey: 'mode.desc.zombiesArmed' },
-          { id: 'juggernautFixed', nameKey: 'mode.name.juggernautFixed', descKey: 'mode.desc.juggernautFixed' },
-          { id: 'strike', nameKey: 'mode.name.strike', descKey: 'mode.desc.strike' },
-          {
-            id: 'royale',
-            nameKey: 'mode.name.royale',
-            descKey: 'mode.desc.royale',
-            extra: { id: 'royaleGrande', textKey: 'mode.extra.royaleGrande' },
-          },
-        ],
-        titleKey: 'modes.more.title',
-        help: 'Cada um vira o Jugg 1 vez. Juggernaut Fixo · Normal · 4 bobos · Construto · Armas no mapa',
-        bare: true,
       }),
       customMatchScreen.build({
         tabs: [
@@ -714,19 +537,14 @@ describe('estouro de texto com o atlas real', () => {
         lines: ['Bobo Warfare: Todos contra todos', 'Construto', 'Pela vibe', '10 bobos', '10 min ou 25 abates'],
       }),
     ];
-    // M12 (fase 3): a Mais modos com as descrições é a do mouse e do controle; a sem elas (`bare`), a do toque.
-    const moreDesk = screens.find((s) => JSON.stringify(s).includes('Desligado: você joga'));
-    const moreTouch = screens.find((s) => JSON.stringify(s).includes('Cada um vira o Jugg 1 vez. Juggernaut'));
-    expect(moreDesk !== undefined && moreTouch !== undefined).toBe(true);
     for (const t of [...WEB_TARGETS, ...SWITCH_TARGETS.slice(0, 2)]) {
       for (const tree of screens) {
-        if ((tree === moreDesk && t.minTarget > 0) || (tree === moreTouch && t.minTarget === 0)) continue;
         const layout = layoutFor(tree, t);
         expectNoOverflow(layout, t);
         expect(reachableScrolling(tree, t, layout.focusable[0]!.id!).size, `${t.name}: foco`).toBe(
           layout.focusable.length,
         );
-        // A fileira do canto (COMEÇAR) não encosta na lista nem nos atalhos.
+        // A fileira do canto (COMEÇAR) não encosta na lista.
         const rectOfId = (id: string): Rect | null => {
           const n = layout.byId.get(id);
           return n ? (layout.rects.get(n) ?? null) : null;
@@ -813,8 +631,6 @@ describe('estouro de texto com o atlas real', () => {
       room(true, t('online.team.any')),
       room(false, t('online.team.any')),
       room(false, null),
-      // M5 (fase 6a): a Partida da sala (os 6 cards dos Modos).
-      onlineMatchScreen.build(null),
       // M5 (fase 6b): o host no celular, com a partida cortada pelo teto da sala e um aviso por cima.
       onlineRoomScreen.build({
         code: 'WWWWW',
@@ -844,73 +660,6 @@ describe('estouro de texto com o atlas real', () => {
           if (text)
             expect(text.width, `${t.name}: name${i}`).toBeLessThanOrEqual(ONLINE_ROOM.nameW * layout.scale + 0.5);
         }
-      }
-    }
-  });
-
-  it('M5 (fase 6c): o texto de cada card dos Modos e da Partida da sala fica dentro do card', () => {
-    registerStrings(STRINGS_ONLINE_PT_BR);
-    const modes = modesScreen.build({
-      modes: [
-        { id: 'warfare.tdm', nameKey: 'mode.name.warfare.tdm', descKey: 'mode.desc.warfare.tdm' },
-        { id: 'warfare.ffa', nameKey: 'mode.name.warfare.ffa', descKey: 'mode.desc.warfare.ffa' },
-        { id: 'zombies', nameKey: 'mode.name.zombies', descKey: 'mode.desc.zombies' },
-        { id: 'more', nameKey: 'mode.name.more', descKey: 'mode.desc.more' },
-        { id: 'surprise', nameKey: 'title.surprise', descKey: 'mode.desc.surprise' },
-        { id: 'custom', nameKey: 'mode.name.custom', descKey: 'mode.desc.custom' },
-      ],
-    });
-    for (const t of [...WEB_TARGETS, ...SWITCH_TARGETS]) {
-      const more = modesScreen.build({
-        modes: [
-          { id: 'training', nameKey: 'mode.name.training', descKey: 'mode.desc.training' },
-          { id: 'warfare.domination', nameKey: 'mode.name.domination', descKey: 'mode.desc.domination' },
-          { id: 'gunGame', nameKey: 'mode.name.gunGame', descKey: 'mode.desc.gunGame' },
-          { id: 'infection', nameKey: 'mode.name.infection', descKey: 'mode.desc.infection' },
-          // M6 e M7: os cards (a página inteira).
-          { id: 'juggernaut', nameKey: 'mode.name.juggernaut', descKey: 'mode.desc.juggernaut' },
-          { id: 'chaos', nameKey: 'mode.name.chaos', descKey: 'mode.desc.chaos' },
-          { id: 'paintball', nameKey: 'mode.name.paintball', descKey: 'mode.desc.paintball' },
-          { id: 'zombiesFortress', nameKey: 'mode.name.zombiesFortress', descKey: 'mode.desc.zombiesFortress' },
-          { id: 'zombiesArmed', nameKey: 'mode.name.zombiesArmed', descKey: 'mode.desc.zombiesArmed' },
-          { id: 'juggernautFixed', nameKey: 'mode.name.juggernautFixed', descKey: 'mode.desc.juggernautFixed' },
-          { id: 'strike', nameKey: 'mode.name.strike', descKey: 'mode.desc.strike' },
-          { id: 'royale', nameKey: 'mode.name.royale', descKey: 'mode.desc.royale' },
-        ],
-        titleKey: 'modes.more.title',
-      });
-      for (const tree of [modes, more, onlineMatchScreen.build(null)]) expectCardsFit(layoutFor(tree, t), t);
-    }
-  });
-
-  it('M11 (consertos dos prints): o card do Bobo Royale do PC cabe inteiro, sem tocar o nome, e o D-pad chega nele', () => {
-    registerStrings(STRINGS_ONLINE_PT_BR);
-    // A página Mais modos (cards estreitos: o "Grande" na linha da descrição) e a Partida da sala com o host no PC
-    // (cards largos: na linha do nome, à direita).
-    const pages = [
-      { name: 'Mais modos', tree: morePcScreen(), toGrande: 'down', back: 'up' },
-      { name: 'Partida da sala', tree: onlineMatchScreen.build({ pcHost: true }), toGrande: 'right', back: 'left' },
-    ] as const;
-    for (const page of pages) {
-      for (const t of PC_TARGETS) {
-        const where = `${page.name}, ${t.name}`;
-        const layout = layoutFor(page.tree, t);
-        expectNoOverflow(layout, t);
-        expectCardsFit(layout, t);
-        const rectOf = (id: string): Rect => layout.rects.get(layout.byId.get(id)!)!;
-        const card = rectOf('card:royale');
-        const grande = rectOf('mode:royaleGrande');
-        // O "Grande" mora dentro do card, com o alvo de toque mínimo.
-        expect(grande.x, where).toBeGreaterThanOrEqual(card.x);
-        expect(grande.x + grande.w, where).toBeLessThanOrEqual(card.x + card.w);
-        expect(grande.y + grande.h, where).toBeLessThanOrEqual(card.y + card.h);
-        expect(Math.min(grande.w, grande.h), where).toBeGreaterThanOrEqual(t.minTarget);
-        // O card não passa da área útil (na Mais modos ele ficou mais alto).
-        expect(card.y + card.h, where).toBeLessThanOrEqual(layout.content.y + layout.content.h + 1);
-        // Pelo D-pad: do Bobo Royale para o Grande e de volta.
-        expect(moveFocus(layout, 'mode:royale', page.toGrande), where).toBe('mode:royaleGrande');
-        expect(moveFocus(layout, 'mode:royaleGrande', page.back), where).toBe('mode:royale');
-        expect(reachable(layout, layout.focusable[0]!.id!).size, where).toBe(layout.focusable.length);
       }
     }
   });

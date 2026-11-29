@@ -87,6 +87,8 @@ export interface BriefingState {
   readonly custom: boolean;
   readonly hints: readonly HubHint[];
   readonly metrics: BriefingMetrics;
+  /** M13 (E): o texto do COMEÇAR (a sala do Online: "Usar na sala"; padrão "Começar"). */
+  readonly startLabel?: TextContent;
 }
 
 export interface BriefingMetrics extends HubFrame {
@@ -306,7 +308,7 @@ export function briefingTree(state: BriefingState): UiNode {
           button(BRIEF_ACTION.back, { key: 'menu.back' }),
           ...(state.custom ? [button(BRIEF_ACTION.custom, { key: 'brief.custom' })] : []),
           ...(state.watch ? [button(BRIEF_ACTION.watch, { key: 'brief.watch' })] : []),
-          button(BRIEF_ACTION.start, { key: 'quick.start' }, true),
+          button(BRIEF_ACTION.start, state.startLabel ?? { key: 'quick.start' }, true),
         ],
       },
     ],
