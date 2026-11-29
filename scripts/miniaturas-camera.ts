@@ -50,7 +50,7 @@ export function loadMapSolid(root: string, map: string): MapSolid {
 }
 
 /** O raio de (x0..) a (x1..) passa sem bloco opaco (amostras a cada 10 cm; os últimos 30 cm não contam). */
-function clear(m: MapSolid, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+export function clear(m: MapSolid, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
   const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
   const n = Math.max(1, Math.floor((len - 0.3) / 0.1));
   for (let i = 1; i <= n; i++) {
@@ -141,7 +141,10 @@ export function framings(m: MapSolid, live: readonly SceneActor[], focus: readon
           // O tamanho no quadro: a altura do bobo (1,8 m) sobre a altura do quadro àquela distância.
           const size = Math.min(1, 1.8 / (2 * d * Math.tan((fov * Math.PI) / 360)) / 0.35);
           const inFocus = focus.includes(c);
-          score += (inFocus ? 3 : 1) * vis * (0.3 + size) * (1.2 - f * 0.4);
+          // 2ª passada: de frente ou de 3/4 vale mais que de nuca (a miniatura precisa da cara dos bobos).
+          const facing =
+            (-Math.sin(c.yaw) * (x - c.x) - Math.cos(c.yaw) * (z - c.z)) / Math.max(0.1, Math.hypot(x - c.x, z - c.z));
+          score += (inFocus ? 3 : 1) * vis * (0.3 + size) * (1.2 - f * 0.4) * (0.55 + 0.45 * Math.max(0, facing));
           seen++;
           if (inFocus) hit++;
         }

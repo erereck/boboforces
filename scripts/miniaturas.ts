@@ -6,9 +6,12 @@
 // (`capturas.json`: o hash do mapa e da tomada). Depois: `npm run thumbgen`.
 //
 // Uso: npm run build && node scripts/miniaturas.ts [ids ou prefixos…] [--explorar] [--saida <pasta>]
-//   sem ids = todas; `mode:` = todas as de modo. `--explorar` grava também a vista de cima no tick e os bobos vivos
-//   (posição, time) em <saida>/explorar/, para escolher a câmera. Nada aqui abre janela nem som.
-import { mkdirSync, writeFileSync } from 'node:fs';
+//   sem ids = todas; `mode:` = todas as de modo (um id inteiro pega só ele). `--explorar` grava também a vista de cima
+//   no tick e os bobos vivos (posição, time) em <saida>/explorar/, para escolher a câmera. Nada aqui abre janela nem som.
+//   Para afinar (nada disso grava miniatura): `--varrer de:até:passo` (com `--foco t<n>`, `--perto x,z` e `--todos`),
+//   `--tentar <arquivo.json>` (poses à mão em um ou mais ticks, o print grande e o de 168×84 lado a lado) e
+//   `--semente n` (a mesma tomada com outra partida, só com `--varrer`/`--tentar`).
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { decodePng, encodePng, MATCH_RECIPE_FORMAT } from '@boboforces/format';
@@ -21,6 +24,7 @@ import {
   type PageWindow,
 } from '../apps/web/scripts/edge.ts';
 import {
+  aim,
   THUMB_SHOT_HEIGHT,
   THUMB_SHOT_SCALE,
   THUMB_SHOT_WIDTH,
@@ -30,7 +34,7 @@ import {
   type ThumbShot,
 } from '../assets-src/ui/miniaturas.ts';
 import { downscaleBox } from '../tools/thumbgen/src/image.ts';
-import { duelCandidates, framings, loadMapSolid } from './miniaturas-camera.ts';
+import { clear, duelCandidates, framings, loadMapSolid } from './miniaturas-camera.ts';
 import {
   CAPTURES_PATH,
   formatCaptures,
@@ -63,17 +67,55 @@ const focusAt = args.indexOf('--foco');
 const focusTeam = focusAt >= 0 ? Number(args[focusAt + 1]!.replace('t', '')) : null;
 const nearAt = args.indexOf('--perto');
 const near = nearAt >= 0 ? (args[nearAt + 1]!.split(',').map(Number) as unknown as readonly [number, number]) : null;
+const tryAt = args.indexOf('--tentar');
+const tries = tryAt >= 0 ? readTries(args[tryAt + 1]!) : null;
+// `--semente n` (só com `--varrer` ou `--tentar`, que não gravam miniatura): a mesma tomada com outra partida.
+const seedAt = args.indexOf('--semente');
+const seedOverride = seedAt >= 0 ? Number(args[seedAt + 1]!) : null;
+if (seedOverride !== null && sweep === null && tries === null) {
+  console.error('--semente só vale com --varrer ou --tentar (a miniatura usa a semente da tomada)');
+  process.exit(1);
+}
 const filters = args.filter(
-  (a, i) => !a.startsWith('--') && !['--saida', '--varrer', '--perto', '--foco'].includes(args[i - 1] ?? ''),
+  (a, i) =>
+    !a.startsWith('--') &&
+    !['--saida', '--varrer', '--perto', '--foco', '--tentar', '--semente'].includes(args[i - 1] ?? ''),
 );
-const shots = THUMB_SHOTS.filter((s) => filters.length === 0 || filters.some((f) => s.id === f || s.id.startsWith(f)));
+// Um id inteiro pega só ele (`mode:juggernaut` não leva o `mode:juggernautFixed`); o resto é prefixo (`mode:`).
+const exactIds = new Set(THUMB_SHOTS.map((s) => s.id));
+const shots = THUMB_SHOTS.filter(
+  (s) => filters.length === 0 || filters.some((f) => s.id === f || (!exactIds.has(f) && s.id.startsWith(f))),
+);
 if (shots.length === 0) {
   console.error(`nenhuma tomada casa com ${filters.join(' ')}`);
   process.exit(1);
 }
 mkdirSync(outDir, { recursive: true });
 mkdirSync(SHOTS_DIR, { recursive: true });
-if (explore) mkdirSync(join(outDir, 'explorar'), { recursive: true });
+if (explore || tries !== null) mkdirSync(join(outDir, 'explorar'), { recursive: true });
+
+/**
+ * `--tentar <arquivo.json>` (2ª passada, para afinar à mão): `{ "tick"?: n, "ticks"?: [n…], "poses": [...] }`, cada
+ * pose um `ThumbPose` ou `[x, y, z, tx, ty, tz, fov]` (o `aim`). Congela no tick pedido (ou no da tomada; com `ticks`,
+ * em cada um, em ordem crescente), põe cada pose e grava o print grande e a 168×84 em
+ * `<saida>/explorar/<arquivo>-t<k>[-mini].png`; nada vai para as miniaturas nem para a trava.
+ */
+interface TryList {
+  readonly ticks: readonly number[];
+  readonly poses: readonly ThumbPose[];
+}
+function readTries(path: string): TryList {
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as {
+    tick?: number;
+    ticks?: readonly number[];
+    poses: readonly (ThumbPose | number[])[];
+  };
+  const poses = raw.poses.map((p) =>
+    Array.isArray(p) ? aim(p[0]!, p[1]!, p[2]!, p[3]!, p[4]!, p[5]!, p[6] ?? 55) : p,
+  );
+  const ticks = [...(raw.ticks ?? (raw.tick !== undefined ? [raw.tick] : []))].sort((a, b) => a - b);
+  return { ticks, poses };
+}
 
 /** Quem já jogou (sem as dicas de primeira vez) e a qualidade Alta fixa (o print não depende da GPU da máquina). */
 function seedStorage(): void {
@@ -108,14 +150,15 @@ function seedStorage(): void {
 async function shoot(page: Page, shot: ThumbShot): Promise<{ big: Buffer; info: string } | null> {
   await page.goto(server.url);
   await waitForTitle(page, 60_000);
-  const recipe = { format: MATCH_RECIPE_FORMAT, seed: shot.seed, ...shot.recipe };
+  const seed = seedOverride ?? shot.seed;
+  const recipe = { format: MATCH_RECIPE_FORMAT, seed, ...shot.recipe };
   const started = await page.evaluate(
-    ([r, spectate, seed]) =>
+    ([r, spectate, s]) =>
       (window as unknown as HookWindow).__bfDebug?.playForPrint(r, {
         spectate: spectate as boolean,
-        seed: seed as number,
+        seed: s as number,
       }) ?? false,
-    [recipe, shot.spectate !== false, shot.seed] as const,
+    [recipe, shot.spectate !== false, seed] as const,
   );
   if (!started) throw new Error('o playForPrint recusou (fora do título?)');
   // O gancho existe assim que a partida é criada (na pré-rodada, antes do 1º tick): o pedido chega antes do tick.
@@ -131,14 +174,15 @@ async function shoot(page: Page, shot: ThumbShot): Promise<{ big: Buffer; info: 
     { timeout: 120_000, polling: 100 },
   );
   if (sweep !== null) {
-    await sweepTicks(page, sweep, shot.recipe.map);
+    await sweepTicks(page, sweep, shot.recipe.map, shot.recipe.teams.length);
     return null;
   }
+  const wantTick = tries?.ticks[0] ?? shot.tick;
   const tick = await page.evaluate(
     (t) => (window as unknown as HookWindow).__bfDebug!.print!.freezeAtTick(t, 16),
-    shot.tick,
+    wantTick,
   );
-  if (tick !== shot.tick) throw new Error(`congelou no tick ${tick}, não no ${shot.tick}`);
+  if (tick !== wantTick) throw new Error(`congelou no tick ${tick}, não no ${wantTick}`);
   await page.evaluate(
     ([s, pose]) => {
       const p = (window as unknown as HookWindow).__bfDebug!.print!;
@@ -167,9 +211,50 @@ async function shoot(page: Page, shot: ThumbShot): Promise<{ big: Buffer; info: 
     ] as const,
   );
   await settle(page);
+  if (tries !== null) {
+    for (const [n, t] of (tries.ticks.length > 0 ? tries.ticks : [shot.tick]).entries()) {
+      if (n > 0) {
+        await page.evaluate((x) => (window as unknown as HookWindow).__bfDebug!.print!.freezeAtTick(x, 16), t);
+      }
+      const live = (await page.evaluate(() => (window as unknown as HookWindow).__bfDebug!.actors())).filter(
+        (a) => (a.flags & 128) === 0,
+      );
+      const list = live.map((a) => `${a.kind === 6 ? 'z' : 't' + a.team}@${a.x.toFixed(1)},${a.z.toFixed(1)}`);
+      console.log(`  tick ${t}: ${list.join(' ')}`);
+      await tryPoses(page, shot, tries.poses, n * tries.poses.length, t);
+    }
+    return null;
+  }
   const big = await page.screenshot({ type: 'png' });
   const info = explore ? await exploreShot(page, shot) : '';
   return { big, info };
+}
+
+/** `--tentar`: cada pose da lista, o print grande e a miniatura (a leitura de verdade é a de 168×84). */
+async function tryPoses(
+  page: Page,
+  shot: ThumbShot,
+  poses: readonly ThumbPose[],
+  first: number,
+  tick: number,
+): Promise<void> {
+  const base = thumbFileName(shot.id).replace('.png', '');
+  for (const [j, p] of poses.entries()) {
+    const k = first + j;
+    await page.evaluate(
+      ([q, group]) => {
+        const print = (window as unknown as HookWindow).__bfDebug!.print!;
+        print.setCameraPose(q.x, q.y, q.z, q.yaw, q.pitch, q.fovYDeg, group ?? undefined);
+      },
+      [p, shot.mannequinGroup ?? null] as const,
+    );
+    await settle(page);
+    const big = await page.screenshot({ type: 'png' });
+    writeFileSync(join(outDir, 'explorar', `${base}-t${k}.png`), big);
+    const small = downscaleBox(decodePng(new Uint8Array(big)), THUMB_SHOT_SCALE);
+    writeFileSync(join(outDir, 'explorar', `${base}-t${k}-mini.png`), encodePng(small, { dropOpaqueAlpha: true }));
+    console.log(`  t${k} (tick ${tick}): ${JSON.stringify(round(p))}`);
+  }
 }
 
 /** Espera a cena estável (`readyForPrint`) e mais alguns frames desenhados (as skins sob demanda dos manequins). */
@@ -254,6 +339,7 @@ async function sweepTicks(
   page: Page,
   [from, to, step]: readonly [number, number, number],
   sweepMap: string,
+  shotTeams?: number,
 ): Promise<void> {
   let sweepSolid: ReturnType<typeof loadMapSolid> | null = null;
   const found: { tick: number; score: number; text: string }[] = [];
@@ -270,7 +356,13 @@ async function sweepTicks(
         let roof = false;
         for (let h = 2.5; h < 8 && !roof; h += 0.5) roof = solid.solid(one.x, one.y + h, one.z);
         if (roof) continue;
-        const crowd = live.filter((c) => c !== one && Math.hypot(c.x - one.x, c.z - one.z) < 12).length;
+        // 2ª passada: só conta quem o assunto vê (raio livre de peito a peito); parede no meio não é cerco.
+        const crowd = live.filter(
+          (c) =>
+            c !== one &&
+            Math.hypot(c.x - one.x, c.z - one.z) < 12 &&
+            clear(solid, one.x, one.y + 1.1, one.z, c.x, c.y + 1.1, c.z),
+        ).length;
         if (crowd > 0) {
           const where = `${one.x.toFixed(1)},${one.y.toFixed(1)},${one.z.toFixed(1)}`;
           found.push({ tick: t, score: crowd, text: `${crowd} perto do t${focusTeam} em ${where}` });
@@ -282,7 +374,11 @@ async function sweepTicks(
       // `--perto x,z`: quantos bobos a até 9 m do ponto (o lugar da tomada já escolhido).
       const here = live.filter((c) => Math.hypot(c.x - near[0], c.z - near[1]) < 9);
       if (here.length > 0) {
-        const where = here.map((c) => `t${c.team}@${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}`).join(' ');
+        const where = here
+          .map(
+            (c) => `t${c.team}${(c.flags & 2) !== 0 ? 'c' : ''}@${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}`,
+          )
+          .join(' ');
         found.push({ tick: t, score: here.length, text: `${here.length} perto: ${where}` });
       }
       continue;
@@ -292,17 +388,23 @@ async function sweepTicks(
     const [a, b] = duels[0]!;
     const mx = (a.x + b.x) / 2;
     const mz = (a.z + b.z) / 2;
-    const crowd = live.filter((c) => Math.hypot(c.x - mx, c.z - mz) < 10).length;
+    const around = live.filter((c) => Math.hypot(c.x - mx, c.z - mz) < 10);
+    const crowd = around.length;
+    // 2ª passada: com 3 ou mais times (o Sandbox), quantas cores diferentes estão na briga pesa mais que a multidão.
+    const colors = new Set(around.map((c) => c.team)).size;
+    const many = (shotTeams ?? 0) >= 3;
     found.push({
       tick: t,
-      score: crowd + duels.length * 0.2,
-      text: `${duels.length} duelos, ${crowd} perto do 1º (${mx.toFixed(1)}, ${mz.toFixed(1)})`,
+      score: crowd + duels.length * 0.2 + (many ? colors * 3 : 0),
+      text: `${duels.length} duelos, ${crowd} perto do 1º (${mx.toFixed(1)}, ${mz.toFixed(1)})${many ? `, ${colors} cores` : ''}`,
     });
   }
-  found.sort((p, q) => q.score - p.score);
+  // `--todos`: a faixa inteira na ordem dos ticks (a linha do tempo); senão, os 8 melhores.
+  const all = args.includes('--todos');
+  if (!all) found.sort((p, q) => q.score - p.score);
   console.log(
     `  varredura: ${found
-      .slice(0, 8)
+      .slice(0, all ? found.length : 8)
       .map((f) => `tick ${f.tick}: ${f.text}`)
       .join('\n             ')}`,
   );
@@ -397,7 +499,7 @@ try {
     try {
       const shotResult = await shoot(page, shot);
       if (shotResult === null) {
-        console.log(`ok ${shot.id} (só a varredura, sem print)`);
+        console.log(`ok ${shot.id} (${tries !== null ? 'só as tentativas' : 'só a varredura'}, sem print)`);
         continue;
       }
       const { big, info } = shotResult;

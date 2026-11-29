@@ -107,21 +107,25 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
     camera: { x: 28.53, y: 2.9, z: 31.05, yaw: -1.571, pitch: -0.075, fovYDeg: 62 },
   },
   {
+    // 2ª passada: do Porto (as vielas de contêiner isolam cada bobo; a largada do FFA mudou na fase 12) para o
+    // Construto com 16: a briga embolada, um bobo estourando em confete, cada um com a sua farda (sem cor de time).
     id: 'mode:warfare.ffa',
-    about: 'Todos contra todos: cada bobo por si na praça do Porto de Contêineres.',
+    about: 'Todos contra todos: a briga embolada no Construto, cada bobo com a sua farda, um estourando em confete.',
     recipe: {
       mode: 'warfare.ffa',
-      map: 'port',
+      map: 'construto',
       match: { timeLimitS: 600, scoreLimit: 30 },
-      teams: [{ bots: [bots(10)] }],
+      teams: [{ bots: [bots(16)] }],
     },
     seed: 12,
-    tick: 2640,
-    camera: { x: 53.42, y: 6.9, z: 45.43, yaw: -2.435, pitch: -0.116, fovYDeg: 55 },
+    tick: 1800,
+    camera: { x: 34.3, y: 4.6, z: 20.8, yaw: 3.1416, pitch: -0.25, fovYDeg: 62 },
   },
   {
+    // 2ª passada: a Base mudou na fase 12 e a partida andou diferente; o zumbi que entrou pela janela, de frente
+    // para o bobo que atira nele.
     id: 'mode:zombies',
-    about: 'Bobo Zombies: a horda verde chegando nos bobos, de noite, na Base Abandonada.',
+    about: 'Bobo Zombies: o zumbi verde que entrou pela janela e o bobo atirando nele, de noite, na Base Abandonada.',
     recipe: {
       mode: 'zombies',
       map: 'base',
@@ -129,8 +133,8 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
       teams: [{ bots: [bots(4)] }],
     },
     seed: 13,
-    tick: 3360,
-    camera: aim(22.4, 3.3, 39.9, 22.5, 1.5, 28.5, 52),
+    tick: 3990,
+    camera: aim(27.5, 2.0, 36.5, 22.4, 1.8, 32.5, 40),
   },
   {
     id: 'mode:training',
@@ -212,8 +216,10 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
     ],
   },
   {
+    // 2ª passada: o Jugg (azul, a Big Brrt na mão) de frente, levando tiro de dois caçadores, em teleobjetiva para
+    // ele encher o quadro; a câmera de antes mostrava um bobo sozinho de longe.
     id: 'mode:juggernaut',
-    about: 'Juggernaut: o bobo gigante blindado no meio, todos atirando nele.',
+    about: 'Juggernaut: o Jugg de frente com a Big Brrt, os caçadores atirando nele.',
     recipe: {
       name: 'Juggernaut',
       mode: 'juggernaut',
@@ -222,27 +228,37 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
       teams: [{ bots: [bots(10)] }, { bots: [] }],
     },
     seed: 18,
-    tick: 780,
-    camera: { x: 44.29, y: 3.4, z: 40.47, yaw: -0.995, pitch: -0.159, fovYDeg: 55 },
+    tick: 1120,
+    camera: aim(50.5, 1.9, 34.0, 47.0, 1.9, 40.0, 34),
   },
   {
+    // 2ª passada: encenado na vitrine (a partida real do 1 contra 3 espalha os quatro pelo Construto). O Jugg em
+    // primeiro plano, grande, com a Big Brrt, e os três caçadores mirando nele.
     id: 'mode:juggernautFixed',
-    about: 'Jugg Fixo: um Juggernaut contra três, no Construto.',
+    about: 'Jugg Fixo: o Jugg grande na frente, três caçadores mirando nele.',
     recipe: {
       name: 'Juggernaut Fixo',
-      mode: 'juggernaut',
+      mode: 'warfare.tdm',
       map: 'construto',
       match: { timeLimitS: 0, scoreLimit: 0 },
-      juggernaut: { variant: 'fixed' },
-      teams: [{ bots: [bots(4)] }, { bots: [] }],
+      teams: [{ bots: [] }, { bots: [] }],
     },
     seed: 19,
-    tick: 2040,
-    camera: { x: 29.92, y: 3.4, z: 32.04, yaw: -0.098, pitch: -0.176, fovYDeg: 55 },
+    tick: 90,
+    camera: aim(32.6, 1.4, 59.4, 28.4, 1.7, 61.8, 48),
+    mannequins: [
+      { name: 'vitrine:6', look: 'classico', team: 1, pose: 'aim', weapon: 'big-brrt', expression: 2, turnDeg: 35 },
+      { name: 'vitrine:5', look: 'classico', team: 0, pose: 'crouch', weapon: 'shotgun', expression: 1, turnDeg: -60 },
+      { name: 'vitrine:4', look: 'blackpower', team: 0, pose: 'aim', weapon: 'rifle', expression: 1, turnDeg: -60 },
+      { name: 'vitrine:3', look: 'trancas', team: 0, pose: 'aim', weapon: 'smg', expression: 1, turnDeg: -55 },
+      { name: 'vitrine:2', look: 'sardento', team: 0, pose: 'aim', weapon: 'pistol', expression: 3, turnDeg: -50 },
+      { name: 'vitrine:1', look: 'moicano', team: 0, pose: 'crouch', weapon: 'sniper', expression: 1, turnDeg: -45 },
+    ],
   },
   {
+    // 2ª passada: a Lua mudou na fase 12 (o corrimão das rampas) e a partida andou diferente; dois cabeções de frente.
     id: 'mode:chaos',
-    about: 'Bobo Chaos: a Estação Lunar com a gravidade da Lua, bobos no alto do pulo.',
+    about: 'Bobo Chaos: dois bobos cabeções de frente no meio da briga, na Estação Lunar.',
     recipe: {
       name: 'Bobo Chaos',
       mode: 'warfare.tdm',
@@ -252,8 +268,8 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
       teams: [{ bots: [bots(5)] }, { bots: [bots(5)] }],
     },
     seed: 20,
-    tick: 3420,
-    camera: { x: 22.43, y: 3.9, z: 38.07, yaw: -2.356, pitch: -0.138, fovYDeg: 62 },
+    tick: 3180,
+    camera: aim(38.5, 3.9, 37.8, 38.0, 3.3, 43.2, 55),
   },
   {
     id: 'mode:paintball',
@@ -288,8 +304,10 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
     camera: { x: 62.28, y: 2.9, z: 77.14, yaw: -1.963, pitch: -0.088, fovYDeg: 62 },
   },
   {
+    // 2ª passada: a Base mudou na fase 12 (a sala da tomada ficou vazia); o soldado da horda avançando sobre os bobos
+    // entrincheirados no pátio, ao entardecer.
     id: 'mode:zombiesArmed',
-    about: 'Horda Armada: soldados entrando pelas janelas da Base Abandonada.',
+    about: 'Horda Armada: o soldado da horda avançando sobre os bobos entrincheirados, ao entardecer, na Base.',
     recipe: {
       name: 'Bobo Zombies: Horda Armada',
       mode: 'zombies',
@@ -300,12 +318,14 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
     },
     seed: 23,
     timeOfDay: 'dusk',
-    tick: 1680,
-    camera: { x: 45.75, y: 2.9, z: 54.92, yaw: 0.393, pitch: -0.221, fovYDeg: 45 },
+    tick: 1410,
+    camera: aim(40.5, 2.2, 34.0, 45.5, 1.8, 37.0, 46),
   },
   {
+    // 2ª passada: a Boom Box plantada no sítio B em primeiro plano e os atacantes de frente guardando (antes, as nucas
+    // da fila na porta). O tick cai numa rodada adiante, logo depois de plantar (o atacante agachado no sítio).
     id: 'mode:strike',
-    about: 'BoboStrike: 5 contra 5 na Base Bobo, a bomba e o sítio.',
+    about: 'BoboStrike: a Boom Box plantada no sítio B e os atacantes guardando, de frente.',
     recipe: {
       name: 'BoboStrike',
       mode: 'strike',
@@ -313,8 +333,8 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
       teams: [{ bots: [bots(5)] }, { bots: [bots(5)] }],
     },
     seed: 24,
-    tick: 1560,
-    camera: { x: 32.02, y: 3.4, z: 18.6, yaw: 1.458, pitch: -0.111, fovYDeg: 55 },
+    tick: 7770,
+    camera: aim(55.2, 1.4, 17.2, 57.4, 1.6, 12.8, 52),
   },
   {
     id: 'mode:royale',
@@ -349,26 +369,43 @@ export const THUMB_SHOTS: readonly ThumbShot[] = [
     zone: [200, 205, 60],
   },
   {
+    // 2ª passada: encenado na vitrine (na partida real os 4 times se espalham e nunca cabem juntos num quadro): seis
+    // bobos das 4 cores do Sandbox, em pares mirando um no outro, numa vista de 3/4 diferente da do Sofá.
     id: 'mode:sandbox',
-    about: 'Bobo Sandbox: quatro times de cores diferentes na mesma arena.',
+    about: 'Bobo Sandbox: as quatro cores de time brigando juntas, todo mundo mirando em alguém.',
     recipe: {
       mode: 'sandbox',
       map: 'construto',
-      match: { timeLimitS: 600, scoreLimit: 75 },
-      sandbox: { objective: 'points' },
-      teams: [{ bots: [bots(4)] }, { bots: [bots(4)] }, { bots: [bots(4)] }, { bots: [bots(4)] }],
+      match: { timeLimitS: 0, scoreLimit: 0 },
+      sandbox: { objective: 'none' },
+      teams: [{ bots: [] }, { bots: [] }, { bots: [] }, { bots: [] }],
     },
     seed: 27,
-    tick: 840,
-    camera: { x: 53.85, y: 5, z: 29.56, yaw: 1.963, pitch: -0.201, fovYDeg: 62 },
+    tick: 90,
+    camera: aim(24.5, 2.4, 57.0, 28.2, 1.4, 61.8, 46),
+    mannequins: [
+      { name: 'vitrine:1', look: 'classico', team: 0, pose: 'aim', weapon: 'rifle', expression: 1, turnDeg: -65 },
+      { name: 'vitrine:2', look: 'blackpower', team: 1, pose: 'aim', weapon: 'smg', expression: 2, turnDeg: 65 },
+      { name: 'vitrine:3', look: 'sardento', team: 2, pose: 'crouch', weapon: 'shotgun', expression: 1, turnDeg: -60 },
+      { name: 'vitrine:4', look: 'trancas', team: 3, pose: 'aim', weapon: 'pistol', expression: 2, turnDeg: 60 },
+      { name: 'vitrine:5', look: 'dreads', team: 1, pose: 'aim', weapon: 'lmg', expression: 1, turnDeg: -60 },
+      { name: 'vitrine:6', look: 'bandana', team: 2, pose: 'aim', weapon: 'sniper', expression: 2, turnDeg: 65 },
+    ],
   },
 
   // ---------- mapas (a vista que reconhece o lugar) ----------
-  mapShot('construto', 'O Construto: o pátio, os galpões e os setores.', aim(74, 16, 6, 40, 1, 40, 55)),
+  // 2ª passada: mais baixo, do nordeste: o prédio de tijolo, a torre do meio e as ruas de faixa amarela (do alto era
+  // um labirinto cinza).
+  mapShot(
+    'construto',
+    'O Construto: o prédio de tijolo, a torre e as ruas de faixa amarela.',
+    aim(68, 11, 26, 44, 2, 42, 55),
+  ),
   mapShot('ringue', 'O Ringue: o tablado no meio da arena e as baias.', aim(24, 13, 46, 24, 1, 22)),
   mapShot('posto', 'O Posto Avançado ao entardecer.', aim(24, 16, 44, 24, 1, 22)),
   mapShot('base', 'A Base Abandonada à noite, com as luzes.', aim(34, 18, 62, 34, 1, 34, 50)),
-  mapShot('airbase', 'A Base Bobo: os hangares e a pista.', aim(36, 6.5, 65, 36, 2.5, 28, 55)),
+  // 2ª passada: a boca do hangar A acesa (o corredor de cima era só telhado cinza).
+  mapShot('airbase', 'A Base Bobo: a boca do hangar, aceso por dentro.', aim(15, 4.5, 30, 15, 2.6, 12, 62)),
   mapShot('island', 'A Ilha Tropical: a vila, a praia e o farol.', aim(100, 12, 158, 100, 3, 124), 140),
   mapShot('construction', 'O Canteiro de Obras: o prédio em obra e o guindaste.', aim(74, 24, 86, 40, 3, 42)),
   mapShot('port', 'O Porto de Contêineres: as pilhas coloridas e o cais.', aim(20, 20, 78, 48, 4.5, 45, 50)),

@@ -567,6 +567,39 @@ do código do M11 (`1088241`), alternando, nas mesmas condições (`local/m11/me
   quadros ou 0,5 s); o item 15 do T0 conta à parte as travadas da cortina (`travadas_cortina`). Medir no console.
 - **O menu da web:** 338,7 KB de 350 (o logo em blocos e as entradas animadas, +2,3 KB; a HUD, o som e a mira, +1,4 KB).
 
+## 1v. O que o M13 (os menus e mais refino) pôs no download e na partida (29/11/2026, 0.0.1 local, i5-12450H)
+
+O `size-check` depois de cada junção (o portão de cada fase, no `main`):
+
+| Junção | Menu da web (teto 350) | Primeira partida (teto 1.000) |
+|---|---|---|
+| Fim do M12 (`ad1ef89`) | 338,7 KB | 947,2 KB |
+| Fase 3, o hub e o briefing (no `editors`) | 338,7 | 957,1 |
+| Fase 6, o jogo junto | 339,3 | 963,1 |
+| Fases 4, 7, 1 e 2 (a casa, os editores, as miniaturas) | 344,1 | 979,6 |
+| Fases 5 e 8 (a partida se explica, a primeira hora) | 344,9 | 992,4 |
+| Fase 9, os menus no lugar (o `editors` sob demanda, AN7) | 343,2 | 946,0 |
+| Fase 10, a navegação | 344,9 | 948,3 |
+| Fase 11, o toque e a mira | 345,5 | 953,5 |
+| Fase 12, o mundo | 345,5 | 956,5 |
+
+- **As miniaturas** (fases 1 e 2): 36 em 4 páginas de 128 cores, 154,8 KB num grupo próprio sob demanda (teto 160),
+  fora do menu e da primeira partida; +2 MB de VRAM (as páginas no `TEXTURE_2D_ARRAY` da UI). `decodePng` ~3 ms por
+  página. A quantização com `RUN_SLACK` levou as páginas de 186 a 154 KB (PSNR 32,7–34,0 dB).
+- **O pedaço `editors`** (o hub, o briefing, a Personalizada, a Oficina, o Laboratório e o carregador das miniaturas):
+  44,6 KB; sob demanda desde a fase 9 (pedido com o menu parado 1,5 s e nenhuma cena carregando, ou na hora quando se
+  abre uma tela dele). Pela regra antiga a primeira partida estaria em ~1.001 KB no fim do M13.
+- **O `fill` das listas** (fase 10, no Node com JIT): o `layoutTree` da Personalizada 20,6 → 27,1 µs e o da Oficina 27,2
+  → 44,3 µs (a 2ª passada só mede de novo a coluna e os pais); refeito a cada passo do foco, não por quadro.
+- **O halo das luzes à noite** (fase 12): a montagem no Node, 1ª chamada / seguintes, Lua 12,4 / 5,0 ms, Fazenda 14,4 /
+  10,2 ms, Base 4,0 ms, Posto 1,4 ms (na pré-rodada, atrás da cortina). Bench Edge headless à noite (1 vista, 8 bots, 40
+  s), com / sem halo: Lua 25,9 / 24,9 draws por vista, 75.467 / 74.682 triângulos, CPU p50 1,2 / 3,1 ms; Fazenda 36,5 /
+  35,5 draws, 72.557 / 72.333 triângulos, CPU p50 2,8 / 2,9 ms (a CPU no ruído, com o PC carregado; o tempo de GPU não
+  se mede no headless). Continuam 7 programas. De dia, zero draw.
+- **A retícula** (fase 11): um raio na grade e o laço dos corpos por vista e por quadro, sem alocar.
+- **A sim:** as fases 5 (o golpe que não cruza parede, o empurrão de quem levanta), 11 (o Treino) e 12 (a largada) não
+  mexeram no custo por tick de forma mensurável no `golden.test`; nenhum bench de sim novo.
+
 ## 2. Frame no aparelho (painel F2)
 
 | Data | Build | Aparelho | Cena | Viewports | Bots | FPS p50/p90 | ms sim / IA / render / UI | Draw calls (por viewport) | Triângulos | Programas | Heap / maior pausa de GC | Observação |

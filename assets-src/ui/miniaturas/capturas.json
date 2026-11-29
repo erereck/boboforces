@@ -1,28 +1,28 @@
 {
   "dest:meu-bobo": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "102c18464f456259"
   },
   "dest:oficina": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "3bedbdf51fd7fbea"
   },
   "dest:online": {
     "map": "moonbase",
-    "mapHash": "e865a8f67254d521",
+    "mapHash": "09d615ef427f55ee",
     "shotHash": "3def2e9f20d63076"
   },
   "dest:sofa": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "d0b9c2631a7488e6"
   },
   "map:airbase": {
     "map": "airbase",
     "mapHash": "e8c557407e89424b",
-    "shotHash": "88bba4825645f2c6"
+    "shotHash": "80c92dca756051d9"
   },
   "map:archipelago": {
     "map": "archipelago",
@@ -31,7 +31,7 @@
   },
   "map:base": {
     "map": "base",
-    "mapHash": "c7e3665fa9aefb7b",
+    "mapHash": "dad99a1683ba7cbe",
     "shotHash": "061aa2fc55206155"
   },
   "map:construction": {
@@ -41,8 +41,8 @@
   },
   "map:construto": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
-    "shotHash": "31c7e6b20ae58594"
+    "mapHash": "68dd97c8818787ba",
+    "shotHash": "e312139b21616033"
   },
   "map:farm": {
     "map": "farm",
@@ -56,7 +56,7 @@
   },
   "map:moonbase": {
     "map": "moonbase",
-    "mapHash": "e865a8f67254d521",
+    "mapHash": "09d615ef427f55ee",
     "shotHash": "ddcb76b1f184db15"
   },
   "map:paint-hall": {
@@ -66,7 +66,7 @@
   },
   "map:port": {
     "map": "port",
-    "mapHash": "e7b066eca1e09407",
+    "mapHash": "aefad5ee26a1b426",
     "shotHash": "ba4691bd43ce7fe4"
   },
   "map:posto": {
@@ -81,28 +81,28 @@
   },
   "mode:chaos": {
     "map": "moonbase",
-    "mapHash": "e865a8f67254d521",
-    "shotHash": "e1eb60f57c89364b"
+    "mapHash": "09d615ef427f55ee",
+    "shotHash": "ae84bf8e43ced955"
   },
   "mode:gunGame": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "c5a99db8ac6e03a0"
   },
   "mode:infection": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "b953e8cb548bed9a"
   },
   "mode:juggernaut": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
-    "shotHash": "ec8c1642ffcef394"
+    "mapHash": "68dd97c8818787ba",
+    "shotHash": "328dc5355c3c7434"
   },
   "mode:juggernautFixed": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
-    "shotHash": "fb0533ff03639e86"
+    "mapHash": "68dd97c8818787ba",
+    "shotHash": "d17ddb6d87b31af6"
   },
   "mode:paintball": {
     "map": "paint-hall",
@@ -121,13 +121,13 @@
   },
   "mode:sandbox": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
-    "shotHash": "fd4ab5ec17052508"
+    "mapHash": "68dd97c8818787ba",
+    "shotHash": "9a56fb85e46c5bbc"
   },
   "mode:strike": {
     "map": "airbase",
     "mapHash": "e8c557407e89424b",
-    "shotHash": "665cfb928a3b12d0"
+    "shotHash": "8a729d6a5dc205f8"
   },
   "mode:training": {
     "map": "ringue",
@@ -136,28 +136,28 @@
   },
   "mode:warfare.domination": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "d85114c58fb896d2"
   },
   "mode:warfare.ffa": {
-    "map": "port",
-    "mapHash": "e7b066eca1e09407",
-    "shotHash": "8e36f3cbdf2eea9a"
+    "map": "construto",
+    "mapHash": "68dd97c8818787ba",
+    "shotHash": "dfc0b960ec6c19db"
   },
   "mode:warfare.tdm": {
     "map": "construto",
-    "mapHash": "353f1f44b68d9697",
+    "mapHash": "68dd97c8818787ba",
     "shotHash": "37725d39914f6f6a"
   },
   "mode:zombies": {
     "map": "base",
-    "mapHash": "c7e3665fa9aefb7b",
-    "shotHash": "21afc9eca66ebde3"
+    "mapHash": "dad99a1683ba7cbe",
+    "shotHash": "bfdfd2c1739f9dff"
   },
   "mode:zombiesArmed": {
     "map": "base",
-    "mapHash": "c7e3665fa9aefb7b",
-    "shotHash": "c627d9303642dc69"
+    "mapHash": "dad99a1683ba7cbe",
+    "shotHash": "365c14b33ba3913b"
   },
   "mode:zombiesFortress": {
     "map": "farm",

@@ -37,7 +37,9 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   (168×84, pixel nítido em qualquer escala): 36 imagens em 4 páginas de paleta (155 KB, baixadas depois do menu, sem
   atrasar o JOGAR; enquanto chegam, cada card mostra uma placa com o ícone da categoria no mesmo lugar, para nada
   pular), feitas por um roteiro que joga cada partida no Edge, congela no tick exato e posiciona a câmera, e que avisa
-  quando um mapa muda e a imagem envelhece.
+  quando um mapa muda e a imagem envelhece. Numa 2ª passada, as miniaturas foram refeitas para se entender cada modo
+  num relance (o Jugg com a Big Brrt, a Boom Box plantada no BoboStrike, as 4 cores do Sandbox, a briga do todos contra
+  todos) e acompanham os mapas novos do Construto, da Base, do Porto e da Lua.
 - **A partida se explica (fase 5):** a contagem diz o objetivo do modo; o BoboStrike começa com a pistola e diz se você
   ataca ou defende, a loja mostra o que você já tem; o Gun Game e o Todos contra todos mostram a sua posição e o próximo
   nível; o Infection avisa o 1º infectado e o último sobrevivente; o Zombies mostra "ONDA 3 DE 10", o último zumbi, a

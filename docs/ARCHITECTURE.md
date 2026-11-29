@@ -6342,6 +6342,15 @@ de chegada.
   miniaturas em 4 páginas, 154,8 KB. O Switch leva as páginas no RomFS pelo `runtime-assets.json` (o `bundle.ts` copia
   tudo dele; RomFS 8,13 MB). As 33 capturas de origem (168×84, RGB) somam ~800 KB no repositório e não vão para o build.
   Nenhum golden mudou.
+- **A 2ª passada (29/11/2026):** depois da fase 12, o `--check` acusou 19 miniaturas velhas; recapturadas, e afinadas de
+  novo onde a partida andou diferente com o mapa novo (Zombies tick 3990, Horda Armada 1410, Chaos 3180). As que liam
+  mal a 168×84 foram refeitas com os bobos de frente ou de 3/4: o Juggernaut mostra o Jugg com a Big Brrt em
+  teleobjetiva; o BoboStrike, a Boom Box plantada no sítio B com os atacantes; o TcT foi para o Construto com 16 (as
+  vielas do Porto isolam cada bobo); o Jugg Fixo e o Sandbox passaram a ser encenados na vitrine (a partida real os
+  espalha demais); o Construto e a Base Bobo ganharam vistas que reconhecem o lugar (o prédio de tijolo com a torre; a
+  boca do hangar acesa). O `scripts/miniaturas.ts` ganhou `--tentar`, `--semente` e `--todos`; o `--foco` só conta quem
+  o Jugg vê e o diretor de câmeras pesa a cara dos bobos. Grupo "Miniaturas da UI": 156,9 KB de 160. Pendente: a piscada
+  de dano congelada deixa o bobo branco (os ticks com ela foram evitados).
 
 
 
