@@ -44,8 +44,6 @@ import {
   drawLoadingScreen,
   drawTestScreen,
   drawTitleLogo,
-  loadingTipIndex,
-  loadingTipKey,
   CUSTOM_ACTION,
   CUSTOM_ROW_PREFIX,
   CUSTOM_SHARE_ROW,
@@ -78,6 +76,9 @@ import {
   TITLE_ACTION_TEST_PREFIX,
   t,
   titleScreen,
+  titleShowcaseKey,
+  titleFits,
+  spinTitle,
   testListScreen,
   TEST_LIST_ACTION,
   uiScale,
@@ -97,6 +98,17 @@ import { createMenuEntry } from './menu-entry.ts';
 import { createCustomDraft, startButtonHeld } from './menu-memory.ts';
 import type { SettingsFlow } from './settings-flow.ts';
 import { presetShortcut, presetSummary, rollSurprise } from './presets-ui.ts';
+import {
+  couchMatchView,
+  homeSummary,
+  createTitleHome,
+  fillLoading,
+  homeModeCount,
+  HOME_UPDATE,
+  HOME_MODE_ROWS,
+  HOME_MOSAIC,
+  HOME_POOL,
+} from './title-home.ts';
 import type { ShareFlow } from './share.ts';
 import type { WorkshopFlow } from './workshop.ts';
 import type { SurpriseFlow } from './surprise.ts';
@@ -488,19 +500,39 @@ export function startGame(deps: GameDeps): GameHandle {
    * os Modos dizem "Abrindo…" até ela abrir (`syncOpening`, 1x por frame).
    */
   let openingShown = false;
+  /**
+   * M13 (D): a casa: as últimas partidas que o aparelho roda (até 5; sem nenhuma, a de estreia), a do JOGAR (o ◀ ▶), o
+   * foco que a vitrine segue e o giro do SURPREENDA-ME (`title-home.ts`).
+   */
+  const home = createTitleHome();
+  let titleShowKey = '';
+  const titleRecents = (): readonly MatchRecipe[] => home.recents(save.presets.recent, playableHere, DEBUT_PRESET).list;
   function refreshTitle(): void {
-    titleMenu.setRoot(
-      titleScreen.build({
-        version: GAME_VERSION,
-        codename: GAME_CODENAME,
-        canExit: platform.features.canExit,
-        playSummary: presetSummary(currentPreset()),
-        ...(titleNote !== '' ? { note: titleNote } : {}),
-        ...(openingShown ? { opening: true } : {}),
-        ...(extraItems.length > 0 ? { extraItems } : {}),
-        ...(deps.loadOnline ? { online: true } : {}),
-      }),
-    );
+    const recents = home.recents(save.presets.recent, playableHere, DEBUT_PRESET);
+    if (home.index >= recents.list.length) home.index = 0;
+    const state = {
+      version: GAME_VERSION,
+      codename: GAME_CODENAME,
+      canExit: platform.features.canExit,
+      recent: recents.views,
+      recentIndex: home.index,
+      debut: recents.debut,
+      compact: home.compact,
+      focus: home.focus,
+      mosaic: HOME_MOSAIC,
+      pool: HOME_POOL,
+      spin: home.spin,
+      modeCount: homeModeCount(platform.features.profileHint === 'pc'),
+      modeRows: HOME_MODE_ROWS,
+      ...(titleNote !== '' ? { note: titleNote } : {}),
+      ...(openingShown ? { opening: true } : {}),
+      // M13 (D, AN4): o TESTES sai da casa da web (a Cena-vitrine vai para Ajustes › Sobre, `TITLE_ACTION.vitrine`);
+      // fica só com os itens da casca (a prévia do título do Switch).
+      ...(testItems.length > 0 ? { extraItems } : {}),
+      ...(deps.loadOnline ? { online: true } : {}),
+    };
+    titleShowKey = titleShowcaseKey(state);
+    titleMenu.setRoot(titleScreen.build(state));
   }
   refreshTitle();
   // M2 (fase 6c): o Meu Bobo entre o Laboratório e os Ajustes (GDD §2.2).
@@ -971,8 +1003,10 @@ export function startGame(deps: GameDeps): GameHandle {
         // M6 (fase 1): os textos do pedaço (a tabela extra), registrados aqui: a chamada no topo dele some no build.
         registerStrings(m.EXTRA_STRINGS);
         editors = m;
-        // M9 (fase 3): o resumo do JOGAR pode usar a tabela extra (o modo do Sandbox): refaz com ela.
+        // M9 (fase 3): o resumo do JOGAR pode usar a tabela extra (o modo do Sandbox): refaz com ela. M13 (D, revisão):
+        // o lobby do Switch também (o nome e o resumo do painel da partida).
         refreshTitle();
+        couchSig = -1;
         // M4 (fase 2c): bots e presets da pasta `oficina/` do cartão, uma vez (o importador mora no pedaço das telas
         // de edição, fora do menu da web; o Switch carrega esse pedaço logo no boot). O que não entra vai ao registro.
         if (deps.workshopFiles) {
@@ -1273,10 +1307,13 @@ export function startGame(deps: GameDeps): GameHandle {
         tune: s.index > 0 && s.device !== null ? couchTune(s.index) : null,
       };
     });
+    // M13 (D): o painel da partida: a miniatura, o nome do preset ("Imortais") e "2/6"; o Training diz "1 jogador".
+    const matchView = couchMatchView(couchPresets, couchPreset);
     couchMenu.setRoot(
       couchScreen.build({
         seats,
-        match: preset ? presetSummary(preset) : '',
+        match: preset ? homeSummary(preset) : '',
+        ...(matchView !== undefined ? { matchView } : {}),
         keyboardFree: locals.slotOf(KEYBOARD_DEVICE) < 0,
         ...(localEdition ? { home: { tests: extraItems.length > 0, quitArmed } } : {}),
         ...(note ? { note: true } : {}),
@@ -1482,11 +1519,10 @@ export function startGame(deps: GameDeps): GameHandle {
     screen = 'scene';
     pendingLoading.current = 0;
     // M12 (fase 3): o loading fala do jogo desde o 1º quadro (o chunk da cena ainda chegando): o mapa da receita (no
-    // Meu Bobo, o nome dele), o resumo da partida e uma dica; as etapas com ms só no bench (e com o F2, na cena).
-    pendingLoading.mapName = kind === 'wardrobe' ? t('menu.bobo') : t(`map.${recipe?.map ?? 'construto'}` as StringKey);
-    pendingLoading.summary = kind === 'play' && recipe !== null ? presetSummary(recipe) : '';
+    // Meu Bobo, o nome dele), o resumo da partida e uma dica; as etapas com ms só no bench (e com o F2, na cena). M13
+    // (D): e a ficha do mapa e do modo, com a dica só das que valem para ele (`fillLoading`, a mesma da cena).
+    fillLoading(pendingLoading, kind, recipe, pendingScene.seed);
     pendingLoading.details = bench !== null;
-    pendingLoading.tipKey = loadingTipKey(loadingTipIndex(pendingScene.seed));
     // M12 (fase 3): começar a partida soa mais pesado que um confirmar (a trava do pente, mais grave, por cima dele).
     // Revisão: e limpa o rascunho da Personalizada (ela volta a abrir com a última partida).
     if (kind === 'play') {
@@ -1638,6 +1674,8 @@ export function startGame(deps: GameDeps): GameHandle {
   /** M2 (fase 4c): joga um preset: ele vira o último (o do JOGAR) e a partida começa com semente nova. */
   function playPreset(preset: MatchRecipe, spectate = false): void {
     playingPreset = preset;
+    // M13 (D, revisão): qualquer partida (o JOGAR, os Modos, o sofá) vira a 1ª das últimas: o ◀ ▶ volta a ela.
+    home.index = 0;
     // M7 (fase 9): o Aquário não vira o último preset (o JOGAR continua sendo a última partida jogada). M11 (fase 5,
     // revisão): nem o que o aparelho recusa (o `requestScene` volta ao título com o aviso).
     if (!spectate && playableHere(preset)) save.pushRecent({ ...preset, seed: 0 });
@@ -1650,9 +1688,11 @@ export function startGame(deps: GameDeps): GameHandle {
     requestScene('play', null, preset, calibrate);
   }
 
-  /** JOGAR do título: o último preset (ou a partida de estreia). */
+  /** JOGAR do título: a partida que o ◀ ▶ escolheu entre as últimas (ou a de estreia). M13 (D): ela vira a 1ª. */
   function play(): void {
-    playPreset(currentPreset());
+    const recipe = titleRecents()[home.index] ?? currentPreset();
+    home.index = 0;
+    playPreset(recipe);
   }
 
   function startTest(item: TestItem): void {
@@ -1798,9 +1838,17 @@ export function startGame(deps: GameDeps): GameHandle {
             f.openCode(editors!.shareCodeFromHash(link) ?? '');
           });
         }
-        const nav = titleMenu.update(menuInput, raw, u);
+        // M13 (D, revisão): a casa no quadro dela (o Tamanho da interface com piso: `TitleHome.frame`).
+        const tu = home.frame(u);
+        const nav = titleMenu.update(menuInput, raw, tu);
         const action = nav.activated;
-        if (action === TITLE_ACTION.play) play();
+        const reduce = save.settings.accessibility.reduceShake || platform.features.reducedMotion;
+        // M13 (D): o ◀ ▶ do JOGAR anda pelas últimas partidas (confirmar joga); o foco leva a vitrine e o giro anda.
+        if (action === TITLE_ACTION.play && nav.delta !== 0) {
+          home.step(nav.delta, titleRecents().length);
+          refreshTitle();
+        } else if (action === TITLE_ACTION.play) play();
+        else if (action === TITLE_ACTION.surprise) openSurprise();
         else if (action === TITLE_ACTION.modes) openModes();
         else if (action === TITLE_ACTION.online) openOnline();
         else if (action === TITLE_ACTION.couch) openCouch(raw);
@@ -1813,7 +1861,20 @@ export function startGame(deps: GameDeps): GameHandle {
         } else if (action === TITLE_ACTION.tests) screen = 'tests';
         else if (action === TITLE_ACTION.quit) platform.exit();
         if (screen === 'title') {
-          titleMenu.draw(list, u);
+          // M13 (D, revisão): a casa compacta quando não cabe (Tamanho da interface acima de ×1); o foco refaz a tela; o
+          // giro só troca as miniaturas.
+          const compact = !titleFits(tu.width, tu.height, tu.scale, tu.options.safeArea);
+          if (compact !== home.compact) {
+            home.compact = compact;
+            refreshTitle();
+          }
+          const want = home.update(titleMenu.focusedId, frameMs, reduce);
+          if (want === HOME_UPDATE.rebuild) refreshTitle();
+          else if (want === HOME_UPDATE.spin && titleMenu.layout !== null) {
+            spinTitle(titleMenu.layout, HOME_POOL, home.spin, home.focus);
+          }
+          titleMenu.draw(list, tu);
+          home.fadeVitrine(list, titleMenu.layout, titleShowKey, frameMs, reduce);
           // M12 (fase 3, #43): o logo em blocos na caixa que o título reserva.
           if (titleMenu.layout !== null) drawTitleLogo(list, titleMenu.layout);
           presentMenu();
@@ -1843,6 +1904,8 @@ export function startGame(deps: GameDeps): GameHandle {
         couchFrame(raw, u);
         if (screen === 'couch') {
           couchMenu.draw(list, u);
+          // M13 (D): o lobby do Switch tem o logo em blocos (pela metade) na caixa `logo`; o sofá da web, não.
+          if (couchMenu.layout !== null) drawTitleLogo(list, couchMenu.layout);
           presentMenu();
         }
         break;

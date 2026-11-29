@@ -4,17 +4,9 @@
 import { registerStrings, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
 import type { Scene, SceneHost, SceneModule, SceneRequest } from '../scene-api.ts';
 import { FIGURE_SKIN_LAYERS } from '@boboforces/format';
-import {
-  drawLoadingScreen,
-  loadingStepIndex,
-  loadingTipIndex,
-  loadingTipKey,
-  t,
-  type DrawList,
-  type LoadingModel,
-} from '@boboforces/ui';
+import { drawLoadingScreen, loadingStepIndex, nextLoadingTip, type DrawList, type LoadingModel } from '@boboforces/ui';
 import { keyIndex } from '@boboforces/input';
-import { presetSummary } from '../presets-ui.ts';
+import { fillLoading } from '../title-home.ts';
 import type { ViewDesc } from '@boboforces/render/data';
 import { teamColorTable } from '../team-colors.ts';
 import { createSceneFigures, type SceneFigures } from './figures.ts';
@@ -75,11 +67,9 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
   const loading: LoadingModel = loader.model;
   // M12 (fase 3): o loading fala do jogo: o Meu Bobo pelo nome dele, o resumo da partida e uma dica sorteada pela
   // semente que troca a cada `TIP_TURN_S` (a mesma do loading do chunk); as etapas com ms só no bench ou com o F2.
-  if (request.kind === 'wardrobe') loading.mapName = t('menu.bobo');
-  loading.summary = request.kind === 'play' ? presetSummary(recipe.recipe) : '';
+  // M13 (D): a ficha do mapa e do modo e a dica do modo (`fillLoading`, a mesma do loading do `game`).
+  fillLoading(loading, request.kind, recipe.recipe, request.seed, recipe.recipe.map);
   loading.details = request.bench !== null;
-  let tipIndex = loadingTipIndex(request.seed);
-  loading.tipKey = loadingTipKey(tipIndex);
   let tipS = 0;
   let f2Down = false;
   let phase: 'loading' | 'running' | 'error' = 'loading';
@@ -269,7 +259,7 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
           tipS += dt;
           if (tipS >= TIP_TURN_S) {
             tipS = 0;
-            loading.tipKey = loadingTipKey(++tipIndex);
+            nextLoadingTip(loading);
           }
           const f2 = F2_KEY >= 0 && raw.keys[F2_KEY] === 1;
           if (f2 && !f2Down) loading.details = !loading.details;

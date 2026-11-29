@@ -530,7 +530,7 @@ describe('estouro de texto com o atlas real', () => {
     }
   });
 
-  it('título do Switch (9 itens + Sair): grade sem sobreposição e todos os itens alcançáveis pelo D-pad', () => {
+  it('título com os itens da casca (a prévia do Switch na web): sem sobreposição e todos alcançáveis pelo D-pad', () => {
     for (const t of SWITCH_TARGETS) {
       const layout = layoutFor(
         titleScreen.build({ version: '0.1.0', codename: 'Primeiro Bloco', canExit: true, extraItems: SWITCH_ITEMS }),
@@ -538,8 +538,8 @@ describe('estouro de texto com o atlas real', () => {
       );
       expectNoOverflow(layout, t);
       const ids = layout.focusable.map((b) => b.id as string);
-      // Refino R3b: JOGAR, Modos, Sofá, Meu Bobo, Laboratório, Ajustes, Testes e Sair (os itens de teste têm tela própria).
-      expect(ids.length).toBe(8);
+      // M13 (D): JOGAR, Modos, Surpreenda-me, Sofá, Oficina e, no canto, Meu Bobo, Ajustes, Testes e Sair.
+      expect(ids.length).toBe(9);
       expect([...reachable(layout, 'play')].sort(), t.name).toEqual([...ids].sort());
       for (const id of ids) expect(reachable(layout, id).has('play'), `${t.name}: ${id} → JOGAR`).toBe(true);
     }

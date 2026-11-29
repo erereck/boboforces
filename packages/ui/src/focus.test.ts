@@ -83,26 +83,29 @@ describe('foco espacial (D-pad)', () => {
 describe('navegação de menu e ponteiro', () => {
   const l = layoutTree(titleScreen.build({ version: '0.0.1', codename: 'Teste' }), viewport);
 
-  it('tela de título (refino R3b): começa em JOGAR, desce por Modos, Sofá, Meu Bobo, Laboratório até Ajustes', () => {
+  it('a casa (M13, D): começa em JOGAR, desce por Modos e Sofá; o canto (Meu Bobo, Ajustes) fica no ↑ do JOGAR', () => {
     const nav = createMenuNavigation();
     const start = defaultFocus(l);
     expect(start).toBe('play');
-    // Grade de 2 colunas: Modos | Sofá, Meu Bobo | Laboratório, Ajustes.
+    // MODOS | SURPREENDA-ME, embaixo SOFÁ | OFICINA; no canto de cima, MEU BOBO | AJUSTES.
     navigateMenu(l, start, 'down', nav);
     expect(nav.focusedId).toBe('modes');
     navigateMenu(l, nav.focusedId, 'right', nav);
-    expect(nav.focusedId).toBe('couch');
+    expect(nav.focusedId).toBe('surprise');
     navigateMenu(l, nav.focusedId, 'down', nav);
     expect(nav.focusedId).toBe('lab');
     navigateMenu(l, nav.focusedId, 'left', nav);
+    expect(nav.focusedId).toBe('couch');
+    navigateMenu(l, nav.focusedId, 'down', nav);
+    expect(nav.focusedId).toBe('couch'); // borda: fica onde está
+    for (let i = 0; i < 2; i++) navigateMenu(l, nav.focusedId, 'up', nav);
+    expect(nav.focusedId).toBe('play');
+    navigateMenu(l, nav.focusedId, 'up', nav);
     expect(nav.focusedId).toBe('bobo');
-    navigateMenu(l, nav.focusedId, 'down', nav);
-    expect(nav.focusedId).toBe('settings');
-    navigateMenu(l, nav.focusedId, 'down', nav);
-    expect(nav.focusedId).toBe('settings'); // borda: fica onde está
+    navigateMenu(l, nav.focusedId, 'right', nav);
     navigateMenu(l, nav.focusedId, 'confirm', nav);
     expect(nav.activated).toBe(TITLE_ACTION.settings);
-    for (let i = 0; i < 3; i++) navigateMenu(l, nav.focusedId, 'up', nav);
+    navigateMenu(l, nav.focusedId, 'down', nav);
     expect(nav).toEqual({ focusedId: 'play', activated: null, back: false, delta: 0, tab: 0 });
     navigateMenu(l, 'play', 'confirm', nav);
     expect(nav.activated).toBe(TITLE_ACTION.play);

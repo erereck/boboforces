@@ -462,15 +462,18 @@ describe('título com itens de teste', () => {
     });
   }
 
-  it('refino R3b: o título ganha o botão TESTES na grade (sem itens, não); os itens ficam na tela de testes', () => {
+  it('refino R3b: o título ganha o botão TESTES (sem itens, não); os itens ficam na tela de testes', () => {
+    // M13 (D): a casa nova; o TESTES e o Sair vão para o canto, depois do MEU BOBO e dos AJUSTES (só a prévia do
+    // título do Switch na web os tem: a web não passa mais os itens e o Switch abre no lobby).
     for (const [w, h] of SIZES) {
       const layout = title(four, w, h);
       expect(layout.focusable.map((b) => b.id)).toEqual([
         'play',
         'modes',
+        'surprise',
         'couch',
-        'bobo',
         'lab',
+        'bobo',
         'settings',
         'tests',
         'quit',
@@ -508,7 +511,7 @@ describe('título com itens de teste', () => {
     }
   });
 
-  it('sem itens, o título do M0 fica igual', () => {
+  it('sem itens, a casa da web (M13): sem TESTES nem Sair', () => {
     const layout = layoutTree(titleScreen.build({ version: '0.1.0', codename: 'Teste' }), {
       x: 0,
       y: 0,
@@ -516,6 +519,14 @@ describe('título com itens de teste', () => {
       h: 720,
     });
     expect(layout.byId.has('tests')).toBe(false);
-    expect(layout.focusable.map((b) => b.id)).toEqual(['play', 'modes', 'couch', 'bobo', 'lab', 'settings']);
+    expect(layout.focusable.map((b) => b.id)).toEqual([
+      'play',
+      'modes',
+      'surprise',
+      'couch',
+      'lab',
+      'bobo',
+      'settings',
+    ]);
   });
 });

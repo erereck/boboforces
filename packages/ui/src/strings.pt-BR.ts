@@ -267,6 +267,28 @@ export const STRINGS_PT_BR = {
   'feed.teamName.5': 'Amarelo',
   'feed.teamName.6': 'Rosa',
   'feed.teamName.7': 'Ciano',
+  // M13 (D): a casa (o título) e o lobby. A vitrine ("Últimas partidas · 1/5"), o card MODOS, o "?" do sorteio, a frase
+  // de cada destino (com o foco nele, a vitrine mostra o destino) e as categorias dos cards (o hub usa as mesmas).
+  'title.recent': 'Últimas partidas · {i}/{n}',
+  'title.debut': 'Primeira partida',
+  'title.modesCount': '{n} modos',
+  'title.modesRows': 'em {n} fileiras',
+  'title.surpriseMark': '?',
+  'title.pitch.couch': 'Até 4 na mesma tela, cada um com o seu controle.',
+  'title.pitch.online': 'Jogue com amigos pelo código da sala.',
+  'title.pitch.workshop': 'Monte bots e esquadrões para jogar contra.',
+  'title.pitch.bobo': 'A cara, a roupa e as cores do seu bobo.',
+  'category.classics': 'Clássicos',
+  'category.party': 'Festa',
+  'category.survival': 'Sobrevivência',
+  'category.create': 'Criar e treinar',
+  'couch.count': '{i}/{n}',
+  'couch.customize': 'Personalizar',
+  'couch.solo': '1 jogador',
+  'loading.map': 'O mapa',
+  // M13 (D): o tamanho na ficha do loading (o do `game` desenha antes de a tabela extra chegar).
+  'map.size': '{w} × {d} m',
+  'map.sizeNight': '{w} × {d} m, à noite',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**

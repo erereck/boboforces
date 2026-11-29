@@ -161,7 +161,7 @@ async function phonePass(browser: Browser, url: string): Promise<void> {
   await phone.evaluate((p) => localStorage.setItem('boboforces:online', p), profile('Erick', 0));
   await shot(phone, 'celular-titulo');
   await modesShot(phone, `${url}?sinal=local`, 'celular-modos');
-  for (const key of ['ArrowDown', 'ArrowRight', 'Enter']) await tap(phone, key);
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'Enter']) await tap(phone, key);
   await until(phone, 'o Online no celular', (s) => s.screen === 'online');
   await shot(phone, 'celular-aviso');
   await tap(phone, 'Enter');
@@ -201,7 +201,7 @@ async function main(): Promise<number> {
     await host.evaluate((p) => localStorage.setItem('boboforces:online', p), profile('Erick', 0));
     await shot(host, 'titulo');
     await modesShot(host, `${base}${query}`, 'modos');
-    for (const key of ['ArrowDown', 'ArrowRight', 'Enter']) await tap(host, key);
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'Enter']) await tap(host, key);
     await until(host, 'a tela do Online', (s) => s.screen === 'online');
     await shot(host, 'aviso');
     await tap(host, 'Enter');

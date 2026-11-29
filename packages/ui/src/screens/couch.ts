@@ -1,18 +1,24 @@
 import { COLORS, PLAYER_COLORS, withAlpha } from '../tokens.ts';
 import type { StringKey } from '../strings.pt-BR.ts';
 import type { Screen, TextContent, UiNode } from '../tree.ts';
+import { BLOCK_LOGO_SIZE } from './logo.ts';
 
 /**
  * M3 (fase 1b): a tela "Jogar no sofá" (GDD §3.6, gameplay.md §10.6). Quatro cartões, um por assento: vago mostra
  * "Aperte A para entrar"; ocupado mostra o símbolo e a cor do jogador (P1 ▲, P2 ●, P3 ■, P4 ◆), o dispositivo e o
  * lado. O P1 escolhe a partida e começa; os outros trocam o próprio lado e saem com o voltar (a tela lê cada dispositivo).
+ * M13 (frente D; mockup `local/m13/menus/proposta/p04`): a PARTIDA é um painel com a miniatura, o nome do preset e o
+ * resumo, com ◀ ▶ e a posição na lista; a web ganha MODOS e PERSONALIZAR (o fluxo volta ao sofá com as mesmas pessoas
+ * sentadas, frente E); o lobby do Switch troca o nome em texto pelo logo em blocos.
  */
 export const COUCH_ACTION = {
   match: 'match',
   start: 'start',
   back: 'back',
-  // M4 (fase 1): a LOCAL EDITION (o lobby é a casa do Switch) leva os caminhos do título.
+  // M4 (fase 1): a LOCAL EDITION (o lobby é a casa do Switch) leva os caminhos do título. M13 (D): MODOS também na web.
   modes: 'modes',
+  /** M13 (D): PERSONALIZAR (a web): a Personalizada com a partida do sofá. */
+  custom: 'custom',
   surprise: 'surprise',
   bobo: 'bobo',
   lab: 'lab',
@@ -44,11 +50,24 @@ export interface CouchSeatView {
   readonly tune?: string | null;
 }
 
+/** M13 (D): a partida em destaque no painel (o `game` monta pelo catálogo). */
+export interface CouchMatchView {
+  /** A miniatura do card do modo (`mode:<card>`). */
+  readonly sprite: string;
+  /** O nome do preset ("Imortais", "Sofá Zombies") ou o do card ("Times"). */
+  readonly name: string;
+  /** A posição na lista (0 = a 1ª) e o tamanho dela ("2/6"). */
+  readonly index: number;
+  readonly count: number;
+}
+
 export interface CouchState {
   /** Sempre 4 (os vagos com `device: null`). */
   readonly seats: readonly CouchSeatView[];
-  /** A partida que o P1 escolheu (o resumo do preset). */
+  /** A partida que o P1 escolheu: o resumo (M13: a linha de baixo do painel; o Training diz "1 jogador"). */
   readonly match: string;
+  /** M13 (D): a miniatura, o nome e a posição da partida; ausente = só o resumo. */
+  readonly matchView?: CouchMatchView;
   /** O teclado ainda não entrou (o cartão vago lembra do Enter). */
   readonly keyboardFree: boolean;
   /** M4 (fase 1): a casa da LOCAL EDITION; ausente = a tela "Jogar no sofá" do M3. */
@@ -60,8 +79,23 @@ export interface CouchState {
   readonly note?: boolean;
 }
 
-/** M4 (fase 1): largura da coluna dos botões do lobby da casa (a dos 4 cartões). */
+/** M4 (fase 1): largura da coluna dos botões (a dos 4 cartões). M13 (D): a do sofá da web também. */
 export const COUCH_HOME_WIDTH = 4 * 268 + 3 * 16;
+
+/**
+ * Largura e altura de um cartão (px de referência): os 4 lado a lado cabem em 1280. M13 (D): 290 → 246 (o painel da
+ * partida com a miniatura entrou embaixo; o pior cartão, o P2 com lado, mira e as 3 ajudas, cabe com o piso da TV).
+ */
+export const COUCH_CARD = { width: 268, height: 246 } as const;
+
+/** M13 (D): o painel da PARTIDA (px de referência): a miniatura a 4/3× (224×112), a área do ◀ n/N ▶. */
+export const COUCH_MATCH = { height: 128, shot: { width: 224, height: 112 }, value: 150 } as const;
+/**
+ * M13 (D, revisão): a largura do texto do painel (o nome e o resumo), até antes do ◀: o painel menos o recuo, a
+ * miniatura, o vão, a área do valor (com o respiro do botão) e uma folga. Com o piso da TV no 4:3, o resumo longo passava
+ * por baixo da seta; agora o layout corta com "…".
+ */
+const COUCH_MATCH_TEXT = COUCH_HOME_WIDTH - 8 - COUCH_MATCH.shot.width - 20 - COUCH_MATCH.value - 14 - 12;
 
 function homeButtons(home: CouchHome): UiNode[] {
   const wide = (id: string, key: 'couch.start' | 'menu.modes' | 'title.surprise', primary = false): UiNode => ({
@@ -103,9 +137,6 @@ function homeButtons(home: CouchHome): UiNode[] {
   ];
 }
 
-/** Largura e altura de um cartão (px de referência): os 4 lado a lado cabem em 1280. */
-export const COUCH_CARD = { width: 268, height: 290 } as const;
-
 function seatCard(seat: CouchSeatView, k: number, keyboardFree: boolean): UiNode {
   const color = PLAYER_COLORS[k] as number;
   const joined = seat.device !== null;
@@ -141,11 +172,11 @@ function seatCard(seat: CouchSeatView, k: number, keyboardFree: boolean): UiNode
     borderColor: joined ? color : COLORS.linha,
     border: joined ? 3 : 1,
     chamfer: true,
-    padding: 18,
+    padding: 16,
     children: [
       {
         kind: 'column',
-        gap: 10,
+        gap: 6,
         children: [
           {
             kind: 'row',
@@ -177,10 +208,101 @@ function seatCard(seat: CouchSeatView, k: number, keyboardFree: boolean): UiNode
   };
 }
 
+/**
+ * M13 (D): o painel da PARTIDA: um botão-linha de opção do tamanho do painel (esquerda e direita trocam, as setas no
+ * toque; o valor é a posição "2/6") e, por cima, a miniatura, o rótulo PARTIDA, o nome e o resumo. Sem `matchView`, o
+ * nome fica de fora e o resumo sobe.
+ */
+function matchPanel(state: CouchState): UiNode {
+  const M = COUCH_MATCH;
+  const view = state.matchView;
+  return {
+    kind: 'box',
+    id: 'card:match',
+    width: COUCH_HOME_WIDTH,
+    height: M.height,
+    children: [
+      {
+        kind: 'button',
+        id: 'match',
+        text: { literal: '' },
+        value:
+          view !== undefined && view.count > 0
+            ? { key: 'couch.count', params: { i: view.index + 1, n: view.count } }
+            : { literal: '' },
+        valueWidth: M.value,
+        action: COUCH_ACTION.match,
+        variant: 'secondary',
+        width: COUCH_HOME_WIDTH,
+        height: M.height,
+      },
+      {
+        kind: 'row',
+        anchor: 'left',
+        x: 8,
+        gap: 20,
+        align: 'center',
+        children: [
+          {
+            kind: 'box',
+            id: 'matchShot',
+            width: M.shot.width,
+            height: M.shot.height,
+            color: COLORS.linha,
+            children: [{ kind: 'sprite', sprite: view?.sprite ?? '', width: M.shot.width, height: M.shot.height }],
+          },
+          {
+            kind: 'column',
+            gap: 4,
+            children: [
+              {
+                kind: 'text',
+                id: 'matchLabel',
+                text: { key: 'couch.match' },
+                style: 'label',
+                color: COLORS.textoBaixo,
+              },
+              ...(view !== undefined
+                ? [
+                    {
+                      kind: 'text',
+                      id: 'matchName',
+                      text: { literal: view.name },
+                      style: 'heading',
+                      color: COLORS.texto,
+                      maxWidth: COUCH_MATCH_TEXT,
+                    } as const,
+                  ]
+                : []),
+              {
+                kind: 'text',
+                id: 'matchSummary',
+                text: { literal: state.match },
+                style: 'body',
+                color: COLORS.textoBaixo,
+                maxWidth: COUCH_MATCH_TEXT,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export const couchScreen: Screen<CouchState> = {
   id: 'couch',
   build(state) {
     if (state.home) return homeScreen(state, state.home);
+    const button = (id: keyof typeof COUCH_ACTION, key: StringKey, width: number, primary = false): UiNode => ({
+      kind: 'button',
+      id,
+      text: { key },
+      action: COUCH_ACTION[id],
+      variant: primary ? 'primary' : 'secondary',
+      ...(primary ? { autofocus: true } : {}),
+      width,
+    });
     return {
       kind: 'box',
       id: 'root',
@@ -192,7 +314,7 @@ export const couchScreen: Screen<CouchState> = {
           anchor: 'center',
           gap: 12,
           children: [
-            { kind: 'text', id: 'heading', text: { key: 'couch.title' }, style: 'title', color: COLORS.texto },
+            { kind: 'text', id: 'heading', text: { key: 'couch.title' }, style: 'heading', color: COLORS.texto },
             // M13 (Q2): o aviso do Joy-Con sozinho troca a linha de apresentação (sem empurrar os cartões).
             {
               kind: 'text',
@@ -201,51 +323,29 @@ export const couchScreen: Screen<CouchState> = {
               style: 'body',
               color: state.note === true ? COLORS.perigo : COLORS.textoBaixo,
             },
-            { kind: 'box', height: 6 },
             {
               kind: 'row',
               id: 'seats',
               gap: 16,
               children: state.seats.map((s, k) => seatCard(s, k, state.keyboardFree)),
             },
-            { kind: 'box', height: 10 },
             {
               kind: 'column',
               id: 'actions',
               gap: 12,
-              width: 760,
+              width: COUCH_HOME_WIDTH,
               align: 'stretch',
               children: [
-                {
-                  kind: 'button',
-                  id: 'match',
-                  text: { key: 'couch.match' },
-                  value: { literal: state.match },
-                  valueWidth: 540,
-                  action: COUCH_ACTION.match,
-                  variant: 'secondary',
-                },
+                matchPanel(state),
                 {
                   kind: 'row',
                   gap: 16,
+                  // M13 (D): COMEÇAR · MODOS · PERSONALIZAR · VOLTAR (o PERSONALIZAR é o mais largo).
                   children: [
-                    {
-                      kind: 'button',
-                      id: 'start',
-                      text: { key: 'couch.start' },
-                      action: COUCH_ACTION.start,
-                      variant: 'primary',
-                      autofocus: true,
-                      width: 372,
-                    },
-                    {
-                      kind: 'button',
-                      id: 'back',
-                      text: { key: 'menu.back' },
-                      action: COUCH_ACTION.back,
-                      variant: 'secondary',
-                      width: 372,
-                    },
+                    button('start', 'couch.start', 280, true),
+                    button('modes', 'menu.modes', 244),
+                    button('custom', 'couch.customize', 324),
+                    button('back', 'menu.back', 224),
                   ],
                 },
               ],
@@ -258,9 +358,10 @@ export const couchScreen: Screen<CouchState> = {
 };
 
 /**
- * M4 (fase 1): o lobby da LOCAL EDITION. O Switch abre direto aqui (GDD §3.6): o nome do jogo, os 4 cartões, a partida
- * (a última e as de fábrica), COMEÇAR, Modos e Surpreenda-me, e embaixo, compactos, Meu Bobo, Laboratório, Ajustes,
- * Testes (com itens da casca) e Sair do jogo. Sem Voltar: é a casa.
+ * M4 (fase 1): o lobby da LOCAL EDITION. O Switch abre direto aqui (GDD §3.6): o logo, os 4 cartões, a partida (a
+ * última e as de fábrica), COMEÇAR, Modos e Surpreenda-me, e embaixo, compactos, Meu Bobo, Oficina, Ajustes, Testes
+ * (com itens da casca) e Sair. Sem Voltar: é a casa. M13 (D): o logo em blocos pela metade (o `game` desenha as letras
+ * na caixa `logo`, como no título) no lugar do nome em texto.
  */
 function homeScreen(state: CouchState, home: CouchHome): UiNode {
   return {
@@ -274,7 +375,7 @@ function homeScreen(state: CouchState, home: CouchHome): UiNode {
         anchor: 'center',
         gap: 12,
         children: [
-          { kind: 'text', id: 'heading', text: { key: 'title.logo' }, style: 'heading', color: COLORS.texto },
+          { kind: 'box', id: 'logo', width: BLOCK_LOGO_SIZE.width / 2, height: BLOCK_LOGO_SIZE.height / 2 },
           {
             kind: 'text',
             id: 'pitch',
@@ -297,18 +398,7 @@ function homeScreen(state: CouchState, home: CouchHome): UiNode {
             gap: 12,
             width: COUCH_HOME_WIDTH,
             align: 'stretch',
-            children: [
-              {
-                kind: 'button',
-                id: 'match',
-                text: { key: 'couch.match' },
-                value: { literal: state.match },
-                valueWidth: 800,
-                action: COUCH_ACTION.match,
-                variant: 'secondary',
-              },
-              ...homeButtons(home),
-            ],
+            children: [matchPanel(state), ...homeButtons(home)],
           },
         ],
       },

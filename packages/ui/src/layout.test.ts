@@ -188,17 +188,19 @@ describe('telas nas resoluções de referência (regra 17)', () => {
     }
   }
 
-  it('título (refino R3b): logo acima dos botões, JOGAR acima da grade (Modos, Ajustes), rodapé embaixo', () => {
+  it('a casa (M13, D): logo acima do JOGAR, JOGAR acima dos cards, o canto em cima à direita, rodapé embaixo', () => {
     const l = layoutTree(screens[0]!.tree, { x: 0, y: 0, w: 1280, h: 720 }, 1, { fonts });
     const logo = rectOf(l, 'logo');
     const play = rectOf(l, 'play');
     const modes = rectOf(l, 'modes');
+    const couch = rectOf(l, 'couch');
     const settings = rectOf(l, 'settings');
     const version = rectOf(l, 'version');
     expect(logo.y + logo.h).toBeLessThan(play.y);
     expect(play.y + play.h).toBeLessThan(modes.y);
-    expect(modes.y).toBeLessThan(settings.y);
-    expect(modes.w).toBe(settings.w);
+    expect(modes.y + modes.h).toBeLessThan(couch.y);
+    expect(settings.y + settings.h).toBeLessThan(play.y);
+    expect(settings.x + settings.w).toBe(l.content.x + l.content.w);
     expect(play.w).toBeGreaterThan(modes.w);
     expect(version.y + version.h).toBe(l.content.y + l.content.h);
     expect(version.x + version.w).toBe(l.content.x + l.content.w);

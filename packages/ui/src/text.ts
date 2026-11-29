@@ -18,14 +18,22 @@ const extraStrings: Record<string, string> = {};
  * na frente de todas as tabelas (a do menu inclusive, e as que se registram depois).
  */
 const overrideStrings: Record<string, string> = {};
+let registered = 0;
 
 export function registerStrings(table: Readonly<Record<string, string>>): void {
   Object.assign(extraStrings, table);
+  registered++;
+}
+
+/** M13 (D): quantas tabelas já foram registradas (quem guarda texto montado sabe quando refazê-lo). */
+export function stringsRevision(): number {
+  return registered;
 }
 
 /** M13 (Q2): registra trocas que valem por cima de qualquer tabela (a casca do Switch, no boot). */
 export function registerStringOverrides(table: Readonly<Record<string, string>>): void {
   Object.assign(overrideStrings, table);
+  registered++;
 }
 
 /** M9 (fase 0): a chave existe na tabela do menu ou numa tabela já registrada (o contorno das chaves do Switch). */

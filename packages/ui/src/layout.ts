@@ -119,6 +119,28 @@ function resolveText(
   return { text, font, px, tracking, width, height };
 }
 
+/**
+ * M13 (D): o texto que passa de `maxW` (px reais) vira o maior começo dele que cabe com "…" (busca binária pela largura
+ * medida). Roda no layout (quando a árvore ou o tamanho mudam), não por quadro.
+ */
+function fitWidth(ctx: Ctx, r: ResolvedText, maxW: number): ResolvedText {
+  if (r.width <= maxW + 0.01) return r;
+  const f = ctx.fonts?.[r.font];
+  const measureOf = (s: string): number =>
+    f ? measureText(f, s, r.px, r.tracking) : s.length * r.px * (0.5 + r.tracking);
+  const chars = Array.from(r.text);
+  const cut = (n: number): string => `${chars.slice(0, n).join('').trimEnd()}…`;
+  let lo = 0;
+  let hi = chars.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (measureOf(cut(mid)) <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  const text = cut(lo);
+  return { ...r, text, width: measureOf(text) };
+}
+
 function textNodeStyle(node: TextNode): { font: FontRole; size: number; tracking: number; uppercase: boolean } {
   const base = TYPE[node.style ?? 'body'];
   return {
@@ -144,7 +166,8 @@ function measure(node: UiNode, ctx: Ctx): Size {
   switch (node.kind) {
     case 'text': {
       const st = textNodeStyle(node);
-      const resolved = resolveText(ctx, node.text, st.font, st.size, st.tracking, st.uppercase);
+      let resolved = resolveText(ctx, node.text, st.font, st.size, st.tracking, st.uppercase);
+      if (node.maxWidth !== undefined) resolved = fitWidth(ctx, resolved, node.maxWidth * s);
       ctx.texts.set(node, resolved);
       w = resolved.width + pad * 2;
       h = resolved.height + pad * 2;
@@ -165,8 +188,14 @@ function measure(node: UiNode, ctx: Ctx): Size {
       if (node.value !== undefined) {
         // Linha de opção: rótulo, folga e a área do valor (com as setas) à direita.
         const v = OPTION.value;
-        ctx.values.set(node, resolveText(ctx, node.value, v.font, v.size, v.tracking, v.uppercase));
-        w = Math.max(w, resolved.width + (BUTTON.padX * 2 + 16 + (node.valueWidth ?? OPTION.valueWidth)) * s);
+        // M13 (D): o valor que não cabe entre as setas (ou na área toda, só leitura) é cortado com "…".
+        const valueW = node.valueWidth ?? OPTION.valueWidth;
+        const room = (node.valueOnly ? valueW : valueW - 2 * OPTION.arrow) * s;
+        ctx.values.set(
+          node,
+          fitWidth(ctx, resolveText(ctx, node.value, v.font, v.size, v.tracking, v.uppercase), room),
+        );
+        w = Math.max(w, resolved.width + (BUTTON.padX * 2 + 16 + valueW) * s);
       }
       break;
     }

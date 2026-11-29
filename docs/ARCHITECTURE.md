@@ -6168,3 +6168,46 @@ de chegada.
   `SceneDriver.waitingFor/waitingHost`, `OnlineHostLink.loading?(out)`, `OnlineNetStats.pingMs?`, `LobbyClient.retry()`,
   `ClientNetStats.pingMs`, `idleRelays()`, `registerStringOverrides`, campos opcionais nas telas. `PROTOCOL_VERSION` 16.
   Nenhum golden mudou.
+
+### 24.4 A casa, o loading e o sofá (29/11/2026)
+
+- **A casa** (`ui/src/screens/title.ts`, medidas em `TITLE_HOME`: coluna de 608 + 36 + vitrine de 508 = os 1152 de
+  largura útil de todo alvo). Quando ela não cabe (`titleFits`: menos de 1152×620 de referência, como no Tamanho da
+  interface ×1,3 ou com safe area), fica compacta (`TitleState.compact`): sem a vitrine e com o logo pela metade. Abaixo
+  de ×1, a escala da casa não desce de onde o piso de 13 px passaria de 26 de referência (`titleUserScale`; o `game`
+  monta a casa no quadro de `TitleHome.frame`).
+- **O JOGAR** é uma linha de opção (valor = o nome em caixa alta, área de 400; o que não cabe entre as setas é cortado
+  com "…": `fitWidth` no `layout.ts`, também para `TextNode.maxWidth`; com uma partida só, sem setas: `valueOnly`) que
+  anda pelas 5 últimas (`TitleState.recent`, `recentIndex`; o `game` trata `play` com `delta` ±1 como passo e com 0 como
+  jogar; jogar por outro caminho volta o índice a 0).
+- **A vitrine** (o último nó da árvore, a cauda da DrawList) mostra o que o foco aponta: a partida (`mode:<card>` a 3×,
+  categoria `icon:<id>` + `category.<id>`, nome, frase, chips com teto na largura dela), o destino
+  (`dest:sofa|online|oficina|meu-bobo`, com `title.pitch.*`) ou o giro do SURPREENDA-ME (a cada 140 ms, `spinTitle`
+  troca só o id das miniaturas nos nós já montados, sem refazer a árvore; parado com Reduzir efeitos); quando
+  `titleShowcaseKey` muda, `TitleHome.fadeVitrine` refaz a entrada de 150 ms/8 px só nela.
+- **Os cards** MODOS (mosaico 2×2, "17 modos / em 5 fileiras", os 4 ícones) e SURPREENDA-ME (3 janelinhas, "?" na do
+  meio) são um botão sem texto do tamanho do card com o conteúdo por cima. Canto MEU BOBO · AJUSTES (↑ do JOGAR; ↓
+  volta), TESTES/SAIR só com itens da casca (2ª linha). O TESTES sai da web (AN4): `TITLE_ACTION.vitrine =
+  'test:vitrine'` fica para Ajustes › Sobre.
+- **A cola** mora em `game/src/title-home.ts`: `homeCard` (receita → card), `homeCategory`, `homeName` (o do preset; o
+  "Modo: Variante" que repete o card fica com o card), `homeSummary` (começa pelo card; 2º time vazio = "N bobos";
+  Training = "1 jogador"), `presetChips` (`presets-ui.ts`), `HOME_MOSAIC`/`HOME_POOL`, `MAP_FACTS` (área jogável dos 12
+  mapas, à noite base/farm/moonbase), `TitleHome.recents` (as últimas que o aparelho roda e as vistas delas, refeitas
+  só quando a lista do save ou `stringsRevision()` muda) e `fillLoading`.
+- **O loading** (`ui/src/screens/loading.ts`) ganha a ficha embaixo da barra: a miniatura `map:<id>` (até 4×, 58% da
+  largura, encolhe para a coluna da ficha caber inteira) e, à direita, O MAPA (tamanho, `map.about.<id>`) e o modo (nome
+  e frase); o desenho da miniatura chega por `LoadingScreenOptions.sprite`. As dicas têm onde valem (`LOADING_TIPS`:
+  `*`, só esses cards, todos menos): `startLoadingTip` sorteia pela semente entre as do modo e `nextLoadingTip` gira pela
+  lista dele; o `game` e a cena chamam o mesmo `fillLoading`.
+- **O sofá da web e o lobby do Switch** (`ui/src/screens/couch.ts`) trocam a linha PARTIDA por um painel
+  (`COUCH_MATCH`: 128 de altura, miniatura 224×112, nome do preset, resumo, ◀ n/N ▶; `CouchState.matchView`; o nome e o
+  resumo têm teto até antes do ◀); a web ganha MODOS e PERSONALIZAR (`COUCH_ACTION.custom`), o lobby o logo em blocos
+  pela metade (`drawTitleLogo` na caixa `logo`). Cartões 290 → 246. A tabela extra que chega depois refaz o lobby
+  (`couchSig = -1`).
+- **Revisão (Opus):** 1 achado alto (a casa estourava no Tamanho da interface ×1,3 e encolhia abaixo do piso em ×0,8) e 8
+  médios e baixos (◀ ▶ depois de jogar por outro caminho, o corte do nome por letras, a linha do JOGAR e os chips sem
+  teto, a estreia fora da lista filtrada, as setas com uma partida só, o giro que refazia a árvore, o lobby sem a tabela
+  extra, o painel PARTIDA), corrigidos antes da junção. O sofá da web a ×1,3 ainda passa da tela (os 4 cartões já
+  passavam antes).
+- **Contratos (aditivos):** `TextNode.maxWidth`, `TitleState.compact`, `titleFits`, `titleUserScale`, `spinTitle`,
+  `TITLE_HOME.height`/`textFloor`, `stringsRevision()`. **Custo:** menu da web 338,7 → 343,7 KB. Nenhum golden mudou.

@@ -111,8 +111,16 @@ function drawButton(layout: LayoutResult, node: ButtonNode, r: Rect, focused: bo
   drawText(out, font, text.text, r.x + BUTTON.padX * s, r.y + (r.h - capH) / 2, text.px, l.text, text.tracking);
   optionArrows(layout, node, r, arrowX);
   if (!node.valueOnly) {
-    const arrowColor = node.disabled ? COLORS.linha : focused ? COLORS.acao : COLORS.textoBaixo;
-    const glyph = Math.round(r.h * 0.42);
+    // M13 (D): no primário com o foco (o JOGAR da casa, âmbar cheio), a seta vai na cor do texto, não no âmbar.
+    const arrowColor = node.disabled
+      ? COLORS.linha
+      : focused
+        ? l.fill === COLORS.acao
+          ? l.text
+          : COLORS.acao
+        : COLORS.textoBaixo;
+    // M13 (D): nas linhas altas (o JOGAR, o painel da PARTIDA do sofá), a seta para no tamanho da do JOGAR.
+    const glyph = Math.round(Math.min(r.h, 88 * s) * 0.42);
     drawArrow(out, arrowX[0]! + arrowX[2]! / 2, r.y + r.h / 2, glyph, -1, arrowColor);
     drawArrow(out, arrowX[1]! + arrowX[2]! / 2, r.y + r.h / 2, glyph, 1, arrowColor);
   }

@@ -1,4 +1,4 @@
-import { pushRect, type DrawList } from '../draw-list.ts';
+import { pushRect, pushShape, type DrawList } from '../draw-list.ts';
 import type { MsdfFont, UiFonts } from '../font.ts';
 import { capHeightPx, fitTextPx, numberWidth, paintBar, paintNumber, paintText, textWidth } from '../paint.ts';
 import type { StringKey } from '../strings.pt-BR.ts';
@@ -60,10 +60,103 @@ export interface LoadingModel {
   summary: string;
   /** M12 (fase 3): as etapas com o tempo de cada uma (só com o F2 ou no bench); sem elas, o nome, o resumo e a barra. */
   details: boolean;
+  /**
+   * M13 (D): o card do modo da receita (`warfare.tdm`, `zombiesFortress`…; `''` = nenhum): as dicas são só as que
+   * valem para ele (a do Bobo Zombies não aparece carregando um Todos contra todos).
+   */
+  mode: string;
+  /** M13 (D): a posição da dica na lista do modo (`startLoadingTip`, `nextLoadingTip`). */
+  tipIndex: number;
+  /** M13 (D): a miniatura do mapa (`map:<id>`); `''` = sem a ficha embaixo da barra. */
+  mapSprite: string;
+  /** M13 (D): a ficha do mapa: o tamanho ("100 × 100 m, à noite") e o resumo ("Casa, terreiro, silos e celeiro"). */
+  mapFacts: string;
+  mapAbout: string;
+  /** M13 (D): o nome do modo (o rótulo do 2º bloco da ficha) e a frase dele; `''` = sem o bloco. */
+  modeName: string;
+  modePitch: string;
 }
 
-/** M12 (fase 3): quantas dicas de loading a tabela extra tem (`loading.tip.1` a `loading.tip.<n>`). */
+/** M12 (fase 3): quantas dicas gerais a tabela extra tem (`loading.tip.1` a `loading.tip.<n>`). */
 export const LOADING_TIP_COUNT = 12;
+
+/**
+ * M13 (D): onde cada dica vale: [o sufixo da chave `loading.tip.<sufixo>`, os cards]. `*` = todos; `-a b` = todos menos
+ * a e b; `a b` = só esses (as dicas do modo, que vêm primeiro: a 1ª dica do loading sai delas). As chaves são montadas
+ * (o `size-check` procura as chaves da tabela extra escritas por inteiro no JS do menu).
+ */
+const ZOMBIE_CARDS = 'zombies zombiesFortress zombiesArmed';
+const NO_LEVELS = `-${ZOMBIE_CARDS} training`;
+const LOADING_TIPS: readonly (readonly [string, string])[] = [
+  ['1', NO_LEVELS],
+  ['2', NO_LEVELS],
+  ['3', '*'],
+  ['4', '*'],
+  ['5', NO_LEVELS],
+  ['6', NO_LEVELS],
+  ['7', ZOMBIE_CARDS],
+  ['8', '*'],
+  ['9', '*'],
+  ['10', '-paintball'],
+  ['11', '*'],
+  ['12', '*'],
+  ['zombies1', 'zombies zombiesFortress'],
+  ['zombies2', ZOMBIE_CARDS],
+  ['fortress', 'zombiesFortress'],
+  ['armed', 'zombiesArmed'],
+  ['strike1', 'strike'],
+  ['strike2', 'strike'],
+  ['royale', 'royale royaleGrande'],
+  ['paintball', 'paintball'],
+  ['chaos', 'chaos'],
+  ['jugg', 'juggernaut juggernautFixed'],
+  ['infection', 'infection'],
+  ['gunGame', 'gunGame'],
+  ['domination', 'warfare.domination'],
+  ['training', 'training'],
+];
+
+/** As listas já montadas por card (no máximo uma por card: o cache tem o tamanho do catálogo). */
+const tipPools = new Map<string, { readonly keys: readonly StringKey[]; readonly own: number }>();
+
+/**
+ * M13 (D): as dicas que valem para o card `mode` (as dele primeiro, depois as gerais que valem para ele) e quantas são
+ * dele. `''` = só as gerais de todo modo. Aloca na 1ª vez de cada card (o loading chama no começo, não por quadro).
+ */
+export function loadingTipPool(mode: string): { readonly keys: readonly StringKey[]; readonly own: number } {
+  const cached = tipPools.get(mode);
+  if (cached !== undefined) return cached;
+  const own: StringKey[] = [];
+  const general: StringKey[] = [];
+  for (const [suffix, where] of LOADING_TIPS) {
+    const key = `loading.tip.${suffix}` as StringKey;
+    if (where === '*') general.push(key);
+    else if (where.startsWith('-')) {
+      if (!where.slice(1).split(' ').includes(mode)) general.push(key);
+    } else if (where.split(' ').includes(mode)) own.push(key);
+  }
+  const pool = { keys: [...own, ...general], own: own.length };
+  tipPools.set(mode, pool);
+  return pool;
+}
+
+/**
+ * M13 (D): a 1ª dica de um loading: sorteada pela semente entre as do modo (se ele tem) ou entre todas as que valem.
+ * O loading do `game` (o chunk da cena chegando) e o da cena começam na mesma.
+ */
+export function startLoadingTip(model: LoadingModel, seed: number): void {
+  const pool = loadingTipPool(model.mode);
+  model.tipIndex = loadingTipIndex(seed) % Math.max(1, pool.own > 0 ? pool.own : pool.keys.length);
+  model.tipKey = pool.keys[model.tipIndex] ?? null;
+}
+
+/** M13 (D): a próxima dica da lista do modo (dá a volta). */
+export function nextLoadingTip(model: LoadingModel): void {
+  const pool = loadingTipPool(model.mode);
+  if (pool.keys.length === 0) return;
+  model.tipIndex = (model.tipIndex + 1) % pool.keys.length;
+  model.tipKey = pool.keys[model.tipIndex] ?? null;
+}
 
 /**
  * M12 (fase 3): a 1ª dica de um loading, sorteada pela semente da partida (um hash: sementes seguidas não andam de 3 em
@@ -92,6 +185,13 @@ export function createLoadingModel(): LoadingModel {
     tipKey: null,
     summary: '',
     details: false,
+    mode: '',
+    tipIndex: 0,
+    mapSprite: '',
+    mapFacts: '',
+    mapAbout: '',
+    modeName: '',
+    modePitch: '',
   };
 }
 
@@ -112,14 +212,35 @@ export function loadingFraction(model: Readonly<LoadingModel>): number {
   return total > 0 ? done / total : 0;
 }
 
+/**
+ * M13 (D): desenha a miniatura `id` (`map:<id>`) no retângulo (px reais). A frente dos sprites liga o desenho dela (a
+ * página do atlas da UI); sem ele, a ficha mostra só a chapa com a moldura, do mesmo tamanho.
+ */
+export type LoadingSpriteDraw = (out: DrawList, id: string, x: number, y: number, w: number, h: number) => void;
+
 export interface LoadingScreenOptions {
   /** Piso do texto em px reais (`MIN_TEXT`; padrão: o do celular). */
   readonly minTextPx?: number;
   readonly safeArea?: Insets;
+  /** M13 (D): o desenho da miniatura do mapa (ver `LoadingSpriteDraw`). */
+  readonly sprite?: LoadingSpriteDraw;
 }
 
-/** Medidas em px de referência (1280×720). */
-export const LOADING_METRICS = { barWidth: 520, barHeight: 10, stepBarWidth: 220, stepBarHeight: 4, gap: 16 } as const;
+/**
+ * Medidas em px de referência (1280×720). M13 (D): a miniatura do mapa a 4× (672×336, no máximo 58% da largura útil e
+ * a altura que sobra até a dica) e a ficha a `infoGap` à direita dela.
+ */
+export const LOADING_METRICS = {
+  barWidth: 520,
+  barHeight: 10,
+  stepBarWidth: 220,
+  stepBarHeight: 4,
+  gap: 16,
+  shotWidth: 672,
+  shotShare: 0.58,
+  shotMinHeight: 90,
+  infoGap: 40,
+} as const;
 
 interface LoadingTexts {
   readonly title: string;
@@ -127,6 +248,7 @@ interface LoadingTexts {
   readonly waiting: string;
   readonly percent: readonly string[];
   readonly ms: readonly string[];
+  readonly map: string;
 }
 
 let cachedTexts: LoadingTexts | null = null;
@@ -139,11 +261,89 @@ function loadingTexts(): LoadingTexts {
     waiting: t('loading.waiting'),
     percent: templateParts('loading.percent', ['value']),
     ms: templateParts('loading.ms', ['value']),
+    map: t('loading.map').toUpperCase(),
   };
   return cachedTexts;
 }
 
 const mapCache = { source: '', text: '' };
+/** M13 (D): o nome do modo em caixa alta (o rótulo do 2º bloco da ficha), refeito só quando muda. */
+const modeCache = { source: '', text: '' };
+
+/**
+ * M13 (D): a ficha embaixo da barra (p05): a miniatura do mapa grande à esquerda e, à direita, O MAPA (tamanho e
+ * resumo) e o modo (o nome e a frase). Cada linha encolhe até o piso para caber na coluna. Sem alocação.
+ */
+function drawMapCard(
+  out: DrawList,
+  hud: MsdfFont | null,
+  model: Readonly<LoadingModel>,
+  tx: LoadingTexts,
+  left: number,
+  right: number,
+  top: number,
+  bottom: number,
+  s: number,
+  floor: number,
+  sprite: LoadingSpriteDraw | undefined,
+): void {
+  const L = LOADING_METRICS;
+  const maxW = right - left;
+  const gap = Math.max(4, Math.round(L.gap * s));
+  const labelPx = Math.max(TYPE.label.size * s, floor);
+  const bodyPx = Math.max(TYPE.body.size * s, floor);
+  // A coluna da ficha leva a linha mais larga inteira (com o piso da TV no 4:3, o texto cresce): a miniatura fica com
+  // o resto, até 4× e 58% da largura; pequena demais, ela sai e a ficha começa na margem.
+  const infoGap = Math.round(L.infoGap * s);
+  const need = Math.max(
+    textWidth(hud, model.mapFacts, bodyPx),
+    textWidth(hud, model.mapAbout, bodyPx),
+    textWidth(hud, model.modePitch, bodyPx),
+  );
+  const room = Math.min(L.shotWidth * s, maxW * L.shotShare, (bottom - top) * 2, maxW - infoGap - need);
+  const shotW = Math.floor(room / 2) * 2;
+  const shotH = shotW / 2;
+  const withShot = shotH >= L.shotMinHeight * s;
+  if (withShot) {
+    const edge = Math.max(1, Math.round(2 * s));
+    pushRect(out, left, top, shotW, shotH, COLORS.chapa);
+    // A miniatura inteira em 2:1 (a moldura vem por cima dela).
+    if (sprite !== undefined && model.mapSprite !== '') sprite(out, model.mapSprite, left, top, shotW, shotH);
+    pushShape(out, left, top, shotW, shotH, COLORS.linhaForte, 0, edge);
+  }
+
+  card.out = out;
+  card.hud = hud;
+  card.x = withShot ? left + shotW + infoGap : left;
+  card.w = right - card.x;
+  card.y = top;
+  card.floor = floor;
+  if (model.mapFacts !== '' || model.mapAbout !== '') {
+    cardLine(tx.map, labelPx, COLORS.textoBaixo, TYPE.label.tracking, gap);
+    cardLine(model.mapFacts, bodyPx, COLORS.texto, 0, gap * 0.75);
+    cardLine(model.mapAbout, bodyPx, COLORS.textoBaixo, 0, gap * 2);
+  }
+  if (model.modeName !== '') {
+    if (model.modeName !== modeCache.source) {
+      modeCache.source = model.modeName;
+      modeCache.text = model.modeName.toUpperCase();
+    }
+    cardLine(modeCache.text, labelPx, COLORS.textoBaixo, TYPE.label.tracking, gap);
+    cardLine(model.modePitch, bodyPx, COLORS.texto, 0, gap * 0.75);
+  }
+  card.out = null;
+}
+
+/** A caneta da ficha (estado do módulo, como o logo: a linha não cria função por quadro). */
+const card = { out: null as DrawList | null, hud: null as MsdfFont | null, x: 0, w: 0, y: 0, floor: 0 };
+
+/** Uma linha da ficha na caneta: encolhe até o piso para caber na coluna e desce `after` px. */
+function cardLine(text: string, px: number, color: number, tracking: number, after: number): void {
+  if (text === '' || card.out === null) return;
+  const fitted = fitTextPx(card.hud, text, px, tracking, card.w, card.floor);
+  paintText(card.out, card.hud, text, card.x, card.y, fitted, color, tracking);
+  card.y += Math.round(capHeightPx(card.hud, fitted) + after);
+}
 
 /**
  * Desenha a tela de loading em `width`×`height`, composta à esquerda como os menus (a direita fica para o fundo):
@@ -227,6 +427,10 @@ export function drawLoadingScreen(
   const tipY = bottom - capC;
   const tip = model.tipKey !== null && hasString(model.tipKey) ? model.tipKey : null;
   const rowsBottom = tip !== null ? tipY - gap : bottom;
+  // M13 (D): sem as etapas (o F2 e o bench ficam com elas), a ficha do mapa ocupa o meio da tela.
+  if (!model.details && (model.mapSprite !== '' || model.modeName !== '')) {
+    drawMapCard(out, hud, model, tx, left, right, y, rowsBottom - gap, s, floor, options.sprite);
+  }
   for (let i = 0; model.details && i < LOADING_STEPS.length; i++) {
     if (y + capB > rowsBottom) break;
     const progress = Math.min(1, Math.max(0, model.progress[i] as number));

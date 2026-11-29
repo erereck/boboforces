@@ -23,6 +23,11 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   mostra a rede, o celular compartilha o link, quem chega com a sala jogando entra quando a partida acaba, o amigo volta
   sozinho do resultado, vê o ping, e ninguém começa antes de todos carregarem (protocolo 16; dois relays fora do ar
   saíram da lista); no Switch, as dicas usam as letras dos Joy-Con e o Joy-Con sozinho avisa para juntar o par.
+- **A casa nova (fase 4):** o título virou uma casa: o JOGAR anda com ◀ ▶ pelas últimas 5 partidas, uma vitrine à
+  direita mostra a miniatura, o mapa, os jogadores e o tempo do que está em foco, o card MODOS mostra um mosaico dos
+  modos e o SURPREENDA-ME gira janelinhas; o MEU BOBO e os AJUSTES ficam no canto, e o TESTES saiu da web (a Cena-vitrine
+  vai para Ajustes › Sobre). O loading mostra a miniatura e a ficha do mapa e dicas do próprio modo, e o sofá da web e o
+  lobby do Switch mostram a partida com miniatura, com MODOS e PERSONALIZAR na web e o logo em blocos no Switch.
 
 ### M12: o refino (fechado em 28/11/2026)
 

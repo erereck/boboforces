@@ -84,6 +84,7 @@ import { verticalFov } from './camera.ts';
 import { MENU_READY_MARKER, startGame, type Editors, type GameDeps, type GameHandle } from './game.ts';
 import { createLocalDriver } from './local-driver.ts';
 import { createNullRenderer } from './null-renderer.ts';
+import { factoryPresets } from './quick-match.ts';
 import { pauseScreen, playersScreen } from './pause.ts';
 import type { BatteryReading, SceneBundle, SceneRequest } from './scene-api.ts';
 import { createConstrutoLoader } from './scene/load.ts';
@@ -321,17 +322,17 @@ async function untilRunning(platform: FakePlatform, game: GameHandle): Promise<v
 }
 
 /**
- * Refino R3b (#79): do título até um botão da grade e confirma. O título: JOGAR (largo) e, embaixo, Modos | Sofá,
- * Meu Bobo | Laboratório, Ajustes | Testes (na web, a Cena-vitrine; no Switch, só com itens de teste) e Sair (Switch).
+ * Refino R3b (#79): do título até um botão e confirma. M13 (D): a casa: JOGAR e, embaixo, MODOS | SURPREENDA-ME e SOFÁ
+ * (| ONLINE) | OFICINA; no canto de cima (↑ do JOGAR), MEU BOBO | AJUSTES e, com itens da casca ou o Sair (a casa do
+ * Switch sem o lobby), uma 2ª linha embaixo deles (TESTES | SAIR): o ↓ do MEU BOBO vai ao 1º dela.
  */
 const TITLE_TO = {
   modes: ['ArrowDown'],
-  couch: ['ArrowDown', 'ArrowRight'],
-  bobo: ['ArrowDown', 'ArrowDown'],
-  lab: ['ArrowDown', 'ArrowDown', 'ArrowRight'],
-  settings: ['ArrowDown', 'ArrowDown', 'ArrowDown'],
-  besideSettings: ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight'],
-  belowSettings: ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown'],
+  couch: ['ArrowDown', 'ArrowDown'],
+  bobo: ['ArrowUp'],
+  lab: ['ArrowDown', 'ArrowRight', 'ArrowDown'],
+  settings: ['ArrowUp', 'ArrowRight'],
+  besideSettings: ['ArrowUp', 'ArrowDown'],
 } as const;
 function titleTo(platform: { tap(code: string): void }, where: keyof typeof TITLE_TO): void {
   for (const k of TITLE_TO[where]) platform.tap(k);
@@ -1597,9 +1598,10 @@ describe('título, menu principal e Surpreenda-me (M2, fase 4c)', () => {
     expect(game.screen).toBe('modes');
     platform.tap('Escape');
     expect(game.screen).toBe('title');
-    // O título lembra o foco (Modos): baixo, baixo chega a Ajustes.
-    platform.tap('ArrowDown');
-    platform.tap('ArrowDown');
+    // O título lembra o foco (Modos). M13 (D): cima (JOGAR), cima (o canto: MEU BOBO) e direita chegam a Ajustes.
+    platform.tap('ArrowUp');
+    platform.tap('ArrowUp');
+    platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('settings');
     platform.tap('Escape');
@@ -1636,6 +1638,39 @@ describe('título, menu principal e Surpreenda-me (M2, fase 4c)', () => {
     await untilRunning(platform, game);
     expect(game.match!.director!.botCount).toBe(bots);
     expect(game.save.presets.recent).toHaveLength(1);
+    game.dispose();
+  }, 120_000);
+
+  it('M13 (D, revisão): o ▶ do JOGAR anda pelas últimas, e a partida jogada por outro caminho volta a ser a 1ª', async () => {
+    const [vibe, tryhard, immortals] = factoryPresets();
+    const store = {
+      presets: JSON.stringify({ recent: [vibe, tryhard, immortals], saved: [], favorites: [], botFavorites: [] }),
+    };
+    const { platform, game } = await bootToTitle('web', {}, store);
+    // ▶ ▶: o JOGAR está na 3ª (o Imortais). Daí o SURPREENDA-ME (baixo, direita) sorteia e o Jogar começa.
+    platform.tap('ArrowRight');
+    platform.tap('ArrowRight');
+    platform.tap('ArrowDown');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('surprise');
+    platform.tap('Enter');
+    expect(game.screen).toBe('scene');
+    await untilRunning(platform, game);
+    const rolled = game.save.presets.recent[0]!;
+    const bots = rolled.teams.reduce((n, team) => n + team.bots.reduce((m, b) => m + b.count, 0), 0);
+    platform.tap('KeyP');
+    for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    expect(game.screen).toBe('title');
+    // O JOGAR joga a 1ª da lista nova (a sorteada), não a 3ª dela.
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    expect(game.match!.director!.botCount).toBe(bots);
+    expect(game.save.presets.recent[0]).toEqual(rolled);
     game.dispose();
   }, 120_000);
 });
@@ -1825,9 +1860,9 @@ describe('Ajustes (M2, fase 4f)', () => {
     platform.tap('Escape');
     platform.tap('Escape');
     expect(game.screen).toBe('title');
-    // Na partida (o foco do título ficou em Ajustes: sobe 3 até o JOGAR): P, Ajustes (2 abaixo), E ×4
+    // Na partida (o foco do título ficou em Ajustes, no canto: M13, o ↓ volta ao JOGAR): P, Ajustes (2 abaixo), E ×4
     // (Acessibilidade, depois do Áudio da fase 7c), baixo, confirmar: Reduzir tremor ligado.
-    for (let i = 0; i < 3; i++) platform.tap('ArrowUp');
+    platform.tap('ArrowDown');
     platform.tap('Enter');
     await untilRunning(platform, game);
     platform.tap('KeyP');
@@ -1943,6 +1978,8 @@ describe('Laboratório (M2, fase 5b)', () => {
     platform.tap('ArrowRight');
     platform.tap('ArrowRight');
     platform.tap('Enter');
+    await settle();
+    platform.pump(2);
     expect(game.screen).toBe('workshop');
     expect(game.save.bots).toHaveLength(1);
     const bot = game.save.bots[0]!;
@@ -2661,8 +2698,9 @@ async function bootWithOnline(store: Readonly<Record<string, string>> = {}, onli
   return { platform, game, made };
 }
 
-/** Do título ao Online: a grade começa com Modos | Online. */
+/** Do título ao Online. M13 (D): embaixo dos cards, SOFÁ | ONLINE | OFICINA. */
 async function openOnlineFromTitle(platform: FakePlatform): Promise<void> {
+  platform.tap('ArrowDown');
   platform.tap('ArrowDown');
   platform.tap('ArrowRight');
   platform.tap('Enter');
@@ -3286,10 +3324,14 @@ describe('o Online pelo título (M5 fase 4c)', () => {
 
   it('sem `loadOnline` (o Switch) o título não tem o Online', async () => {
     const { platform, game } = await bootToTitle('switch');
+    // M13 (D): sem o Online, o ➡ do SOFÁ vai direto à OFICINA.
+    platform.tap('ArrowDown');
     platform.tap('ArrowDown');
     platform.tap('ArrowRight');
     platform.tap('Enter');
-    expect(game.screen).toBe('couch');
+    await settle();
+    platform.pump(2);
+    expect(game.screen).toBe('workshop');
     game.dispose();
   });
 });

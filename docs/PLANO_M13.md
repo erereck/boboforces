@@ -70,6 +70,9 @@ Primeira onda (em paralelo):
    - **feita em 29/11** (ARCHITECTURE §24.3): o catálogo, o hub e o briefing (ligados ao menu na fase 9).
 4. **O título, o loading e o sofá** (D): a casa nova, o loading com a ficha do mapa e a dica do modo, o sofá da web com
    Modos, o lobby do Switch.
+   - **feita em 29/11** (ARCHITECTURE §24.4): a casa com o JOGAR pelas últimas 5 e a vitrine, os cards MODOS e
+     SURPREENDA-ME, a casa compacta no ×1,3, o loading com a ficha do mapa e as dicas do modo, o sofá da web e o lobby
+     do Switch com a partida em miniatura.
 5. **A partida que se explica** (Q1a): o objetivo na contagem; o BoboStrike, o Gun Game, o Infection, o Paintball, o
    Jugg, o Zombies (e a onda 1 sozinho que não perdoa), o reviver, a cura e a zona do Royale; o Treino.
 6. **O jogo junto** (Q2): os nomes do sofá pelo assento, o sofá que lembra quem jogou, entrar no meio visível, a sala

@@ -156,6 +156,20 @@ export function rollSurprise(rng: Rng): MatchRecipe {
 }
 
 /**
+ * M13 (D): os chips da vitrine da casa: o mapa, os jogadores e o tempo (no Bobo Zombies, as ondas; no Training, "1
+ * jogador"). O 2º time vazio (o Infection e o Juggernaut começam todos do mesmo lado) conta "8 bobos", não "8 contra 0".
+ */
+export function presetChips(recipe: MatchRecipe): string[] {
+  const map = t(`map.${recipe.map}` as StringKey);
+  if (recipe.mode === 'zombies') return [map, zombieWaves(recipe)];
+  if (recipe.mode === 'training') return [map, t('couch.solo')];
+  const second = recipe.teams[1];
+  const lone = second !== undefined && second.bots.length === 0 && second.humans === undefined;
+  const n = presetBotCounts(recipe)[0]! + humansIn(recipe.teams[0]!);
+  return [map, lone ? t('summary.ffa', { n }) : sides(recipe), duration(recipe)].filter((c) => c !== '');
+}
+
+/**
  * M2 (fase 4d): um atalho da Partida Rápida: o rótulo curto do botão (o nome do preset ou "4×4 De boa") e a linha de
  * baixo ("Times · 5 min ou 30 abates"; o mapa entra quando houver mais de um, na fase 5).
  */

@@ -95,6 +95,11 @@ export interface TextNode extends NodeBase {
   readonly color?: number;
   /** Alinhamento horizontal dentro da caixa (quando `width` é maior que o texto). */
   readonly textAlign?: 'left' | 'center' | 'right';
+  /**
+   * M13 (D): largura máxima da tinta em px de referência: o texto mais largo (medido com a fonte, já com o piso) é
+   * cortado com "…". Para nomes e resumos montados pelo `game` (um preset recebido aceita 40 caracteres).
+   */
+  readonly maxWidth?: number;
 }
 
 /** `tab`: aba de uma barra de abas (M2, fase 4a); a selecionada ganha `selected`. */
