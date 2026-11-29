@@ -79,6 +79,9 @@ Primeira onda (em paralelo):
      do Switch com a partida em miniatura.
 5. **A partida que se explica** (Q1a): o objetivo na contagem; o BoboStrike, o Gun Game, o Infection, o Paintball, o
    Jugg, o Zombies (e a onda 1 sozinho que não perdoa), o reviver, a cura e a zona do Royale; o Treino.
+   - **feita em 29/11** (ARCHITECTURE §24.6): o objetivo na contagem, o BoboStrike, o Gun Game e o FFA, o Infection, o
+     Paintball, o Jugg e o Zombies que se explicam, a onda 1 sozinho com 2 s de proteção e o empurrão, o golpe que não
+     cruza parede, o reviver e a cura com o botão, o Treino com Zerar números.
 6. **O jogo junto** (Q2): os nomes do sofá pelo assento, o sofá que lembra quem jogou, entrar no meio visível, a sala
    online (nome, sons, conexão, relays), o amigo que volta do resultado, o ping, o Switch.
    - **feita em 29/11** (ARCHITECTURE §24.7): os nomes do sofá pelo assento, o sofá que lembra, entrar no meio visível,

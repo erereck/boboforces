@@ -98,6 +98,68 @@ describe('Bobo Zombies: janelas com barricada (M3, fase 3d)', () => {
     expect(crossedAt).toBeGreaterThan(tears[5]!);
   }, 30_000);
 
+  it('M13 (Q1a, revisão): o golpe não atravessa o muro (o Chonker colado do lado de fora não acerta quem está dentro)', () => {
+    // O humano a 0,3 m da face de dentro do muro (z 15), longe do vão (x 5); o zumbi a 0,35 m da face de fora (15,5).
+    const sim = createSim({
+      recipe: zombiesRecipe(),
+      map: walledMap([inside(14.7, 5), { x: 5, y: FLOOR, z: 15.85, yaw: 0, team: -1 }], {}),
+      humans: 1,
+      zombies: 1,
+    });
+    const v = sim.view();
+    const f = createInputFrames();
+    const events: SimEvent[] = [];
+    const z = sim.controllerEntity(ZOMBIE_CONTROLLER_BASE) & 0xffff;
+    const h = sim.controllerEntity(0) & 0xffff;
+    let swings = 0;
+    for (let t = 0; t < 30 * SIM_HZ; t++) {
+      const zf = f[ZOMBIE_CONTROLLER_BASE]!;
+      zf.buttons = 0;
+      if ((v.flags[z]! & ENTITY_FLAG.dead) === 0) {
+        // Teste: o Chonker (alcance 1,3 m) preso do lado de fora, de frente para o humano (a 1,15 m no plano).
+        (v.zombieType as Uint8Array)[z] = ZOMBIE_TYPE.chonker;
+        (v.position as Float64Array)[z * 3] = 5;
+        (v.position as Float64Array)[z * 3 + 2] = 15.85;
+        zf.yaw = yawToU16(Math.atan2(-(5 - 5), -(14.7 - 15.85)));
+        zf.buttons = BUTTON.melee;
+      }
+      events.length = 0;
+      step(sim, f, events);
+      for (const ev of events) if (ev.type === 'melee') swings++;
+      expect(v.health[h], `tick ${v.tick}`).toBe(100);
+    }
+    expect(swings).toBeGreaterThan(3);
+  }, 30_000);
+
+  it('M13 (Q1a): o golpe do zumbi não passa pela janela com tábua; sem tábua, passa', () => {
+    // O humano colado na janela, do lado de dentro; o zumbi golpeia o tempo todo.
+    const sim = createSim({
+      recipe: zombiesRecipe(),
+      map: walledMap([inside(WALL_Z - 0.55), outside], { barricades: [WINDOW] }),
+      humans: 1,
+      zombies: 1,
+    });
+    const v = sim.view();
+    const mo = v.mapObjects!;
+    const f = createInputFrames();
+    const events: SimEvent[] = [];
+    const h = sim.controllerEntity(0) & 0xffff;
+    let swingsWithPlanks = 0;
+    let hitAfter = false;
+    for (let t = 0; t < 40 * SIM_HZ && !hitAfter; t++) {
+      driveZombies(sim, f, 1);
+      f[ZOMBIE_CONTROLLER_BASE]!.buttons = BUTTON.melee;
+      events.length = 0;
+      const planks = mo.planks[0]!;
+      step(sim, f, events);
+      for (const ev of events) if (ev.type === 'melee' && planks > 0) swingsWithPlanks++;
+      if (planks > 0) expect(v.health[h]).toBe(100);
+      else if (v.health[h]! < 100) hitAfter = true;
+    }
+    expect(swingsWithPlanks).toBeGreaterThan(0);
+    expect(hitAfter).toBe(true);
+  }, 30_000);
+
   it('o chefão arranca a barricada inteira de uma vez', () => {
     const sim = createSim({
       recipe: zombiesRecipe(),

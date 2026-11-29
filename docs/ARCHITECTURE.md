@@ -6344,3 +6344,47 @@ de chegada.
   Nenhum golden mudou.
 
 
+
+### 24.6 A partida que se explica (29/11/2026)
+
+- **Onde:** `game/src/scene/mode-brief.ts` (puro, com teste). Concentra o tipo do card (`briefKind`), o objetivo
+  (`modeObjective`), o título do Tab (`sceneModeTitle`), a linha do Gun Game e do FFA (`modeLine`), o estado da loja
+  (`strikeShopStates`) e os avisos de momento (`watchBrief`: 1º infectado, último sobrevivente, nível que sobe e cai,
+  Boom Box na mão, caixa que mudou de lugar, recorde). O `match.ts` só cola. O resumo do loading vem do `homeSummary`
+  (frente D).
+- **Contagem:** o objetivo na 1ª linha (`drawMatchCountdown(…, objective)`); o "Hoje" desce para cinza; sem linha no
+  Sandbox e no Treino, que começa sem contagem.
+- **Zombies sozinho (sim):** levantar sozinho dá `ZOMBIES_DOWN.selfUpGraceS` = 2 s sem dano, com a proteção no
+  `downTicks` de quem está de pé (sem campo novo no snapshot; o renascer zera o resto do caído). Os zumbis a até 2,5 m
+  voam para trás (7 m/s, 4 m/s para cima) e esperam 1,5 s para golpear. O golpe não cruza janela com tábua
+  (`behindBarricade`) nem parede (a reta do peito ao peito, `wallBetween`, `melee.ts`). A Base Abandonada nasce no meio
+  do QG.
+- **Câmera:** o `nearHide` (`render/src/actors/actor-pass.ts`) conta também o centro das caixas e esconde os 2 mais
+  perto. Só com a câmera baixa (`ViewDesc.lowCamera`, o dono caído), a caixa acima do olho (> 0,3 m) a até 1,1 m no
+  plano também esconde; de pé, a regra do M12.
+- **BoboStrike:** a contagem já com a pistola (`strikeWarmupLoadout`); a linha e o aviso da rodada pelo papel (neutro
+  com os jogadores da tela em times opostos); "RODADA 3 · VOCÊ ESTÁ COM A BOOM BOX" na largada; A e B presos na borda
+  (`pointMarks`); a loja com `HudModel.primaryState` (Já tem / Só defesa / sem dinheiro em vermelho; uma lista de preços
+  por combinação de estados, nunca alterada no lugar); o título do anel largo no meio; "TIRO COMPRA"; o som pela
+  `MatchSound.cue`.
+- **Gun Game e FFA:** a linha embaixo do relógio, pelos assentos locais (some na contagem e com o jogador morto); o Tab
+  ordena pelo nível e mostra a coluna NÍVEL (`ScoreboardModel.killsLabel`); o resultado usa o mesmo nível da HUD
+  (`summarizeMatch(…, ladder)`); o nome do card no Tab.
+- **Infection, Paintball, Jugg:** os avisos do Infection, "PINTADO POR" e "JUGG 62%" (o texto só é montado quando a
+  porcentagem muda).
+- **Zombies:** "ÚLTIMO" e "CAIXA" (por 10 s) na marca do Jugg, fora do Fortress (lá a marca é do gerador); "ONDA 3 DE
+  10"; "NOVO RECORDE!".
+- **Reviver e cura:** "SEGURE [botão] LEVANTAR" ou "CURAR" no lugar do "R recarrega" e, segurando, "LEVANTANDO" com os
+  segundos; quem levanta sozinho não pede ajuda. A zona que vem já durante a espera. O Tab abaixo do pé da HUD
+  compartilhada (`drawScoreboard(…, topFloor)`). No Royale local, quem sai assiste até o Pular; a partida é gravada
+  quando o último jogador local sai (`recordMatchOnce`), e o "Pular: resultado" só aparece quando vale.
+- **Treino:** "Zerar números" na pausa (`trainingPauseItems`); o Testar do Laboratório conta desde o Zerar.
+- **Assistência:** "ASSISTÊNCIA" em cinza (`feelAssist`, `streakDim`) e "10 SEGUIDOS".
+- **Revisão (Opus):** 1 achado alto (a caixa acima do olho valia de pé e escondia o Chonker no alcance do golpe) e 12
+  médios e baixos (o resto do caído virando proteção, a linha do Gun Game no online, o papel do BoboStrike no sofá, o
+  Royale que não gravava, a marca do gerador, o golpe pela parede, o anel da loja, o "SEGURE LEVANTAR" errado, o nível
+  do resultado, o "Pular" cedo, o Testar, o aviso da Boom Box), corrigidos antes da junção.
+- **Goldens:** Posto `26585781`, Fortress `f740b00a`, Fortress na Fazenda `d91f6877`, Horda `f8a7f0f2`.
+- **Contratos:** `ViewDesc.lowCamera?` (render), `ScoreboardModel.killsLabel?` (ui), o parâmetro opcional `ladder` de
+  `summarizeMatch`, `HudModel.primaryState`, `drawMatchCountdown(…, objective)`, `drawScoreboard(…, topFloor)`.
+  **Custo:** primeira partida ~+7 KB.

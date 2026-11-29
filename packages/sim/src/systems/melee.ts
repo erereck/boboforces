@@ -1,7 +1,8 @@
 import { FIGURE_BONE } from '@boboforces/format';
 import { BUTTON } from '@boboforces/input';
 import { DEG_TO_RAD } from '@boboforces/shared';
-import { ZOMBIE_KINDS, ZOMBIE_RULES, ZOMBIE_SPECIALS, ZOMBIE_TYPE } from '../config/zombie.ts';
+import { BLOCK_FLAG, createRayHit, raycastGrid } from '@boboforces/world';
+import { ZOMBIE_BARRICADES, ZOMBIE_KINDS, ZOMBIE_RULES, ZOMBIE_SPECIALS, ZOMBIE_TYPE } from '../config/zombie.ts';
 import { ZOMBIE_SPIT } from '../config/weapons.ts';
 import { launchProjectile } from './projectiles.ts';
 import { canHurt, hostile, isBody, PART_TORSO, WEAPON_NONE, type SimContext } from '../context.ts';
@@ -21,6 +22,13 @@ const F = ENTITY_FLAG;
 const READY_EPS = 1e-6;
 const CONE_COS = Math.cos(ZOMBIE_RULES.meleeHalfAngleDeg * DEG_TO_RAD);
 const point: AimPoint = { x: 0, y: 0, z: 0 };
+/**
+ * M13 (Q1a, revisão): a altura do peito (m, × a escala do corpo do zumbi) da reta zumbi → alvo que não pode cruzar
+ * parede: o Chonker do lado de fora, ao lado da janela, acertava quem consertava por dentro através do muro. No peito
+ * (e não no pé) o golpe ainda passa por cima de cobertura baixa (≤ 1 m).
+ */
+const MELEE_SIGHT_Y = 1.2;
+const sightHit = createRayHit();
 
 export function meleeSystem(ctx: SimContext): void {
   const s = ctx.s;
@@ -70,6 +78,10 @@ function swing(ctx: SimContext, e: number, damage: number, range2: number): void
     // Colado no alvo (d ≈ 0) conta como à frente.
     const d = Math.sqrt(d2);
     if (d > 0.05 && (dx * fx + dz * fz) / d < CONE_COS) continue;
+    // M13 (Q1a): o golpe não passa pela janela com tábua (o playtest levava golpe através da barricada).
+    if (behindBarricade(ctx, ex, ey, ez, s.position[j3]!, s.position[j3 + 2]!)) continue;
+    // M13 (Q1a, revisão): nem através da parede (a reta do peito do zumbi ao peito do alvo).
+    if (wallBetween(ctx, ex, ey + MELEE_SIGHT_Y * s.bodyScale[e]!, ez, j3)) continue;
     best = j;
     bestD2 = d2;
   }
@@ -106,6 +118,58 @@ function swing(ctx: SimContext, e: number, damage: number, range2: number): void
     point.z,
   );
   ctx.damage.setDirection(i, dx, 0, dz, ZOMBIE_RULES.meleeForce);
+}
+
+/**
+ * M13 (Q1a): a reta do zumbi (x0, z0) ao alvo (x1, z1) cruza o vão de uma janela que ainda tem tábua (uma de cada lado
+ * do plano dela, cruzando dentro da largura do vão mais a folga)? Na Horda armada as janelas são vãos abertos.
+ * Escolha minha (revisável): qualquer tábua segura o golpe; com a janela aberta (0 tábuas) o zumbi já entra.
+ */
+function behindBarricade(ctx: SimContext, x0: number, y0: number, z0: number, x1: number, z1: number): boolean {
+  const mo = ctx.mapObjects;
+  if (mo === null || mo.openWindows) return false;
+  for (let i = 0; i < mo.barricades; i++) {
+    if (mo.planks[i]! <= 0 || Math.abs(y0 - mo.by[i]!) > 1.5) continue;
+    const nx = mo.bnx[i]!;
+    const nz = mo.bnz[i]!;
+    const ax = x0 - mo.bx[i]!;
+    const az = z0 - mo.bz[i]!;
+    const bx = x1 - mo.bx[i]!;
+    const bz = z1 - mo.bz[i]!;
+    const da = ax * nx + az * nz;
+    const db = bx * nx + bz * nz;
+    if ((da > 0 && db > 0) || (da < 0 && db < 0) || da === db) continue;
+    // Onde a reta cruza o plano, na direção do muro.
+    const k = da / (da - db);
+    const ta = ax * nz - az * nx;
+    const tb = bx * nz - bz * nx;
+    if (Math.abs(ta + (tb - ta) * k) <= mo.bhw[i]! + ZOMBIE_BARRICADES.sideSlackM) return true;
+  }
+  return false;
+}
+
+/** M13 (Q1a, revisão): parede sólida entre (x0, y0, z0) e o peito do alvo (`j3` = índice × 3 na posição)? */
+function wallBetween(ctx: SimContext, x0: number, y0: number, z0: number, j3: number): boolean {
+  const s = ctx.s;
+  const dx = s.position[j3]! - x0;
+  const dy = s.position[j3 + 1]! + MELEE_SIGHT_Y - y0;
+  const dz = s.position[j3 + 2]! - z0;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d < 1e-6) return false;
+  return raycastGrid(
+    ctx.grid,
+    ctx.blocks,
+    x0,
+    y0,
+    z0,
+    dx / d,
+    dy / d,
+    dz / d,
+    d,
+    BLOCK_FLAG.solid,
+    sightHit,
+    ctx.colliders,
+  );
 }
 
 /** M3 (fase 3b): o cuspe do Spitter: projétil lento da boca, na direção da mira. */

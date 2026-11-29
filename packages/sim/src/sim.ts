@@ -84,7 +84,14 @@ import {
 } from './systems/chaos.ts';
 import { createFortress } from './systems/fortress.ts';
 import { createRoundState, ROUND_PHASE, roundFrozen, roundsSystem } from './systems/rounds.ts';
-import { createStrikeState, STRIKE, STRIKE_BUY_BASE, STRIKE_SHOP, strikeSystem } from './systems/strike.ts';
+import {
+  createStrikeState,
+  STRIKE,
+  STRIKE_BUY_BASE,
+  STRIKE_SHOP,
+  strikeSystem,
+  strikeWarmupLoadout,
+} from './systems/strike.ts';
 import { JUGG_FIXED } from './systems/party.ts';
 import {
   createRoyaleState,
@@ -888,6 +895,8 @@ export function createSim(config: SimConfig): Sim {
   }
   // M11 (fase 4): as armas no mapa já estão nos pontos no tick 0.
   spawnMapWeapons(ctx);
+  // M13 (Q1a): no BoboStrike, a contagem já mostra a pistola com que a 1ª rodada começa.
+  if (ctx.strike !== null) strikeWarmupLoadout(ctx);
   // M9 (fase 1b): a escala de cada corpo (os fixos da receita valem desde o tick 0).
   updateChaosScales(ctx);
   events.matchPhase(0, match.phase);

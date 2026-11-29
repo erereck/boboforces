@@ -199,6 +199,7 @@ import {
   STRIKE_DATA,
   STRIKE_SHOP,
   matchLimits,
+  weaponCodeOf,
 } from '@boboforces/sim';
 import {
   ageKillFeed,
@@ -243,6 +244,7 @@ import {
   HUD_CROSSHAIR,
   HUD_DOWNED,
   HUD_INTERACT,
+  HUD_OPTION,
   HUD_TOUCH_SIDE,
   layoutHudScreen,
   measureText,
@@ -364,6 +366,7 @@ import {
 import { createFigureClip, type FigureClipRun } from './figure-clip.ts';
 import { createPrintFreeze } from './print-freeze.ts';
 import * as hf from './hud-feel.ts';
+import * as brief from './mode-brief.ts';
 import { projectToEdge, projectToView, type ProjectCamera, type ProjectRect } from './markers.ts';
 import {
   createMatchStats,
@@ -961,6 +964,8 @@ interface ViewSlot {
   /** M7 (fase 8): o Royale: a colocação e o texto de quem saiu, a arma da troca e o aviso dela (feitos ao mudar). */
   royalePlace: number;
   royaleOut: string;
+  /** M13 (Q1a, revisão): o texto de quem saiu quando o Pular já leva ao resultado ("… · PULAR: RESULTADO"). */
+  royaleOutWatch: string;
   royaleArmor: number;
   royaleArmorText: string;
   royaleSwapCode: number;
@@ -1285,7 +1290,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   });
   /** M2 (fecho da fase 3): as regras ativas de cada controlador (placar e tela de morte). */
   const ruleTexts = controllerRules(recipe, humans);
-  const deathTx = deathTexts();
+  // M13 (Q1a): no Paintball, "PINTADO POR" no lugar do "ABATIDO POR".
+  const deathTx =
+    recipe.mode === 'paintball'
+      ? { ...deathTexts(), killedBy: t('death.paintedBy' as StringKey).toUpperCase() }
+      : deathTexts();
   const primaryNames = PRIMARY_ORDER.map((code) => weaponNames[code] ?? '');
   const primaryCategories = PRIMARY_ORDER.map((code) => weaponCategories[code] ?? '');
   const NO_PRIMARIES: readonly string[] = [];
@@ -1317,7 +1326,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   // os marcadores e a tinta leem daqui.
   const teamColors = teamColorTable(recipe);
   for (let i = 0; i < scoreboard.teamColors.length; i++) scoreboard.teamColors[i] = teamColors[i]!;
-  scoreboard.title = t(`mode.${recipe.mode}` as StringKey);
+  // M13 (Q1a): o nome do card (o Gun Game dizia "Bobo Warfare: Todos contra todos").
+  scoreboard.title = brief.sceneModeTitle(recipe);
+  // M13 (Q1a, revisão): no Gun Game a 1ª coluna do Tab é o nível.
+  if ((recipe.weapons?.ladder?.length ?? 0) > 0) scoreboard.killsLabel = t('hud.level' as StringKey).toUpperCase();
   // M9 (fase 3): o nome de cada time no cabeçalho da tabela dele (o que o Sandbox deu, ou o da cor).
   for (let i = 0; i < recipe.teams.length && i < scoreboard.teamNames.length; i++) {
     scoreboard.teamNames[i] = teamName(recipe, i);
@@ -1335,6 +1347,19 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   }
   const scoreOrder = new Int16Array(SCOREBOARD_MAX_ROWS);
   const todayLine = countdownLine(recipe, humans, names, me);
+  /**
+   * M13 (Q1a): o time dos jogadores desta tela na largada: o papel no BoboStrike (o time 0 ataca primeiro). -1 = sem
+   * jogador, ou (revisão) os locais em times diferentes (o sofá versus): as frases neutras.
+   */
+  const startTeam = ((): number => {
+    if (humans <= 0 || seatCtrl.length === 0) return -1;
+    const slots = expandRecipe(recipe, humans);
+    const teamOf = (c: number): number => slots.find((sl) => sl.controller === c)?.team ?? 0;
+    const first = teamOf(seatCtrl[0]!);
+    return seatCtrl.every((c) => teamOf(c) === first) ? first : -1;
+  })();
+  /** M13 (Q1a): a 1ª linha da contagem, o objetivo do modo (`mode-brief.ts`). */
+  const objectiveLine = brief.modeObjective(recipe, startTeam < 0 ? null : startTeam === 0);
   /** M12 (fase 7b): o nome de cada bot (o look, a legenda das regras e a contagem já agruparam pelo nome do bot). */
   const botNames = names.slice();
   numberRepeatedBots(names, recipe, humans);
@@ -1521,6 +1546,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       hudFeel: hf.createHudFeel(),
       royalePlace: -1,
       royaleOut: '',
+      royaleOutWatch: '',
       royaleArmor: -1,
       royaleArmorText: '',
       royaleSwapCode: -1,
@@ -1615,7 +1641,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     return true;
   }
   /** Um abate: o X, o nome e a sequência na vista de quem matou; a vingança e a sequência zerada na de quem morreu. */
-  function feelKills(s: Sim, v: SimView, victim: number, killer: number, head: boolean): void {
+  function feelKills(s: Sim, v: SimView, victim: number, killer: number, head: boolean, assister: number): void {
     const vi = entityIndex(victim);
     for (let k = 0; k < slots.length; k++) {
       const slot = slots[k]!;
@@ -1624,6 +1650,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       if (mine === victim) hf.feelDeath(slot.hudFeel, killer, victim);
       else if (mine === killer && vi < v.count) {
         hf.feelKill(slot.hudFeel, timeS, nameOf(v, vi).toUpperCase(), head, victim, !zombiesMode, streakTx);
+      } else if (mine === assister && assister !== NULL_ENTITY && !zombiesMode) {
+        hf.feelAssist(slot.hudFeel, streakTx); // M13 (Q1a)
       }
     }
   }
@@ -1856,7 +1884,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       }
     }
     if (countdown) {
-      drawMatchCountdown(list, fonts, mv.countdownTicks / sim.hz, todayLine, w, h, minText, nemesisLine, reduce);
+      const n = mv.countdownTicks / sim.hz;
+      drawMatchCountdown(list, fonts, n, todayLine, w, h, minText, nemesisLine, reduce, undefined, objectiveLine);
     } else if (rest) {
       drawMatchCountdown(list, fonts, mv.zombieRestTicks / sim.hz, '', w, h, minText, '', reduce);
     } else if (matchFeel.goAge >= 0) {
@@ -1955,8 +1984,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     return {
       botAccuracy: shots > 0 ? Math.round((hits * 100) / shots) : -1,
-      kills: h >= 0 ? v.kills[h]! : 0,
-      deaths: h >= 0 ? v.deaths[h]! : 0,
+      // M13 (Q1a, revisão): depois do "Zerar números", os abates e as mortes contam desde ali (como a precisão).
+      kills: h >= 0 ? Math.max(0, v.kills[h]! - trainingKillsBase) : 0,
+      deaths: h >= 0 ? Math.max(0, v.deaths[h]! - trainingDeathsBase) : 0,
       ttkS: trainingNow.ttkS,
     };
   }
@@ -2069,15 +2099,23 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     k[3] = d[ROUND.winner]!;
     const round = d[ROUND.round]!;
     const atk = d[ROUND.swapped] === 1 ? 1 : 0;
+    // M13 (Q1a): "Rodada 3 de 12 · Você ataca" (o papel pelo time do jogador 1; sem jogador, a linha de antes).
+    const role = startTeam < 0 ? '' : t((startTeam === atk ? 'hud.strike.roleAtk' : 'hud.strike.roleDef') as StringKey);
+    const total = rv.totalRounds;
     let line: string;
     if (round === 0) line = '';
-    else if (phase === ROUND_PHASE.buy) line = t('hud.strike.buy' as StringKey, { round });
-    else if (phase === ROUND_PHASE.over) {
+    else if (phase === ROUND_PHASE.buy) {
+      line =
+        role !== ''
+          ? t('hud.strike.lineBuy' as StringKey, { round, total, role })
+          : t('hud.strike.buy' as StringKey, { round });
+    } else if (phase === ROUND_PHASE.over) {
       line = t((d[ROUND.winner] === atk ? 'hud.strike.atkWon' : 'hud.strike.defWon') as StringKey);
       if (rv.swapAfter > 0 && round === rv.swapAfter) line += ` · ${t('hud.strike.half' as StringKey)}`;
     } else if (bomb === BOMB.planted) {
       line = t('hud.strike.planted' as StringKey, { site: String.fromCharCode(65 + Math.max(0, site)) });
-    } else line = t('hud.strike.live' as StringKey, { round });
+    } else if (role !== '') line = t('hud.strike.lineLive' as StringKey, { round, total, role });
+    else line = t('hud.strike.live' as StringKey, { round });
     sharedHud.modsLine = line.toUpperCase();
     sharedHud.modsWarn = bomb === BOMB.planted && phase === ROUND_PHASE.live;
   }
@@ -2085,6 +2123,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   function refreshTrainingLine(): void {
     const h = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
     trainingNumbers(matchStats, sim.view(), h, sim.hz, trainingNow);
+    // M13 (Q1a): depois do "Zerar números", os abates contam a partir dali.
+    trainingNow.kills = Math.max(0, trainingNow.kills - trainingKillsBase);
     const n = trainingNow;
     const prev = lastTraining;
     if (prev[0] === n.accuracy && prev[1] === n.headPct && prev[2] === n.ttkS && prev[3] === n.kills) return;
@@ -2746,7 +2786,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           pushDeath(fx, d);
           onDeath(s, ev.victim, ev.killer, ev.weapon, ev.headshot);
           feedKill(v, ev.victim, ev.killer, ev.weapon, ev.headshot);
-          feelKills(s, v, ev.victim, ev.killer, ev.headshot);
+          feelKills(s, v, ev.victim, ev.killer, ev.headshot, ev.assister);
           break;
         }
         case 'signal':
@@ -3021,7 +3061,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       // Bench: a primária fixa do `weapons=` (fuzil por padrão, comparável ao M1); fora dele, o sorteio dos bots.
       ...(bench ? { primaries: benchPrimaries(bench.weapons) } : {}),
       // M2 (fase 2d): a contagem de 3 s só nas partidas de verdade (o bench, a vitrine e os prints começam jogando).
-      ...(request.kind === 'play' ? { countdownS: MATCH_DEFAULTS.countdownS } : {}),
+      // M13 (Q1a): o Treino começa sem a contagem 3-2-1 (os alvos não atiram de volta).
+      ...(request.kind === 'play' && !training ? { countdownS: MATCH_DEFAULTS.countdownS } : {}),
       // M9 (fase 5): as Ferramentas do Dono (o Sandbox): a reserva vai à sim, à IA e ao log do replay.
       ...(ownerReserve !== null ? { owner: { reserve: ownerReserve } } : {}),
     },
@@ -4482,9 +4523,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             }),
           }
         : {}),
+      // M13 (Q1a): no Treino, o "Zerar números" depois do Calibrar mira.
+      ...(training && !aquarium
+        ? { items: brief.trainingPauseItems(calibration !== null, couch && host.localEdition === true) }
+        : {}),
     };
     const help =
-      (aquarium && !quitGuard.armed ? aquariumPauseHelp(pauseMainFocus) : null) ?? pauseHelp(pauseMainFocus, st);
+      (aquarium && !quitGuard.armed ? aquariumPauseHelp(pauseMainFocus) : null) ??
+      (training && !quitGuard.armed ? brief.trainingPauseHelp(pauseMainFocus) : null) ??
+      pauseHelp(pauseMainFocus, st);
     pauseMenu.setRoot(pauseScreen.build({ ...st, help }));
   }
 
@@ -4687,6 +4734,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           lastTraining = [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
           host.log('[partida] calibrar mira: pulou');
         } else startCalibration();
+        resume();
+      } else if (a === brief.TRAINING_ACTION.reset) {
+        // M13 (Q1a): o Treino conta de novo a partir daqui.
+        resetTrainingNumbers();
         resume();
       } else if (a === PAUSE_ACTION.unstuck) {
         unstuckPending = true;
@@ -4892,26 +4943,38 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       rebuildResult();
     }
   }
+  /** M13 (Q1a, revisão): o que a gravação da partida devolveu (os recordes batidos e a rivalidade); `null` = não gravou. */
+  let recordedMatch: { readonly breaks: RecordBreaks; readonly rivalry: string } | null = null;
+  /**
+   * M2 (fase 4g): a partida vai para o `stats@1` (o bench não tem humano). Rodada 8 (D5): em tela dividida, todos os
+   * jogadores locais somados (os humanos são os controladores 0..humans-1). M13 (Q1a, revisão): uma vez só; no Royale
+   * offline, quando o último local sai (assistindo depois, sair pela pausa não perdia mais a partida, e o tempo não
+   * conta o assistir).
+   */
+  function recordMatchOnce(): void {
+    const v = sim.view();
+    const human = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
+    if (recordedMatch !== null || human < 0 || benchState || aquarium) return;
+    const locals: number[] = [];
+    for (let p = 0; p < humans; p++) locals.push(entityIndex(sim.controllerEntity(p)));
+    const zombies = zombiesMode ? { key: zombieRecordKey(recipe, humans), wave: v.match.zombieWave } : undefined;
+    const breaks = host.stats.record(localMatchRecord(matchStats, v, locals, solo, Math.round(timeS), zombies));
+    recordedMatch = { breaks, rivalry: recordNemesis(v, human) };
+  }
   function showResult(record: boolean, previewRecord: 'kills' | 'streak' | 'both' | null = null): void {
     const v = sim.view();
     const human = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
-    const sum = summarizeMatch(matchStats, v, human, solo, juggernaut);
+    // M13 (Q1a): no Gun Game o placar do resultado é o nível da HUD (revisão: "NÍVEL 3 DE 7" é 3, não os 2 pontos).
+    const sum = summarizeMatch(matchStats, v, human, solo, juggernaut, gunGame ? briefLadder.length : 0);
     resultNemesis = sum.nemesis;
-    // M2 (fase 4g): a partida vai para o `stats@1` (o bench não tem humano). Rodada 8 (D5): em tela dividida, todos os
-    // jogadores locais somados (os humanos são os controladores 0..humans-1).
-    let breaks: RecordBreaks | null = null;
-    /** M8 (fase 4): a rivalidade com o Nêmesis guardado (`''` = nenhuma). */
-    let rivalry = '';
     // M3 (fase 6a): a onda máxima desta configuração antes da partida (o recorde é por mapa, regras e jogadores).
     const zombieKey = zombiesMode ? zombieRecordKey(recipe, humans) : '';
     const previousWave = zombiesMode ? zombieRecord(host.stats.current, zombieKey) : 0;
-    if (record && human >= 0 && !benchState && !aquarium) {
-      const locals: number[] = [];
-      for (let p = 0; p < humans; p++) locals.push(entityIndex(sim.controllerEntity(p)));
-      const zombies = zombiesMode ? { key: zombieKey, wave: v.match.zombieWave } : undefined;
-      breaks = host.stats.record(localMatchRecord(matchStats, v, locals, solo, Math.round(timeS), zombies));
-      rivalry = recordNemesis(v, human);
-    }
+    // M13 (Q1a, revisão): gravada uma vez só (o Royale grava quando o último local sai, `recordMatchOnce`).
+    if (record) recordMatchOnce();
+    const breaks: RecordBreaks | null = record ? (recordedMatch?.breaks ?? null) : null;
+    /** M8 (fase 4): a rivalidade com o Nêmesis guardado (`''` = nenhuma). */
+    const rivalry = record ? (recordedMatch?.rivalry ?? '') : '';
     if (zombiesMode) {
       showZombiesResult(sum.outcome === 'win', previousWave, breaks !== null, breaks?.zombieWave === true);
       host.log(`[partida] fim do Bobo Zombies: ${sum.outcome} onda=${v.match.zombieWave} recorde=${previousWave}`);
@@ -6075,8 +6138,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       let k = n++;
       while (k > 0) {
         const p = scoreOrder[k - 1]!;
-        // M6 (fase 3): no Juggernaut a ordem é a dos pontos de Jugg (depois os abates).
-        const pi = juggernaut ? v.points[i]! - v.points[p]! : 0;
+        // M6 (fase 3): no Juggernaut a ordem é a dos pontos de Jugg (depois os abates). M13 (Q1a): no Gun Game, a do
+        // nível (os pontos).
+        const pi = juggernaut || gunGame ? v.points[i]! - v.points[p]! : 0;
         const better =
           pi > 0 ||
           (pi === 0 && (v.kills[i]! > v.kills[p]! || (v.kills[i] === v.kills[p] && v.deaths[i]! < v.deaths[p]!)));
@@ -6096,7 +6160,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const i = scoreOrder[r]!;
       scoreboard.name[r] = nameOf(v, i);
       scoreboard.team[r] = v.team[i]!;
-      scoreboard.kills[r] = v.kills[i]!;
+      // M13 (Q1a, revisão): no Gun Game a 1ª coluna é o NÍVEL (o mesmo número da HUD).
+      scoreboard.kills[r] = gunGame ? brief.ladderLevel(v.points[i]!, briefLadder.length) : v.kills[i]!;
       scoreboard.deaths[r] = v.deaths[i]!;
       scoreboard.assists[r] = v.assists[i]!;
       scoreboard.local[r] = i === human ? 1 : 0;
@@ -6199,6 +6264,257 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
   }
 
+  // --- M13 (Q1a): a partida que se explica (a lógica em `mode-brief.ts`; aqui só a cola) ---
+  const briefKindNow = brief.briefKind(recipe);
+  const zombieWavesGoal = zombiesMode ? (recipe.zombies?.waves ?? ZOMBIES_DEFAULTS.waves) : 0;
+  const momentExtras: hf.MomentExtras = { strikeTeam: strikeMode ? startTeam : -1, zombieWaves: zombieWavesGoal };
+  const briefLocals: number[] = [];
+  const briefLadder = (recipe.weapons?.ladder ?? []).map(weaponCodeOf).filter((c) => c >= 0);
+  const briefCtx: brief.BriefContext = {
+    kind: briefKindNow,
+    locals: briefLocals,
+    nameOf: (i) => nameOf(sim.view(), i),
+    weaponName: (code) => weaponNames[code] ?? '',
+    ladder: briefLadder,
+    zombieWaves: zombieWavesGoal,
+    // A maior onda desta configuração antes da partida (o "NOVO RECORDE!" quando passa dela).
+    zombieRecord:
+      zombiesMode && request.kind === 'play' && humans > 0 && !aquarium
+        ? zombieRecord(host.stats.current, zombieRecordKey(recipe, humans))
+        : 0,
+  };
+  const briefWatch = brief.createBriefWatch(sim.view().capacity);
+  let briefWaiting = false;
+  const briefNotice = (text: string): void => hf.showNotice(matchFeel, text, briefWaiting);
+  /** Os avisos de momento do modo (o 1º infectado, o nível, a Boom Box na mão, a caixa, o recorde). */
+  function watchModeBrief(waiting: boolean): void {
+    briefWaiting = waiting;
+    briefLocals.length = 0;
+    for (let k = 0; k < slots.length; k++) {
+      const c = slots[k]!.controller;
+      if (c >= 0 && humans > 0 && seatOf(c) >= 0) briefLocals.push(entityIndex(sim.controllerEntity(c)));
+    }
+    brief.watchBrief(briefWatch, sim.view(), briefCtx, timeS, briefNotice);
+  }
+  /** A linha do Gun Game ("Nível 3 de 7 · Próxima: Escopeta · Líder: Jorge") e do FFA ("2º de 8 · 7/15"). */
+  const modeLineKey = new Int32Array(6).fill(-2);
+  const modeStanding: brief.Standing = { place: 0, count: 0 };
+  function refreshModeLine(): void {
+    if (briefKindNow !== 'gunGame' && briefKindNow !== 'ffa') return;
+    const v = sim.view();
+    if (v.chaos !== null) return;
+    const gg = briefKindNow === 'gunGame';
+    const score = gg ? v.points : v.kills;
+    const leader = brief.leaderOf(v, score);
+    // Com 1 jogador nesta tela, a posição dele; no sofá (e no Aquário), quem lidera. Revisão: os assentos locais (no
+    // online o `humans` conta todo mundo da sala).
+    const h = seatCtrl.length === 1 ? entityIndex(sim.controllerEntity(me)) : -1;
+    const single = h >= 0 && h < v.count;
+    if (single) brief.standingOf(v, h, score, modeStanding);
+    const k = modeLineKey;
+    const a = single ? modeStanding.place : -1;
+    const b = single ? modeStanding.count : -1;
+    const c = single ? score[h]! : -1;
+    const d = leader;
+    const e = leader >= 0 ? score[leader]! : -1;
+    // Morto, a linha sai (a faixa de quem matou fica logo embaixo do placar); na contagem também (a plaquinha dela
+    // cresceu com o objetivo e subia até a linha).
+    const mv = v.match;
+    const hidden =
+      (single && (v.flags[h]! & ENTITY_FLAG.dead) !== 0) || (mv.phase === 'warmup' && mv.countdownTicks > 0) ? 1 : 0;
+    if (k[0] === a && k[1] === b && k[2] === c && k[3] === d && k[4] === e && k[5] === hidden) return;
+    k[0] = a;
+    k[1] = b;
+    k[2] = c;
+    k[3] = d;
+    k[4] = e;
+    k[5] = hidden;
+    const line =
+      hidden === 1
+        ? ''
+        : brief.modeLine({
+            gunGame: gg,
+            ladder: briefLadder,
+            weaponName: (code) => weaponNames[code] ?? '',
+            mine: c,
+            place: a,
+            count: b,
+            leaderName: leader >= 0 ? nameOf(v, leader) : '',
+            leaderScore: e,
+            leaderIsYou: leader >= 0 && leader === h,
+            goal: scoreLimit,
+          });
+    sharedHud.modsLine = lunarMap && line !== '' ? `${lunarName} · ${line}` : lunarMap ? lunarName : line;
+    sharedHud.modsWarn = false;
+  }
+  /** O nome do botão de usar por vista (como o do "R recarrega"), para "SEGURE [E] LEVANTAR". */
+  const useKind: (DeviceKind | null)[] = [null, null, null, null];
+  const useKey = ['', '', '', ''];
+  const useGlyph = [-1, -1, -1, -1];
+  const reviveHoldText = t('hud.revive.hold' as StringKey);
+  const healHoldText = t('hud.royale.healHold' as StringKey);
+  const reviveDoing = t('hud.revive.doing' as StringKey).toUpperCase();
+  const reviveHoldUpper = reviveHoldText.toUpperCase();
+  const healHoldUpper = healHoldText.toUpperCase();
+  function useLabel(s: number, kind: DeviceKind): void {
+    if (kind === useKind[s]) return;
+    useKind[s] = kind;
+    const src = profileBindings(profiles[kind], 'use')[0];
+    useKey[s] = src !== undefined ? bindingLabel(src) : '';
+    useGlyph[s] = src !== undefined && src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
+  }
+  /** Mostra "SEGURE [botão] <texto>" embaixo da retícula (no lugar do "R recarrega"); sem botão (o toque), a plaquinha. */
+  function usePrompt(s: number, seat: number, m: HudModel, text: string, upper: string): void {
+    useLabel(s, seat === 0 ? device : (extraDevices[seat - 1]?.kind ?? device));
+    if (useKey[s] === '' && useGlyph[s]! < 0) {
+      m.interact = HUD_INTERACT.text;
+      m.interactName = upper;
+      return;
+    }
+    m.reloadKey = useKey[s]!;
+    m.reloadGlyph = useGlyph[s]!;
+    m.reloadText = text;
+  }
+  /**
+   * Perto do colega caído (Zombies, Royale): "SEGURE [E] LEVANTAR" e, segurando, "LEVANTANDO" com o tempo que falta
+   * (pelo `reviveTicks` dele); no Royale, com vida ≤ 70% e kit, "SEGURE [E] CURAR".
+   */
+  function fillHelpPrompt(s: number, m: HudModel, v: SimView, e: number): void {
+    if ((!zombiesMode && !royaleMode) || m.dead || m.downed !== HUD_DOWNED.none || (m.endBanner ?? '') !== '') return;
+    if (m.centerLabel !== '' || m.buyTitle !== '') return;
+    const seat = humans > 0 ? seatOf(slots[s]!.controller) : -1;
+    if (seat < 0) return;
+    const mate = brief.downedMateNear(v, e, ZOMBIES_DOWN.reviveRangeM);
+    if (mate >= 0) {
+      const done = v.reviveTicks[mate]!;
+      const mapper = seat === 0 ? player : extras[seat - 1];
+      if (done > 0 && mapper !== undefined && mapper.isDown('use')) {
+        const buddy = (v.perks[e]! & PERK.buddy) !== 0;
+        const need = ZOMBIES_DOWN.reviveS * (buddy ? ZOMBIE_PERKS.buddyReviveMul : 1) * sim.hz;
+        m.centerLabel = reviveDoing;
+        m.centerValue = Math.max(0, need - done) / sim.hz;
+        m.reloadKey = '';
+        m.reloadGlyph = -1;
+        return;
+      }
+      usePrompt(s, seat, m, reviveHoldText, reviveHoldUpper);
+      return;
+    }
+    if (
+      royaleMode &&
+      m.interact === HUD_INTERACT.none &&
+      v.heals[e]! > 0 &&
+      v.healTicks[e] === 0 &&
+      m.health <= m.maxHealth * 0.7
+    ) {
+      usePrompt(s, seat, m, healHoldText, healHoldUpper);
+    }
+  }
+  /** O último zumbi da onda e a caixa que mudou de lugar (por `BOX_MARK_S`), na borda da vista (a marca do Jugg). */
+  const zombieLastLabel = t('hud.zombies.lastMark' as StringKey).toUpperCase();
+  const zombieBoxLabel = t('hud.zombies.boxMark' as StringKey).toUpperCase();
+  function fillZombieMarks(m: HudModel, v: SimView, cam: ProjectCamera, rect: ProjectRect): void {
+    const last = v.match.lastZombie;
+    const mo = v.mapObjects;
+    let x: number;
+    let y: number;
+    let z: number;
+    let label: string;
+    if (last !== NULL_ENTITY && isCurrentEntity(v, last)) {
+      const i = entityIndex(last);
+      x = v.position[i * 3]!;
+      y = v.position[i * 3 + 1]! + JUGG_MARK_HEIGHT_M * drawnScale(v, i);
+      z = v.position[i * 3 + 2]!;
+      label = zombieLastLabel;
+    } else if (mo !== null && mo.boxSpots > 0 && brief.boxMarkOn(briefWatch, timeS)) {
+      const i = mo.boxState[BOX.active]!;
+      x = mo.boxX[i]!;
+      y = mo.boxY[i]! + 1.4;
+      z = mo.boxZ[i]!;
+      label = zombieBoxLabel;
+    } else return;
+    projectToEdge(cam, rect, x, y, z, Math.max(16, rect.height * 0.06), projected);
+    m.juggMark[0] = projected[0]!;
+    m.juggMark[1] = projected[1]!;
+    m.juggMarkOn = true;
+    m.juggMarkLabel = label;
+  }
+  /** "JUGG 62%" na marca do Jugg (montada só quando a porcentagem muda). */
+  const juggPct: brief.PctLabel = { pct: -1, text: '' };
+  /**
+   * A loja do BoboStrike: o estado de cada item e o preço (ou "Já tem") por vista. Revisão: a lista dos preços é uma
+   * por combinação de estados (nunca alterada no lugar): o anel largo guarda o encaixe pela identidade dela, e vistas
+   * com a mesma combinação dividem a mesma lista.
+   */
+  const shopCatsByKey = new Map<number, readonly string[]>();
+  const shopKey = new Float64Array(4).fill(-1);
+  const shopCatsOf: (readonly string[])[] = [strikePrices, strikePrices, strikePrices, strikePrices];
+  const shopScratch = new Uint8Array(STRIKE_SHOP.length);
+  const strikeOwned = t('hud.strike.owned' as StringKey);
+  const strikeBuyHint = t('hud.strike.buyHint' as StringKey).toUpperCase();
+  const strikeDefOnly = t('hud.strike.defOnly' as StringKey);
+  function fillShopStates(s: number, m: HudModel, v: SimView, e: number): void {
+    const states = m.primaryState;
+    if (states === undefined) return;
+    brief.strikeShopStates(v, e, brief.strikeAttackers(v), states);
+    m.primaryStateCount = STRIKE_SHOP.length;
+    // A chave: 2 bits por item (13 itens cabem num número exato).
+    let key = 0;
+    for (let i = STRIKE_SHOP.length - 1; i >= 0; i--) key = key * 4 + states[i]!;
+    if (key !== shopKey[s]) {
+      shopKey[s] = key;
+      let cats = shopCatsByKey.get(key);
+      if (cats === undefined) {
+        cats = STRIKE_SHOP.map((_, i) =>
+          states[i] === brief.SHOP_ITEM.owned
+            ? strikeOwned
+            : states[i] === brief.SHOP_ITEM.otherSide
+              ? strikeDefOnly
+              : strikePrices[i]!,
+        );
+        shopCatsByKey.set(key, cats);
+      }
+      shopCatsOf[s] = cats;
+    }
+    // A HUD só conhece "já tem" e "sem dinheiro": o kit do ataque fica apagado como o que já tem.
+    for (let i = 0; i < STRIKE_SHOP.length; i++) {
+      if (states[i] === brief.SHOP_ITEM.otherSide) states[i] = HUD_OPTION.owned;
+    }
+    m.primaryCategories = shopCatsOf[s]!;
+  }
+  /** O som da compra na hora do aperto (a sim não avisa): o item que dá ou o "não dá". */
+  function buySound(v: SimView, e: number, pick: number): void {
+    brief.strikeShopStates(v, e, brief.strikeAttackers(v), shopScratch);
+    matchSound.cue?.(shopScratch[pick] === brief.SHOP_ITEM.ok ? 'compra' : 'compra-negada', timeS);
+  }
+  /** O Royale: quem saiu assiste (`royaleWatch` por vista: o bobo seguido) e o resultado sai no Pular. */
+  const royaleWatch = new Int16Array(4).fill(-1);
+  function royaleWatchTarget(s: number, v: SimView, killer: number): number {
+    const cur = royaleWatch[s]!;
+    if (cur >= 0 && brief.standing(v, cur)) return cur;
+    const k = killer !== NULL_ENTITY && isCurrentEntity(v, killer) ? entityIndex(killer) : -1;
+    let pick = k >= 0 && brief.standing(v, k) ? k : -1;
+    for (let i = 0; i < v.count && pick < 0; i++) if (brief.standing(v, i)) pick = i;
+    royaleWatch[s] = pick;
+    return pick;
+  }
+  function royaleResultAsked(): boolean {
+    if (player.wasPressed('jump')) return true;
+    for (let k = 0; k < extras.length; k++) if (extras[k]!.wasPressed('jump')) return true;
+    return false;
+  }
+  /** O Treino: "Zerar números" (a precisão, o TTK e os abates contam de novo a partir daqui). */
+  let trainingKillsBase = 0;
+  let trainingDeathsBase = 0;
+  function resetTrainingNumbers(): void {
+    const h = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
+    matchStats = createMatchStats(matchStats.capacity);
+    trainingKillsBase = h >= 0 ? sim.view().kills[h]! : 0;
+    trainingDeathsBase = h >= 0 ? sim.view().deaths[h]! : 0;
+    lastTraining = [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
+    host.log('[partida] treino: números zerados');
+  }
+
   /**
    * M7 (fase 4): o HUD do BoboStrike desta vista: plantar (o portador no site) e desarmar (o defensor perto da bomba
    * plantada) embaixo da mira; a plaquinha do meio enquanto planta ou desarma; o anel da compra (o humano vivo, na
@@ -6218,6 +6534,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       if (money !== slot.buyMoney) {
         slot.buyMoney = money;
         slot.buyTitle = t('hud.strike.buyTitle' as StringKey, { money: moneyText(money) }).toUpperCase();
+        // M13 (Q1a): o que compra (no toque, o toque na opção: sem a dica).
+        if (!(slot.seat === 0 && device === 'touch')) slot.buyTitle += ` · ${strikeBuyHint}`;
       }
       m.buyTitle = slot.buyTitle;
       return;
@@ -6281,8 +6599,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         slot.royalePlace = place;
         // Com o esquadrão ainda vivo (o colega de pé), assiste ele; fora, a colocação.
         slot.royaleOut = place > 0 ? t('hud.royale.out' as StringKey, { place }).toUpperCase() : royaleTx.spectate;
+        slot.royaleOutWatch =
+          place > 0 ? t('hud.royale.outWatch' as StringKey, { place }).toUpperCase() : royaleTx.spectate;
       }
-      m.waitText = slot.royaleOut;
+      // M13 (Q1a): fora, assistindo, o "PULAR: RESULTADO" só quando o Pular já leva ao resultado (revisão: todo local
+      // fora há `ROYALE_RESULT_DELAY_S`, na partida local).
+      const resultReady = royaleOutAt >= 0 && timeS - royaleOutAt >= ROYALE_RESULT_DELAY_S;
+      m.waitText = resultReady && !request.online && !aquarium ? slot.royaleOutWatch : slot.royaleOut;
       return;
     }
     if (v.healTicks[e]! > 0) {
@@ -6623,7 +6946,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           slot.tapId = -1;
         }
       }
-      if (pick >= 0) m.setPrimary(STRIKE_BUY_BASE + pick);
+      if (pick >= 0) {
+        m.setPrimary(STRIKE_BUY_BASE + pick);
+        // M13 (Q1a): o som da compra (ou o "não dá": sem dinheiro, ou já tem).
+        buySound(v, e, pick);
+      }
       // A mão segue a da sim (a arma comprada vai para a mão).
       if (m.weapon !== v.slot[e]) m.setWeapon(v.slot[e]!);
     }
@@ -6910,6 +7237,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     c.far = far;
     c.near = 0.05;
     desc.flash = slot.flash;
+    desc.lowCamera = false;
     const aspect = rect.width / Math.max(1, rect.height);
     const vm = desc.viewmodel;
     const override = s === 0 && (overrideCamera !== null || overrideRoute !== null);
@@ -6959,6 +7287,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const o = e * 3;
     const flags = v.flags[e]!;
     const dead = (flags & ENTITY_FLAG.dead) !== 0;
+    // M13 (Q1a, revisão): o caído olha de baixo (o zumbi em pé por cima dele some da vista: `ViewDesc.lowCamera`).
+    desc.lowCamera = !dead && (flags & ENTITY_FLAG.downed) !== 0;
     // M12 (fase 1): a câmera e a arma na mão (`view-feel.ts`); o tick novo anda o degrau, o pouso, o recuo e a
     // velocidade da entidade seguida.
     const feel = slot.feel;
@@ -7011,10 +7341,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     // M7 (fase 4): no BoboStrike, passada a câmera de morte, assiste um aliado vivo (em 3ª pessoa, atrás dele).
     // Fase 9: no Aquário assistindo, não (a câmera passa para quem matou).
-    const mate =
+    let mate =
       dead && (strikeMode || royaleMode || sandboxElimination) && st.t >= STRIKE_SPECTATE_S && !watching
         ? livingMate(v, e)
         : -1;
+    // M13 (Q1a): no Royale, o esquadrão que saiu assiste quem o tirou (ou outro de pé) até pedir o resultado.
+    if (mate < 0 && dead && royaleMode && humans > 0 && st.t >= STRIKE_SPECTATE_S && !watching) {
+      mate = royaleWatchTarget(s, v, st.killer);
+    }
     if (mate >= 0) {
       resetViewFeel(feel);
       const q = mate * 3;
@@ -7510,6 +7844,23 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         m.pointMarkOwner[k] = cp.owner[i]!;
       }
     }
+    // M13 (Q1a): os sítios do BoboStrike (A e B) com as letras do Domination, presos na borda; o da Boom Box plantada
+    // na cor de quem ataca.
+    const sites = v.strike;
+    if (sites !== null && cp === null && !m.dead && v.rounds !== null && v.rounds.data[ROUND.round]! > 0) {
+      const rect = lay.rects[s]!;
+      const planted = sites.data[STRIKE_DATA.bomb] === BOMB.planted ? sites.data[STRIKE_DATA.site]! : -1;
+      for (let i = 0; i < sites.sites.length && m.pointMarkCount < MAX_CONTROL_POINTS; i++) {
+        const site = sites.sites[i]!;
+        const edge = Math.max(16, rect.height * 0.06);
+        projectToEdge(desc.camera, rect, site.x, site.y + POINT_MARK_HEIGHT_M, site.z, edge, projected);
+        const k = m.pointMarkCount++;
+        m.pointMarks[k * 2] = projected[0]!;
+        m.pointMarks[k * 2 + 1] = projected[1]!;
+        m.pointMarkIndex[k] = i;
+        m.pointMarkOwner[k] = i === planted ? brief.strikeAttackers(v) : -1;
+      }
+    }
     // M6 (fase 3): o Jugg aparece sempre para quem caça (na borda da vista quando está fora dela). Fase 6a: no
     // Fortress, a mesma plaquinha mostra o gerador.
     m.juggMarkOn = false;
@@ -7541,7 +7892,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const tx = px - c[CIRCLE.toCx]!;
       const tz = pz - c[CIRCLE.toCz]!;
       const outsideNow = dx * dx + dz * dz >= c[CIRCLE.r]! * c[CIRCLE.r]!;
-      const outsideNext = rov.data[ZONE.shrinking] === 1 && tx * tx + tz * tz >= c[CIRCLE.toR]! * c[CIRCLE.toR]!;
+      // M13 (Q1a): fora da zona que vem já durante a espera (antes, só com ela fechando).
+      const outsideNext = tx * tx + tz * tz >= c[CIRCLE.toR]! * c[CIRCLE.toR]!;
       // M12 (fase 2, playtest): perto da borda também (a direção do centro da zona antes de sair dela).
       const edge = Math.max(0, c[CIRCLE.r]! - Math.max(6, c[CIRCLE.r]! * 0.1));
       const nearEdge = dx * dx + dz * dz >= edge * edge;
@@ -7599,8 +7951,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         m.juggMark[0] = projected[0]!;
         m.juggMark[1] = projected[1]!;
         m.juggMarkOn = true;
+        // M13 (Q1a): "JUGG 62%" (a vida que falta derrubar).
+        const juggMax = Math.max(juggernautHp(huntersOf(v)), v.health[j]!, 1);
+        m.juggMarkLabel = brief.pctLabel(juggPct, 'hud.jugg.pct', (100 * Math.max(0, v.health[j]!)) / juggMax);
       }
     }
+    // M13 (Q1a): o último zumbi da onda e a caixa que mudou de lugar, na borda (revisão: no Fortress a marca é do
+    // gerador, que não pode virar "ÚLTIMO").
+    if (zombiesMode && !m.dead && v.fortress === null) fillZombieMarks(m, v, desc.camera, lay.rects[s]!);
     // M2 (fase 2d): marcadores dos aliados (TDM), projetados com a câmera desta vista.
     m.markerCount = 0;
     if (!ffa && showAllyMarkers) {
@@ -7661,10 +8019,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       m.hardTimeHint = false;
     }
     // M7 (fase 4): o anel da compra (vivo, na compra) usa as opções do radial.
+    m.primaryStateCount = 0;
     if (m.buyTitle !== '') {
       m.primaryNames = strikeItems;
       m.primaryCategories = strikePrices;
       m.primarySelected = slot.buyPick;
+      // M13 (Q1a): o que já tem e o que não dá para pagar, apagados ("Já tem" no lugar do preço).
+      fillShopStates(s, m, v, e);
     } else if (slot.orderOpen && !m.dead) {
       // M8 (fase 6): a roda das ordens usa o mesmo anel (a compra fecha a roda).
       m.buyTitle = ordersTitle;
@@ -7737,6 +8098,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     // M12 (fase 2): a HUD com peso (os tempos em `hud-feel.ts`).
     fillFeel(s, m, v, e, held);
+    // M13 (Q1a): "SEGURE [E] LEVANTAR" perto do colega caído; no Royale, "SEGURE [E] CURAR".
+    fillHelpPrompt(s, m, v, e);
     // M9 (fase 5b, revisão): a plaquinha dos congelados por baixo das plaquinhas da HUD desta vista (como os balões).
     drawFrozen(slot.hud, fonts, s, lay.rects[s]!, lay.views[s]!.minTextPx, alpha);
     drawHud(slot.hud, fonts, m, lay.views[s]!);
@@ -7756,7 +8119,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M12 (fase 2): os tempos da HUD com peso (o hitmarker e o dano saem de `fillFeelHud`) e os avisos de momento.
     const mv = sim.view().match;
     hf.stepMatchFeel(matchFeel, dt, mv.phase === 'warmup' && mv.countdownTicks > 0);
-    hf.detectMoments(matchFeel, sim.view(), sim.hz, momentTx);
+    hf.detectMoments(matchFeel, sim.view(), sim.hz, momentTx, momentExtras);
+    watchModeBrief(mv.phase === 'warmup' && mv.countdownTicks > 0);
     for (let s = 0; s < slots.length; s++) {
       const slot = slots[s]!;
       const m = slot.model;
@@ -8712,6 +9076,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // M6 (fase 4): os modificadores ligados (ou o aviso da Roleta) embaixo do placar.
           const chv = sim.view().chaos;
           if (chv !== null) refreshModsLine(chv.masks);
+          // M13 (Q1a): o nível do Gun Game e a posição no Todos contra todos, embaixo do relógio.
+          refreshModeLine();
           sharedHud.spareMap = viewCount === 3 && sharedArea.mode === 'spare';
           if (
             viewCount === 3 ||
@@ -8743,7 +9109,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           for (let k = 0; k < extras.length; k++) if (extras[k]!.isDown('scoreboard')) wantsScoreboard = true;
           if (!paused && wantsScoreboard) {
             fillScoreboard(sim.view());
-            drawScoreboard(list, fonts, scoreboard, ui.width, ui.height, minText);
+            // M13 (Q1a): abaixo de tudo o que a HUD compartilhada pôs no alto (a linha do Royale ficava atrás do título).
+            const floor = sharedArea.mode === 'top' ? sharedBounds[4]! : 0;
+            drawScoreboard(list, fonts, scoreboard, ui.width, ui.height, minText, floor);
           }
           // M7 (fase 9): a faixa do Aquário (o estado e os botões).
           if (aquarium && pilot < 0 && !paused) {
@@ -8786,11 +9154,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         if (!resultShown && endedAt >= 0 && (humans > 0 || aquarium) && timeS - endedAt >= RESULT_DELAY_S)
           showResult(true);
         // M7 (fase 8, revisão): no Royale (fora do online), com todo humano local fora, o resultado sai depois da câmera
-        // de morte, sem esperar os bots acabarem (a partida segue por trás, como depois do fim).
+        // de morte, sem esperar os bots acabarem (a partida segue por trás, como depois do fim). M13 (Q1a): só no Pular;
+        // até lá, assiste quem o tirou (`royaleWatchTarget`).
         if (!resultShown && endedAt < 0 && royaleMode && !request.online && humans > 0 && !benchState && !aquarium) {
           if (!royaleLocalsOut()) royaleOutAt = -1;
-          else if (royaleOutAt < 0) royaleOutAt = timeS;
-          else if (timeS - royaleOutAt >= ROYALE_RESULT_DELAY_S) showResult(true);
+          else if (royaleOutAt < 0) {
+            royaleOutAt = timeS;
+            // M13 (Q1a, revisão): a partida já vai para as estatísticas (sair pela pausa assistindo não a perde).
+            recordMatchOnce();
+          } else if (timeS - royaleOutAt >= ROYALE_RESULT_DELAY_S && royaleResultAsked()) showResult(true);
         }
         if (resultShown) {
           // M12 (fase 2): as linhas entram em cascata (40 ms cada; instantâneo com Reduzir efeitos).

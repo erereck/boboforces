@@ -87,6 +87,9 @@ export interface StreakTexts {
   readonly five: string;
   readonly revenge: string;
   readonly head: string;
+  /** M13 (Q1a): "10 SEGUIDOS" e a "ASSISTÊNCIA" (em cinza). */
+  readonly ten?: string;
+  readonly assist?: string;
 }
 
 export function streakTexts(): StreakTexts {
@@ -96,6 +99,8 @@ export function streakTexts(): StreakTexts {
     five: t('hud.streak.five').toUpperCase(),
     revenge: t('hud.streak.revenge').toUpperCase(),
     head: t('hud.streak.head').toUpperCase(),
+    ten: t('hud.streak.ten' as StringKey).toUpperCase(),
+    assist: t('hud.assist' as StringKey).toUpperCase(),
   };
 }
 
@@ -109,6 +114,8 @@ export interface HudFeel {
   killName: string;
   streak: string;
   streakAge: number;
+  /** M13 (Q1a): a linha da sequência é a assistência (cinza). */
+  streakDim: boolean;
   /** Quando (s, o relógio da cena) foi o último abate, os abates desde a última morte e quem te matou por último. */
   lastKillAt: number;
   run: number;
@@ -159,6 +166,7 @@ export function createHudFeel(): HudFeel {
     killName: '',
     streak: '',
     streakAge: -1,
+    streakDim: false,
     lastKillAt: -1e9,
     run: 0,
     revenge: NULL_ENTITY,
@@ -237,7 +245,8 @@ export function feelKill(
   if (victim !== NULL_ENTITY && victim === f.revenge) {
     text = tx.revenge;
     f.revenge = NULL_ENTITY;
-  } else if (f.run === 5) text = tx.five;
+  } else if (f.run === 10 && tx.ten !== undefined) text = tx.ten;
+  else if (f.run === 5) text = tx.five;
   else if (f.run === 3) text = tx.three;
   else if (now - f.lastKillAt <= HUD_FEEL.doubleS) text = tx.double;
   else if (head) text = tx.head;
@@ -245,7 +254,19 @@ export function feelKill(
   if (streaks && text !== '') {
     f.streak = text;
     f.streakAge = 0;
+    f.streakDim = false;
   }
+}
+
+/**
+ * M13 (Q1a): você deu a assistência de um abate (o maior dano de quem não matou): "ASSISTÊNCIA" em cinza na linha da
+ * sequência, sem tirar a sequência de um abate seu que ainda está na tela.
+ */
+export function feelAssist(f: HudFeel, tx: StreakTexts): void {
+  if (tx.assist === undefined || (f.streakAge >= 0 && f.streakAge < HUD_FEEL.killNameS && !f.streakDim)) return;
+  f.streak = tx.assist;
+  f.streakAge = 0;
+  f.streakDim = true;
 }
 
 /** Você morreu (`killer` = quem matou; ninguém ou você mesmo não mudam a vingança): a sequência zera. */
@@ -370,6 +391,7 @@ export function fillFeelHud(m: HudModel, f: HudFeel, cam: FeelCamera, reduce: bo
   m.killName = f.killName;
   m.killNameAlpha = holdFade(f.killAge, H.killNameS, H.lineFadeS);
   m.streakText = f.streak;
+  m.streakDim = f.streakDim;
   m.streakAlpha = holdFade(f.streakAge, H.killNameS, H.lineFadeS);
   // Vida: o rastro e a vinheta.
   const hp = Math.max(0, m.health);
@@ -555,7 +577,24 @@ const up = (key: string, params?: Record<string, string | number>): string => t(
  * (o "VALENDO!"); a onda limpa ("ONDA 5 EM 15 S") e a nova (o "VALENDO!" e depois "ONDA 5"); a rodada que começa e a que
  * acaba; a Boom Box plantada; a zona que começa a fechar. As strings já existem na tabela (só montadas no evento).
  */
-export function detectMoments(f: MatchFeel, v: SimView, hz: number, tx: MomentTexts): void {
+/**
+ * M13 (Q1a): o que o modo sabe a mais: o time do jogador no BoboStrike (o aviso da rodada pelo papel: "RODADA 3 ·
+ * PLANTE A BOOM BOX"; -1 = a frase de antes) e as ondas até a vitória do Zombies ("ONDA 3 DE 10"; 0 = "ONDA 3").
+ */
+export interface MomentExtras {
+  readonly strikeTeam: number;
+  readonly zombieWaves: number;
+}
+
+const NO_EXTRAS: MomentExtras = { strikeTeam: -1, zombieWaves: 0 };
+
+export function detectMoments(
+  f: MatchFeel,
+  v: SimView,
+  hz: number,
+  tx: MomentTexts,
+  extras: MomentExtras = NO_EXTRAS,
+): void {
   const mv = v.match;
   const rounds = v.rounds;
   const strike = v.strike;
@@ -573,11 +612,25 @@ export function detectMoments(f: MatchFeel, v: SimView, hz: number, tx: MomentTe
       showNotice(f, up('hud.zombies.rest', { wave: mv.zombieWave + 1, s: Math.ceil(mv.zombieRestTicks / hz) }));
     } else if (f.rest >= 0 && mv.zombieRestTicks < 0 && mv.phase !== 'ended') {
       startGo(f);
-      showNotice(f, up('result.zombiesWave', { wave: mv.zombieWave }));
+      const total = extras.zombieWaves;
+      showNotice(
+        f,
+        total > 0
+          ? up('hud.zombies.waveOf', { wave: mv.zombieWave, total })
+          : up('result.zombiesWave', { wave: mv.zombieWave }),
+      );
     }
     if (rounds !== null && round > 0 && roundPhase !== f.roundPhase) {
-      if (roundPhase === ROUND_PHASE.live) showNotice(f, up('hud.strike.live', { round }), countdownOn);
-      else if (roundPhase === ROUND_PHASE.over) {
+      if (roundPhase === ROUND_PHASE.live) {
+        const atk = rounds.data[ROUND.swapped] === 1 ? 1 : 0;
+        const key =
+          strike === null || extras.strikeTeam < 0
+            ? 'hud.strike.live'
+            : extras.strikeTeam === atk
+              ? 'hud.strike.liveAtk'
+              : 'hud.strike.liveDef';
+        showNotice(f, up(key, { round }), countdownOn);
+      } else if (roundPhase === ROUND_PHASE.over) {
         const winner = rounds.data[ROUND.winner]!;
         if (strike !== null) {
           const atk = rounds.data[ROUND.swapped] === 1 ? 1 : 0;

@@ -108,6 +108,19 @@ describe('resumo do fim', () => {
     return sim;
   }
 
+  it('M13 (Q1a, revisão): no Gun Game o placar é o nível da HUD (os pontos + 1, até o tamanho da escada)', () => {
+    const sim = duel();
+    const v = sim.view();
+    const m = v.match as unknown as { winnerEntity: number };
+    const points = v.points as Int32Array;
+    // Você no nível 3 (2 pontos); o 2 fechou a escada de 7 (7 pontos).
+    points.set([2, 0, 7, 1]);
+    m.winnerEntity = (1 << 16) | 2;
+    const st = createMatchStats(v.capacity);
+    const sum = summarizeMatch(st, v, 0, true, false, 7);
+    expect([sum.ownScore, sum.otherScore]).toEqual([3, 7]);
+  });
+
   it('derrota feia, MVP, Nêmesis, Freguês, os 3 números e até 3 prêmios', () => {
     const sim = duel();
     const v = sim.view();

@@ -289,6 +289,58 @@ describe('contagem inicial e morte súbita', () => {
     expect(text).toContain('Hoje:6');
   });
 
+  it('M13 (Q1a): o objetivo do modo na 1ª linha, antes do "Hoje" e do Nêmesis, dentro da tela', () => {
+    for (const [w, h, min] of [
+      [1280, 720, MIN_TEXT.tv],
+      [640, 360, MIN_TEXT.phone],
+    ] as const) {
+      const list = createDrawList();
+      const obj = 'Plante ou desarme a Boom Box.';
+      drawMatchCountdown(
+        list,
+        fonts,
+        2.3,
+        'Hoje: 5 × Normal Bob',
+        w,
+        h,
+        min,
+        'Seu Nêmesis voltou',
+        false,
+        undefined,
+        obj,
+      );
+      within(list, w, h);
+      const text = syntheticGlyphText(list);
+      expect(text.indexOf('PlanteoudesarmeaBoomBox.')).toBeGreaterThan(-1);
+      expect(text.indexOf('Plante')).toBeLessThan(text.indexOf('Hoje'));
+      expect(text.indexOf('Hoje')).toBeLessThan(text.indexOf('SeuNêmesis'));
+    }
+  });
+
+  it('M13 (Q1a): o placar do Tab começa abaixo do que a HUD compartilhada pôs no alto', () => {
+    const m = createScoreboardModel();
+    m.title = 'Bobo Royale';
+    m.rowCount = 8;
+    for (let r = 0; r < 8; r++) m.name[r] = `Bot ${r}`;
+    const top = (floor: number): number => {
+      const list = createDrawList();
+      drawScoreboard(list, fonts, m, W, H, MIN_TEXT.tv, floor);
+      let y = Infinity;
+      // O véu cobre a tela inteira (y 0): o 1º comando acima dele é o título.
+      for (const c of drawnCommands(list)) if (c.y > 0.5 && c.y < y) y = c.y;
+      return y;
+    };
+    expect(top(300)).toBeGreaterThan(300);
+    expect(top(300)).toBeGreaterThan(top(0));
+    // Revisão: no Gun Game a 1ª coluna diz NÍVEL (o `game` põe o nível nela).
+    m.killsLabel = 'NÍVEL';
+    const list = createDrawList();
+    drawScoreboard(list, fonts, m, W, H, MIN_TEXT.tv);
+    const text = syntheticGlyphText(list);
+    expect(text).toContain('NÍVEL');
+    expect(text).not.toContain('ABATES');
+  });
+
   it('M8 (fase 4): a 2ª linha do Nêmesis, comprida, encolhe para caber em 640×360', () => {
     const list = createDrawList();
     const extra = 'Seu Nêmesis voltou: Jorge the Immortal da Silva · te pegou 120, você 45';

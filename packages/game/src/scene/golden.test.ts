@@ -282,8 +282,10 @@ describe('golden do Bobo Zombies (M3, fase 2e): 4 bots de apoio no Construto, se
  * M12 fase 7b (revisão): o zumbi só freia perto da vaga com o alvo quase parado: `2c5d0730` (onda 3, 41 abates, 8
  * quedas, 30/9 tábuas, derrota antes dos 2 min).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `25d66819` (onda 4, 42 abates, 6 quedas, 45/27 tábuas).
+ * M13 (Q1a, 28/11/2026): o golpe do zumbi não passa pela janela com tábua e quem levanta sozinho fica 2 s protegido
+ * e empurra os zumbis: `26585781` (onda 4, 43 abates, 6 quedas, 45/27 tábuas).
  */
-const GOLDEN_POSTO_HASH = '25d66819';
+const GOLDEN_POSTO_HASH = '26585781';
 
 function runPostoGolden(): {
   hash: string;
@@ -746,8 +748,12 @@ describe('golden do Bobo Paintball (M6, fase 5) com bots no Construto', () => {
  * M12 fase 7b (revisão): o zumbi só freia perto da vaga com o alvo quase parado: `623a045f` (onda 3, o gerador cai
  * para 3.461 e a partida acaba).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `abdaa211` (onda 4, o gerador cai para 3.077, ainda jogando).
+ * M13 (Q1a, 28/11/2026): o golpe do zumbi não passa pela janela com tábua e quem levanta sozinho fica 2 s protegido e
+ * empurra os zumbis: `b701a265` (onda 4, o gerador em 3.459, o mínimo 3.260, ainda jogando).
+ * M13 (Q1a, revisão): o golpe do zumbi não atravessa parede (a reta do peito ao peito) e o renascer zera o resto do
+ * caído: `f740b00a` (onda 4, o gerador em 3.218, o mínimo 3.102, ainda jogando). Os outros goldens do Zombies não mudaram.
  */
-const GOLDEN_FORTRESS_HASH = 'abdaa211';
+const GOLDEN_FORTRESS_HASH = 'f740b00a';
 
 function runFortressGolden(): { hash: string; wave: number; hp: number; low: number; phase: string } {
   const { map } = loadWorld('posto');
@@ -814,8 +820,10 @@ describe('golden do Bobo Zombies Fortress (M6, fase 6a) no Posto Avançado', () 
  * para 561; 11 quedas, 4 levantadas; a partida acaba em 12.727 ticks).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `5a2328d5` (onda 5; o gerador cai para 248; 11 quedas, 2
  * levantadas; 12.626 ticks).
+ * M13 (Q1a, 28/11/2026): o golpe do zumbi não passa pela janela com tábua e quem levanta sozinho fica 2 s protegido e
+ * empurra os zumbis: `d91f6877` (onda 4; o gerador cai a 0; 7 quedas, 2 levantadas; 11.555 ticks).
  */
-const GOLDEN_FORTRESS_FARM_HASH = '5a2328d5';
+const GOLDEN_FORTRESS_FARM_HASH = 'd91f6877';
 const GOLDEN_FORTRESS_FARM_TICKS = 60 * 60 * 15;
 
 function runFortressFarmGolden(): {
@@ -900,8 +908,10 @@ describe('golden do Bobo Zombies Fortress (M11, fase 3) na Fazenda à noite', ()
  * M12 fase 7a (revisão): `040b63b1` (onda 2, 11 abates do apoio).
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `fef41731`.
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `667a249b` (onda 2, 10 abates do apoio).
+ * M13 (Q1a, 28/11/2026): os bobos nascem no meio do QG, longe das janelas (`assets-src/maps/base.ts`): `f8a7f0f2` (onda
+ * 1, 5 abates do apoio, ainda jogando).
  */
-const GOLDEN_HORDE_HASH = '667a249b';
+const GOLDEN_HORDE_HASH = 'f8a7f0f2';
 
 function runHordeGolden(): { hash: string; wave: number; kills: number; downs: number; phase: string } {
   const { map } = loadWorld('base');

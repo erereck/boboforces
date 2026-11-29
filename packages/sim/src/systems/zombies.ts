@@ -126,6 +126,8 @@ export function updateDowned(ctx: SimContext): void {
   for (let e = 0; e < s.count; e++) {
     if (s.alive[e] === 0 || s.kind[e] !== ENTITY_KIND.bobo) continue;
     const fl = s.flags[e]!;
+    // M13 (Q1a): de pé, o `downTicks` positivo é a proteção de quem levantou sozinho (`selfUpGrace`, no `life.ts`).
+    if ((fl & F.downed) === 0 && s.downTicks[e]! > 0 && ctx.zombiesMode) s.downTicks[e]!--;
     if ((fl & F.downed) === 0 || (fl & F.dead) !== 0) continue;
     if (s.selfUp[e] === 1) {
       if (s.downTicks[e]! > 0) s.downTicks[e]!--;

@@ -334,6 +334,12 @@ export interface ViewDesc {
    * 30 m; verificação do M1). Soma com o `EnvironmentState.flash` global, que fica para efeito de tela inteira.
    */
   flash: number;
+  /**
+   * M13 (Q1a, revisão): a câmera da vista está baixa (o dono caído no Zombies ou no Royale): só então um boneco em pé
+   * com caixas acima do olho, a até 1,1 m no plano, some da vista (`nearHide`). De pé, a regra de antes (as caixas a
+   * 0,8 m do olho). Ausente = de pé.
+   */
+  lowCamera?: boolean;
 }
 
 export function createViewmodelDesc(): ViewmodelDesc {

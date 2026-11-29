@@ -34,7 +34,15 @@ import {
 import { buildFigureCubeGeometry } from './figure-cube.ts';
 import { createFigureFrame } from './figure-frame.ts';
 import { createFigureInstances, FIGURE_INSTANCES_MAX } from './figure-instances.ts';
-import { ACTOR_SKY_FLOOR, INST, INSTANCE_FLOATS, NO_SLOT, writeInstanceDefaults, writeRgb01 } from './layout.ts';
+import {
+  ACTOR_SKY_FLOOR,
+  FIGURE_INST,
+  INST,
+  INSTANCE_FLOATS,
+  NO_SLOT,
+  writeInstanceDefaults,
+  writeRgb01,
+} from './layout.ts';
 import { linkFor } from './link.ts';
 import {
   m4Copy,
@@ -90,6 +98,14 @@ const SHADOW_MAX_HEIGHT = 3;
 export const NEAR_HIDE_M = 0.6;
 const NEAR_HIDE_SLACK_M = 0.2;
 const NEAR_HIDE_RADIUS_M = 0.9;
+/**
+ * M13 (Q1a): a câmera baixa (o caído do Zombies) com um boneco em pé em cima dela: o centro de uma caixa mais de
+ * `NEAR_HIDE_ABOVE_M` acima da câmera e a menos de `NEAR_HIDE_OVER_M` dela no plano também esconde (o braço do zumbi
+ * por cima do caído enchia a tela). Revisão: só na vista com `ViewDesc.lowCamera` (de pé, o Chonker, o chefão e quem
+ * pula ou sobe num caixote sumiam a 1,4–2 m).
+ */
+const NEAR_HIDE_ABOVE_M = 0.3;
+const NEAR_HIDE_OVER_M = 1.1;
 /** Atores que o rig dos bonecos acompanha por índice do `ActorBuffer` (o estado por entidade é dele). */
 const FIGURE_RIG_CAPACITY = 256;
 /** Instâncias de cada prop no buffer dos projéteis (o gerador do Fortress é uma só). */
@@ -475,12 +491,17 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
     });
   }
 
-  /** Alguma caixa do boneco i (a origem do osso dela, neste quadro) ou a arma na mão a menos de `d` da câmera? */
-  function nearBoxes(i: number, cx: number, cy: number, cz: number, d: number): boolean {
+  /**
+   * Alguma caixa do boneco i (a origem do osso dela ou o centro, neste quadro) ou a arma na mão a menos de `d` da
+   * câmera? M13 (Q1a): ou o centro de uma caixa acima da câmera (`NEAR_HIDE_ABOVE_M`) a menos de `over` no plano.
+   */
+  function nearBoxes(i: number, cx: number, cy: number, cz: number, d: number, over: number): boolean {
     const r = figureInstances.actorRecord[i] ?? -1;
     if (r < 0) return false;
     const m = figureInstances.matrices;
     const d2 = d * d;
+    const over2 = over * over;
+    const data = figureInstances.data;
     const start = figureInstances.recStart[r]!;
     const end = start + figureInstances.recBoxes[r]!;
     for (let b = start; b < end; b++) {
@@ -489,6 +510,17 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       const dy = m[o + 13]! - cy;
       const dz = m[o + 14]! - cz;
       if (dx * dx + dy * dy + dz * dz < d2) return true;
+      // M13 (Q1a): o centro da caixa também (o mesmo `anchor` do shader): o braço estendido do zumbi em cima do caído
+      // tinha a origem do osso longe e a ponta na lente.
+      const q = b * INSTANCE_FLOATS;
+      const bx = data[q + FIGURE_INST.cx]!;
+      const by = data[q + FIGURE_INST.cy]!;
+      const bz = data[q + FIGURE_INST.cz]!;
+      const ex = m[o]! * bx + m[o + 4]! * by + m[o + 8]! * bz + dx;
+      const ey = m[o + 1]! * bx + m[o + 5]! * by + m[o + 9]! * bz + dy;
+      const ez = m[o + 2]! * bx + m[o + 6]! * by + m[o + 10]! * bz + dz;
+      if (ex * ex + ey * ey + ez * ez < d2) return true;
+      if (ey > NEAR_HIDE_ABOVE_M && ex * ex + ez * ez < over2) return true;
     }
     if (figureInstances.recArmed[r] === 1) {
       const w = figureInstances.recWeapon;
@@ -510,8 +542,13 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
     const a = actors;
     if (!a) return;
     const own = v.view.localSlot;
-    let k = 0;
-    for (let i = 0; i < a.count && k < 2; i++) {
+    // M13 (Q1a, revisão): a regra da caixa acima do olho só com a câmera baixa (de pé, `over` 0 a desliga).
+    const over = v.view.lowCamera === true ? NEAR_HIDE_OVER_M : 0;
+    const reach = over > 0 ? NEAR_HIDE_OVER_M : NEAR_HIDE_M;
+    // M13 (Q1a): os 2 mais perto da câmera (no plano), não os 2 primeiros da lista: o caído no meio dos zumbis.
+    let d0 = Infinity;
+    let d1 = Infinity;
+    for (let i = 0; i < a.count; i++) {
       if (a.figure[i] === NO_FIGURE) continue;
       if (own >= 0 && a.localSlot[i] === own) continue;
       const sc = a.scale[i]! > 0 ? a.scale[i]! : 1;
@@ -520,12 +557,20 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       // Longe da raiz (mais que o boneco inteiro): nem olha as caixas.
       const fx = x - cx;
       const fz = z - cz;
-      const far = (NEAR_HIDE_RADIUS_M + NEAR_HIDE_M) * sc;
-      if (fx * fx + fz * fz > far * far) continue;
-      if (!nearBoxes(i, cx, cy, cz, (NEAR_HIDE_M + NEAR_HIDE_SLACK_M) * sc)) continue;
+      const f2 = fx * fx + fz * fz;
+      const far = (NEAR_HIDE_RADIUS_M + reach) * sc;
+      if (f2 > far * far || f2 >= d1) continue;
+      if (!nearBoxes(i, cx, cy, cz, (NEAR_HIDE_M + NEAR_HIDE_SLACK_M) * sc, over * sc)) continue;
       const r = NEAR_HIDE_RADIUS_M * sc;
-      (k === 0 ? h0 : h1).set(x, z, r * r, 0);
-      k++;
+      if (f2 < d0) {
+        h1.copy(h0);
+        d1 = d0;
+        h0.set(x, z, r * r, 0);
+        d0 = f2;
+      } else {
+        h1.set(x, z, r * r, 0);
+        d1 = f2;
+      }
     }
   }
 

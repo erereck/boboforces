@@ -9,6 +9,7 @@ import {
   detectMoments,
   endBannerIn,
   endSlowFactor,
+  feelAssist,
   feelDamage,
   feelDeath,
   feelEnd,
@@ -97,6 +98,19 @@ describe('hitmarker e X de abate', () => {
 });
 
 describe('sequências (AM11)', () => {
+  it('M13 (Q1a): 10 SEGUIDOS e a ASSISTÊNCIA em cinza (sem tirar a sequência do abate na tela)', () => {
+    const f = createHudFeel();
+    for (let k = 0; k < 10; k++) feelKill(f, k * 10, 'X', false, k + 1, true, tx);
+    expect(f.streak).toBe('10 SEGUIDOS');
+    expect(f.streakDim).toBe(false);
+    feelAssist(f, tx);
+    expect(f.streak).toBe('10 SEGUIDOS');
+    stepHudFeel(f, 2);
+    feelAssist(f, tx);
+    expect([f.streak, f.streakDim]).toEqual(['ASSISTÊNCIA', true]);
+    expect(fill(f).streakDim).toBe(true);
+  });
+
   it('ABATE DUPLO em 3 s, 3 e 5 SEGUIDOS, NA CABEÇA, e a VINGANÇA vence todas', () => {
     const f = createHudFeel();
     feelKill(f, 0, 'A', false, 1, true, tx);
@@ -281,6 +295,32 @@ describe('a partida: avisos, VALENDO!, placar e fim', () => {
     stepMatchFeel(f, 2, false);
     detectMoments(f, view({}, { rounds } as Partial<SimView>), 60, texts);
     expect(f.noticeAge).toBe(0);
+  });
+
+  it('M13 (Q1a): "ONDA 3 DE 10" e o aviso da rodada do BoboStrike pelo papel', () => {
+    const f = createMatchFeel();
+    const extras = { strikeTeam: -1, zombieWaves: 10 };
+    detectMoments(f, view({ zombieWave: 2, zombieRestTicks: 600 }), 60, texts, extras);
+    detectMoments(f, view({ zombieWave: 3, zombieRestTicks: -1 }), 60, texts, extras);
+    expect(f.pending).toBe('ONDA 3 DE 10');
+    const data = new Int32Array(7);
+    const rounds = { data, totalRounds: 12, swapAfter: 6 };
+    const strike = { data: new Float64Array(16), sites: [], pos: new Float64Array(3) };
+    const g = createMatchFeel();
+    const atk = { strikeTeam: 0, zombieWaves: 0 };
+    data[ROUND.round] = 3;
+    data[ROUND.phase] = ROUND_PHASE.buy;
+    detectMoments(g, view({}, { rounds, strike } as unknown as Partial<SimView>), 60, texts, atk);
+    data[ROUND.phase] = ROUND_PHASE.live;
+    detectMoments(g, view({}, { rounds, strike } as unknown as Partial<SimView>), 60, texts, atk);
+    expect(g.notice).toBe('RODADA 3 · PLANTE A BOOM BOX');
+    const h = createMatchFeel();
+    const def = { strikeTeam: 1, zombieWaves: 0 };
+    data[ROUND.phase] = ROUND_PHASE.buy;
+    detectMoments(h, view({}, { rounds, strike } as unknown as Partial<SimView>), 60, texts, def);
+    data[ROUND.phase] = ROUND_PHASE.live;
+    detectMoments(h, view({}, { rounds, strike } as unknown as Partial<SimView>), 60, texts, def);
+    expect(h.notice).toBe('RODADA 3 · DEFENDA A E B');
   });
 
   it('o aviso que chega com a contagem na tela espera ela sair', () => {

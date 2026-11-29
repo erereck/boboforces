@@ -2200,9 +2200,9 @@ describe('Pontes do Laboratório (M2, fase 5e)', () => {
     let bobos = 0;
     for (let i = 0; i < sim.view().count; i++) if (sim.view().kind[i] === ENTITY_KIND.bobo) bobos++;
     expect(bobos).toBe(6);
-    // Pausa → Sair (o último item).
+    // Pausa → Sair (o último item; M13 Q1a: o Treino ganhou o "Zerar números" depois do Calibrar mira).
     platform.tap('KeyP');
-    for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
+    for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
     platform.tap('Enter'); // M12 (fase 3): o Sair pede dois apertos.
     expect(game.screen).toBe('lab');

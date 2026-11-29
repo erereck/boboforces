@@ -256,7 +256,19 @@ export interface HudModel {
   /** Aliado caído (Zombies, Royale), 1 por marcador: o chevron em `perigo`, piscando por `markerBlink` (0..1). */
   readonly markerDowned?: Uint8Array;
   markerBlink?: number;
+  // --- M13 (Q1a): a partida que se explica (opcionais; sem eles, a HUD de antes). ---
+  /**
+   * O estado de cada opção do anel da compra (`HUD_OPTION`): normal, já tem (apagada) ou sem dinheiro (o preço em
+   * vermelho e o nome apagado). Só vale com `buyTitle`; `primaryStateCount` diz quantas valem (0 = nenhuma).
+   */
+  readonly primaryState?: Uint8Array;
+  primaryStateCount?: number;
+  /** A linha da sequência embaixo da retícula em cinza (a "ASSISTÊNCIA"), em vez do âmbar. */
+  streakDim?: boolean;
 }
+
+/** M13 (Q1a): o estado de uma opção do anel da compra (`HudModel.primaryState`). */
+export const HUD_OPTION = { ok: 0, owned: 1, poor: 2 } as const;
 
 /** M12 (fase 2): indicadores de dano por vista e "+N" de pontos ao mesmo tempo. */
 export const HUD_DAMAGE_ARCS = 4;
@@ -451,8 +463,19 @@ export function createHudModel(): HudModel {
     deathVeil: 0,
     markerDowned: new Uint8Array(MAX_ALLY_MARKERS),
     markerBlink: 1,
+    primaryState: new Uint8Array(MAX_PRIMARY_OPTIONS),
+    primaryStateCount: 0,
+    streakDim: false,
   };
 }
+
+/** M13 (Q1a): as cores do nome e da linha de baixo (o preço) da opção `i`, pelo `primaryState` (não escolhida). */
+function optionColors(model: Readonly<HudModel>, i: number, out: Uint32Array): void {
+  const st = i < (model.primaryStateCount ?? 0) ? (model.primaryState?.[i] ?? HUD_OPTION.ok) : HUD_OPTION.ok;
+  out[0] = st === HUD_OPTION.ok ? COLORS.texto : COLORS.textoBaixo;
+  out[1] = st === HUD_OPTION.poor ? COLORS.perigo : COLORS.textoBaixo;
+}
+const optionInk = new Uint32Array(2);
 
 /** Retângulo da vista em px da superfície, escala e piso de texto (arte-ux.md §6.8). */
 export interface HudViewport {
@@ -1515,7 +1538,9 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     }
     const streakA = model.streakAlpha ?? 0;
     if (streakA > 0.01 && (model.streakText ?? '') !== '' && below + lineH <= stackLimit) {
-      below += drawCenterLine(out, hud, model.streakText!, cx, below, labelPx, pad, s, COLORS.acao, streakA) + gap / 2;
+      // M13 (Q1a): a assistência vem em cinza.
+      const ink = model.streakDim === true ? COLORS.textoBaixo : COLORS.acao;
+      below += drawCenterLine(out, hud, model.streakText!, cx, below, labelPx, pad, s, ink, streakA) + gap / 2;
     }
     if (tipOn) {
       // A dica: abaixo do meio (longe da retícula e do "Clique para mirar"), numa plaquinha.
@@ -2134,14 +2159,18 @@ function drawPrimaryRing(
     if (chosen) pushShape(out, px, py, Math.round(w + pad * 2), h, COLORS.acao, Math.round(5 * s));
     else plate(out, px, py, w + pad * 2, h, s);
     noteOption(model, i, px, py, w + pad * 2, h);
-    const fg = chosen ? COLORS.textoSobreAcao : COLORS.texto;
+    // M13 (Q1a): na loja, o que já tem e o que não dá para pagar ficam apagados (o preço sem dinheiro em vermelho).
+    optionColors(model, i, optionInk);
+    const fg = chosen ? COLORS.textoSobreAcao : optionInk[0]!;
     paintText(out, hud, name, ix, py + pad, labelPx, fg, HUD_METRICS.labelTracking, 0.5);
-    paintText(out, hud, cat, ix, py + pad + capL + gap * 0.5, smallPx, chosen ? fg : COLORS.textoBaixo, 0, 0.5);
+    paintText(out, hud, cat, ix, py + pad + capL + gap * 0.5, smallPx, chosen ? fg : optionInk[1]!, 0, 0.5);
     if (py + h > bottom) bottom = py + h;
     if (py < topY) topY = py;
   }
   const lw = textWidth(hud, title, smallPx, 0.08);
-  const ly = Math.round(topY - gap - capS - pad * 2);
+  // M13 (Q1a): no anel largo (a loja do BoboStrike), o título vai no meio, embaixo da retícula: em cima ele ficava atrás
+  // da linha da rodada ("RODADA 1 · COMPRA") da HUD compartilhada.
+  const ly = wide ? Math.round(cy + capL * 2 + gap) : Math.round(topY - gap - capS - pad * 2);
   plate(out, cx - lw / 2 - pad, ly, lw + pad * 2, capS + pad * 2, s);
   paintText(out, hud, title, cx, ly + pad, smallPx, COLORS.textoBaixo, 0.08, 0.5);
   model.primaryHit.layout = PRIMARY_LAYOUT.ring;
@@ -2217,11 +2246,12 @@ function drawPrimaryRow(
       if (chosen) pushShape(out, Math.round(x), y, Math.round(w), h, COLORS.acao, Math.round(5 * s));
       else plate(out, x, y, w, h, s);
       noteOption(model, i, Math.round(x), y, Math.round(w), h);
-      paintText(out, hud, name, x + pad, y + pad, labelPx, chosen ? COLORS.textoSobreAcao : COLORS.texto);
+      optionColors(model, i, optionInk);
+      paintText(out, hud, name, x + pad, y + pad, labelPx, chosen ? COLORS.textoSobreAcao : optionInk[0]!);
       if (cats) {
         const cat = model.primaryCategories[i] ?? '';
         const catY = y + pad + capL + gap * 0.5;
-        paintText(out, hud, cat, x + pad, catY, smallPx, chosen ? COLORS.textoSobreAcao : COLORS.textoBaixo);
+        paintText(out, hud, cat, x + pad, catY, smallPx, chosen ? COLORS.textoSobreAcao : optionInk[1]!);
       }
       x += w + gap;
     }

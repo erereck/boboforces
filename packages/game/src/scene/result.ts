@@ -244,7 +244,8 @@ function outcomeOf(view: SimView, human: number, ffa: boolean): MatchOutcome {
 /** Monta o resumo no fim da partida. `human` = índice da entidade do jogador (-1 sem humano). */
 /**
  * `ffa` = o vencedor é um bobo, não um time (o FFA, e no M6 o Juggernaut); `byPoints` = o placar de cada um são os
- * pontos (os segundos de Jugg), não os abates.
+ * pontos (os segundos de Jugg), não os abates. M13 (Q1a, revisão): `ladder` > 0 = o Gun Game com a escada desse
+ * tamanho: o placar é o nível da HUD, `min(pontos + 1, ladder)` (os pontos da sim começam em 0).
  */
 export function summarizeMatch(
   st: MatchStats,
@@ -252,6 +253,7 @@ export function summarizeMatch(
   human: number,
   ffa: boolean,
   byPoints = false,
+  ladder = 0,
 ): MatchSummary {
   const m = view.match;
   let ownScore = 0;
@@ -260,9 +262,10 @@ export function summarizeMatch(
   let winner = -1;
   if (ffa) {
     winner = m.winnerEntity !== NULL_ENTITY ? entityIndex(m.winnerEntity) : -1;
-    const score = byPoints ? view.points : view.kills;
-    ownScore = human >= 0 ? score[human]! : 0;
-    otherScore = winner >= 0 ? score[winner]! : 0;
+    const score = byPoints || ladder > 0 ? view.points : view.kills;
+    const shown = (i: number): number => (ladder > 0 ? Math.min(score[i]! + 1, ladder) : score[i]!);
+    ownScore = human >= 0 ? shown(human) : 0;
+    otherScore = winner >= 0 ? shown(winner) : 0;
   } else {
     const team = human >= 0 ? view.team[human]! : 0;
     ownScore = m.teamScore[team] ?? 0;

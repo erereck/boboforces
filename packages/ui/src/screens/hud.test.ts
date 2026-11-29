@@ -8,6 +8,7 @@ import {
   drawHud,
   HUD_AMMO,
   HUD_CROSSHAIR,
+  HUD_OPTION,
   drawHudShared,
   hitPrimaryOption,
   PRIMARY_LAYOUT,
@@ -666,6 +667,31 @@ describe('tela de morte (M2, fase 2c)', () => {
         }
       }
       expect(syntheticGlyphText(list)).toContain('HandCannon');
+      // M13 (Q1a): o título do anel largo vai no meio, embaixo da retícula (em cima, ficava atrás da linha da rodada).
+      const titleGlyph = drawnCommands(list).find(
+        (c) => c.op === DRAW_OP.glyph && c.color === COLORS.textoBaixo && c.y > m.primaryHit.centerY,
+      );
+      expect(titleGlyph, `${w}`).toBeDefined();
+    }
+    // M13 (Q1a): sem dinheiro, o preço em vermelho; já tem, o nome apagado; sem estado, como antes.
+    {
+      const v = layoutHudScreen(1, 1280, 720, { minTextPx: MIN_TEXT.tv }).views[0]!;
+      const m = sampleModel();
+      m.buyTitle = 'COMPRAR';
+      m.primaryNames = shop;
+      m.primaryCategories = prices;
+      m.primarySelected = 9;
+      const reds = (): number => {
+        const list = createDrawList();
+        drawHud(list, fonts, m, v);
+        return drawnCommands(list).filter((c) => c.op === DRAW_OP.glyph && c.color === COLORS.perigo).length;
+      };
+      const before = reds();
+      m.primaryState!.fill(HUD_OPTION.ok);
+      m.primaryState![0] = HUD_OPTION.poor;
+      m.primaryState![1] = HUD_OPTION.owned;
+      m.primaryStateCount = 13;
+      expect(reds()).toBe(before + prices[0]!.length);
     }
     // Revisão: sem espaço para o anel largo, a fileira em linhas (nome e preço) ou a linha "« item preço »": os 13
     // itens sempre ao alcance (nada só com os 8 de antes do M10, nada invisível).

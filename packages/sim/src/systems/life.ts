@@ -19,7 +19,7 @@ import {
   ZOMBIE_PERKS,
   ZOMBIE_DROPS,
 } from '../config/zombie.ts';
-import { BOT_CONTROLLER_BASE, MAX_TEAMS, RECENT_ATTACKERS } from '../constants.ts';
+import { BOT_CONTROLLER_BASE, MAX_TEAMS, RECENT_ATTACKERS, secondsToTicks } from '../constants.ts';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
 import {
   CHAOS_BLAST,
@@ -144,6 +144,8 @@ export function damageSystem(ctx: SimContext): void {
     }
     // Proteção de spawn segura dano de inimigo; queda e plano de morte passam.
     if (source !== NULL_ENTITY && (s.flags[t]! & F.spawnProtected) !== 0) amount = 0;
+    // M13 (Q1a): quem levantou sozinho no Bobo Zombies fica uns segundos sem dano (`selfUpGrace`).
+    if (source !== NULL_ENTITY && ctx.zombiesMode && selfUpGraceOn(ctx, t)) amount = 0;
     if (ctx.match.phase === 'ended' && source !== NULL_ENTITY) amount = 0;
     // Plano de morte: o abate vai para quem feriu a vítima pouco antes (GDD §3.8); sem ninguém, é acidente.
     const attacker =
@@ -252,7 +254,50 @@ export function standUp(ctx: SimContext, t: number, by: EntityId): void {
   s.reviveTicks[t] = 0;
   s.reviver[t] = NULL_ENTITY;
   s.lastDamageTick[t] = ctx.tick;
+  if (self && ctx.zombiesMode) selfUpGrace(ctx, t);
   ctx.events.down(ctx.tick, s.idOf(t), self ? s.idOf(t) : by, self ? 'selfRevive' : 'revive');
+}
+
+/**
+ * M13 (Q1a): o bobo `t` levantou sozinho no Bobo Zombies (`ZOMBIES_DOWN.selfUp*`): uns segundos sem dano e os zumbis
+ * colados nele voam para trás e demoram a golpear. A proteção mora no `downTicks` de quem está de pé (o campo só vale
+ * caído; de pé, > 0 = os ticks de proteção que faltam, descontados no `updateDowned`): sem campo novo no estado, no
+ * snapshot nem na rede.
+ */
+function selfUpGrace(ctx: SimContext, t: number): void {
+  const s = ctx.s;
+  const D = ZOMBIES_DOWN;
+  s.downTicks[t] = Math.max(1, secondsToTicks(D.selfUpGraceS, ctx.hz));
+  const t3 = t * 3;
+  const r2 = D.selfUpPushM * D.selfUpPushM;
+  for (let e = 0; e < s.count; e++) {
+    if (s.alive[e] === 0 || s.kind[e] !== ENTITY_KIND.zombie || (s.flags[e]! & F.dead) !== 0) continue;
+    const e3 = e * 3;
+    let dx = s.position[e3]! - s.position[t3]!;
+    let dz = s.position[e3 + 2]! - s.position[t3 + 2]!;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > r2 || Math.abs(s.position[e3 + 1]! - s.position[t3 + 1]!) > 1.5) continue;
+    const d = Math.sqrt(d2);
+    if (d > 1e-3) {
+      dx /= d;
+      dz /= d;
+    } else {
+      // Em cima dele: para trás de onde o zumbi olha.
+      dx = Math.sin(s.yaw[e]!);
+      dz = Math.cos(s.yaw[e]!);
+    }
+    s.velocity[e3] = dx * D.selfUpPushSpeed;
+    s.velocity[e3 + 1] = D.selfUpPushUp;
+    s.velocity[e3 + 2] = dz * D.selfUpPushSpeed;
+    s.flags[e] = s.flags[e]! & ~F.onGround;
+    s.fireCooldownS[e] = Math.max(s.fireCooldownS[e]!, D.selfUpStunS);
+  }
+}
+
+/** M13 (Q1a): o bobo de pé ainda está na proteção de quem levantou sozinho (ver `selfUpGrace`)? */
+export function selfUpGraceOn(ctx: SimContext, t: number): boolean {
+  const s = ctx.s;
+  return s.kind[t] === ENTITY_KIND.bobo && (s.flags[t]! & (F.downed | F.dead)) === 0 && s.downTicks[t]! > 0;
 }
 
 /** M3 (fase 2c): sangrou até o fim: o golpe final sai pela fila de dano (o abate não é de ninguém). */
@@ -992,6 +1037,9 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
   s.switchTicks[e] = 0;
   s.sprintFireDelayTicks[e] = 0;
   s.respawnTicks[e] = 0;
+  // M13 (Q1a, revisão): o que sobrava do caído (o 3º Destravar, o plano de morte) não vira a proteção de quem levantou
+  // sozinho (`selfUpGraceOn`: de pé, `downTicks` > 0). O -1 do sangramento fica como estava.
+  if (s.downTicks[e]! > 0) s.downTicks[e] = 0;
   const protect = zombie ? 0 : ctx.spawnProtectTicks;
   s.spawnProtectTicks[e] = protect;
   s.lastDamageTick[e] = -1_000_000;

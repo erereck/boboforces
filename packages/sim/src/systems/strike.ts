@@ -225,6 +225,25 @@ export function strikeRoundStart(ctx: SimContext): void {
   }
 }
 
+/**
+ * M13 (Q1a): na criação, todo bobo já fica como a 1ª rodada o deixa (a pistola e a faca, sem primária nem granada): na
+ * contagem antes da 1ª rodada o jogador via o fuzil do loadout padrão na mão e a rodada começava de pistola.
+ */
+export function strikeWarmupLoadout(ctx: SimContext): void {
+  const s = ctx.s;
+  for (let e = 0; e < s.count; e++) {
+    if (s.alive[e] !== 1 || s.kind[e] !== ENTITY_KIND.bobo) continue;
+    const k = e * WEAPON_SLOT_COUNT;
+    s.loadout[k + WEAPON_SLOT.primary] = WEAPON_NONE;
+    s.slotClip[k + WEAPON_SLOT.primary] = 0;
+    s.slotReserve[k + WEAPON_SLOT.primary] = 0;
+    s.loadout[k + WEAPON_SLOT.throwable] = WEAPON_NONE;
+    s.slotClip[k + WEAPON_SLOT.throwable] = 0;
+    s.slotReserve[k + WEAPON_SLOT.throwable] = 0;
+    holdFirst(ctx, e);
+  }
+}
+
 /** A mão no 1º slot com arma (a primária, se tiver; senão a pistola). */
 function holdFirst(ctx: SimContext, e: number): void {
   const s = ctx.s;

@@ -222,6 +222,11 @@ export interface ScoreboardModel {
   readonly ruleLines: string[];
   readonly ruleTeam: Uint8Array;
   ruleCount: number;
+  /**
+   * M13 (Q1a, revisão): o título da 1ª coluna de números no lugar de ABATES (`''`/ausente = ABATES): no Gun Game, NÍVEL
+   * (o `game` põe o nível em `kills`).
+   */
+  killsLabel?: string;
 }
 
 export function createScoreboardModel(): ScoreboardModel {
@@ -278,8 +283,15 @@ export function drawScoreboard(
   width: number,
   height: number,
   minTextPx: number,
+  /**
+   * M13 (Q1a): o pé do que a HUD compartilhada desenhou no alto (o `bounds[4]` do `drawHudShared`: a linha do Royale,
+   * da rodada, dos modificadores); o placar começa abaixo dele. 0 = só a plaquinha do relógio.
+   */
+  topFloor = 0,
 ): void {
   const tx = scoreboardTexts();
+  // M13 (Q1a, revisão): a 1ª coluna pode ser outra coisa (o NÍVEL do Gun Game).
+  const killsHead = m.killsLabel !== undefined && m.killsLabel !== '' ? m.killsLabel : tx.kills;
   const font: MsdfFont | null = fonts?.hud ?? null;
   const s = Math.min(width / 640, height / 360);
   const px = hudLabelPx(s, minTextPx);
@@ -291,7 +303,7 @@ export function drawScoreboard(
   // Coluna da largura do maior título (ou de 999), com o espaçamento do título.
   const numW = Math.max(
     numberWidth(font, 999, 0, px),
-    textWidth(font, tx.kills, px * 0.85, 0.08),
+    textWidth(font, killsHead, px * 0.85, 0.08),
     textWidth(font, tx.deaths, px * 0.85, 0.08),
     textWidth(font, tx.assists, px * 0.85, 0.08),
   );
@@ -332,7 +344,7 @@ export function drawScoreboard(
   }
   // M12 (fase 2, playtest): o placar não cobre o relógio (começa embaixo da plaquinha do alto) e, com mais linhas do que
   // cabem (os 24 bobos do Royale), mostra as primeiras e a sua.
-  const topReserve = Math.round(hudSharedPlateHeight(s, minTextPx) + HUD_METRICS.marginY * s + gap);
+  const topReserve = Math.round(Math.max(hudSharedPlateHeight(s, minTextPx) + HUD_METRICS.marginY * s, topFloor) + gap);
   const roomH = height - pad * 2 - topReserve;
   let rowLimit = maxRows;
   if (tablesH > roomH && maxRows > 1) {
@@ -410,7 +422,7 @@ export function drawScoreboard(
       }
     } else paintText(out, font, tx.player, tx0 + pad, hy, px * 0.85, COLORS.textoBaixo, 0.08);
     const colX = (k: number): number => tx0 + pad + nameW + gap + k * (numW + gap) + numW;
-    paintText(out, font, tx.kills, colX(0), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
+    paintText(out, font, killsHead, colX(0), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
     paintText(out, font, tx.deaths, colX(1), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
     paintText(out, font, tx.assists, colX(2), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
     let ry = hy + rowH + gap;
@@ -497,6 +509,11 @@ export function drawMatchCountdown(
   reduce = false,
   /** M12 (fase 2, playtest): a altura do centro da plaquinha (fração da tela; no toque, mais baixo que as dicas). */
   centerFrac = COUNTDOWN_CENTER,
+  /**
+   * M13 (Q1a): a 1ª linha, o objetivo do modo ("Plante ou desarme a Boom Box."), em branco, antes do `line` (que
+   * desce para cinza) e do `extra`; `''` = nenhuma (o Sandbox, a onda do Zombies).
+   */
+  objective = '',
 ): void {
   const s = Math.min(width / 640, height / 360);
   const display: MsdfFont | null = fonts?.display ?? null;
@@ -506,15 +523,25 @@ export function drawMatchCountdown(
   const gap = Math.max(3, Math.round(HUD_METRICS.gap * s));
   // M8 (fase 4): a linha mais comprida cabe na tela (encolhe até o piso de texto).
   const px0 = hudLabelPx(s, minTextPx) * 1.2;
-  const widest = Math.max(line !== '' ? textWidth(hud, line, px0) : 0, extra !== '' ? textWidth(hud, extra, px0) : 0);
+  const widest = Math.max(
+    line !== '' ? textWidth(hud, line, px0) : 0,
+    extra !== '' ? textWidth(hud, extra, px0) : 0,
+    objective !== '' ? textWidth(hud, objective, px0) : 0,
+  );
   const px = widest > width - pad * 8 ? Math.max(minTextPx, (px0 * (width - pad * 8)) / widest) : px0;
   const capBig = capHeightPx(display, bigPx);
   const cap = capHeightPx(hud, px);
   const n = Math.max(1, Math.ceil(seconds));
   const lineW = line !== '' ? textWidth(hud, line, px) : 0;
   const extraW = extra !== '' ? textWidth(hud, extra, px) : 0;
-  const w = Math.max(numberWidth(display, n, 0, bigPx), lineW, extraW) + pad * 4;
-  const h = capBig + (lineW > 0 ? gap * 2 + cap : 0) + (extraW > 0 ? gap * 2 + cap : 0) + pad * 4;
+  const objW = objective !== '' ? textWidth(hud, objective, px) : 0;
+  const w = Math.max(numberWidth(display, n, 0, bigPx), lineW, extraW, objW) + pad * 4;
+  const h =
+    capBig +
+    (objW > 0 ? gap * 2 + cap : 0) +
+    (lineW > 0 ? gap * 2 + cap : 0) +
+    (extraW > 0 ? gap * 2 + cap : 0) +
+    pad * 4;
   const x = Math.round((width - w) / 2);
   const y = Math.round(height * centerFrac - h / 2);
   pushShape(out, x, y, Math.round(w), Math.round(h), COUNTDOWN_BOX, Math.round(6 * s));
@@ -530,8 +557,13 @@ export function drawMatchCountdown(
     1 + 0.2 * (1 - enterProgress(into, MOTION.enterMs, reduce)),
   );
   let ty = y + pad * 2 + capBig + gap * 2;
+  if (objW > 0) {
+    paintText(out, hud, objective, width / 2, ty, px, COLORS.texto, 0, 0.5);
+    ty += cap + gap * 2;
+  }
   if (lineW > 0) {
-    paintText(out, hud, line, width / 2, ty, px, COLORS.texto, 0, 0.5);
+    // M13 (Q1a): com o objetivo em cima, o "Hoje: …" vira a linha de apoio, em cinza.
+    paintText(out, hud, line, width / 2, ty, px, objW > 0 ? COLORS.textoBaixo : COLORS.texto, 0, 0.5);
     ty += cap + gap * 2;
   }
   if (extraW > 0) paintText(out, hud, extra, width / 2, ty, px, COLORS.acao, 0, 0.5);

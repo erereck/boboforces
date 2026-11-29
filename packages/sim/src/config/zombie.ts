@@ -104,6 +104,17 @@ export const ZOMBIES_DOWN = {
   reviveRangeM: 1.5,
   selfReviveS: 4,
   revivedHpFrac: 0.5,
+  /**
+   * M13 (Q1a): o "levanta sozinho" não devolve o bobo com o zumbi em cima (o playtest caiu de novo na hora: "Caiu 4,
+   * Levantou 0"). Ao levantar sozinho: `selfUpGraceS` sem dano de ninguém (atirar não acaba com ela, ao contrário da
+   * proteção do nascer); os zumbis a até `selfUpPushM` (no plano, até 1,5 m de altura) voam para trás a
+   * `selfUpPushSpeed` m/s (e `selfUpPushUp` para cima) e só golpeiam de novo depois de `selfUpStunS`.
+   */
+  selfUpGraceS: 2,
+  selfUpPushM: 2.5,
+  selfUpPushSpeed: 7,
+  selfUpPushUp: 4,
+  selfUpStunS: 1.5,
 } as const;
 
 /** M3 (fase 2c): rastejando (caído): 1 m/s, sem pulo nem escalada. */

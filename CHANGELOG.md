@@ -38,6 +38,12 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   atrasar o JOGAR; enquanto chegam, cada card mostra uma placa com o ícone da categoria no mesmo lugar, para nada
   pular), feitas por um roteiro que joga cada partida no Edge, congela no tick exato e posiciona a câmera, e que avisa
   quando um mapa muda e a imagem envelhece.
+- **A partida se explica (fase 5):** a contagem diz o objetivo do modo; o BoboStrike começa com a pistola e diz se você
+  ataca ou defende, a loja mostra o que você já tem; o Gun Game e o Todos contra todos mostram a sua posição e o próximo
+  nível; o Infection avisa o 1º infectado e o último sobrevivente; o Zombies mostra "ONDA 3 DE 10", o último zumbi, a
+  caixa que mudou de lugar e o recorde, e quem joga sozinho levanta com 2 s de proteção enquanto os zumbis em volta
+  são empurrados (e o golpe não atravessa mais parede nem janela com tábua); o reviver e a cura dizem o botão e os
+  segundos; o Treino ganhou "Zerar números".
 
 ### M12: o refino (fechado em 28/11/2026)
 

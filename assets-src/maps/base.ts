@@ -236,13 +236,15 @@ function border(b: MapBuilder): void {
 }
 
 function spawns(b: MapBuilder): void {
+  // M13 (Q1a): os bobos nascem no meio do QG, a 6,7 m ou mais das janelas (antes, a 2,8 m das duas do oeste: no solo,
+  // o zumbi chegava na janela e golpeava quem acabou de nascer), olhando para as janelas do oeste e do norte.
   for (const [x, z] of [
-    [23, 31],
-    [23, 37],
-    [27, 33],
-    [27, 36],
+    [28, 32],
+    [28, 36],
+    [31, 32],
+    [31, 35.5],
   ] as const) {
-    b.spawn({ x, y: G, z, yaw: yawTo(x, z, 30, 34), team: 0 });
+    b.spawn({ x, y: G, z, yaw: yawTo(x, z, 22, 33), team: 0 });
   }
   for (const [x, z] of [
     [15, 22],

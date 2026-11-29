@@ -235,6 +235,57 @@ describe('Bobo Zombies: o diretor de ondas (M3, fase 2a)', () => {
     expect(hpAfter).toBe(50);
   }, 60_000);
 
+  it('M13 (Q1a): levantar sozinho dá 2 s sem dano, empurra os zumbis colados e eles demoram a golpear', () => {
+    const far: SpawnPoint = { x: cellCenter(20), y: FLOOR, z: 10, yaw: Math.PI, team: -1 };
+    const sim = createSim({ recipe: zombies(), map: map([human, far]), humans: 1, zombies: 10 });
+    const target = sim.controllerEntity(0);
+    const p = target & 0xffff;
+    const v = sim.view();
+    let upAt = -1;
+    let nearAtUp = 0;
+    let pushedAway = 0;
+    let hpAtUp = -1;
+    let minHpInGrace = Infinity;
+    const zombieDist: number[] = [];
+    const distOf = (z: number): number =>
+      Math.hypot(v.position[z * 3]! - v.position[p * 3]!, v.position[z * 3 + 2]! - v.position[p * 3 + 2]!);
+    chase(
+      sim,
+      target,
+      120 * SIM_HZ,
+      (evs) => {
+        for (const ev of evs) {
+          if (ev.type !== 'down' || ev.action !== 'selfRevive' || upAt >= 0) continue;
+          upAt = ev.tick;
+          hpAtUp = v.health[p]!;
+          for (let i = 0; i < 10; i++) {
+            const z = sim.controllerEntity(ZOMBIE_CONTROLLER_BASE + i) & 0xffff;
+            const alive = (v.flags[z]! & ENTITY_FLAG.dead) === 0;
+            zombieDist[i] = alive ? distOf(z) : -1;
+            if (alive && distOf(z) <= 2.5) nearAtUp++;
+          }
+        }
+        if (upAt >= 0 && v.tick - upAt <= 2 * SIM_HZ - 1) minHpInGrace = Math.min(minHpInGrace, v.health[p]!);
+        // 0,4 s depois de levantar: quem estava colado ficou mais longe.
+        if (upAt >= 0 && v.tick - upAt === Math.round(0.4 * SIM_HZ)) {
+          for (let i = 0; i < 10; i++) {
+            const z = sim.controllerEntity(ZOMBIE_CONTROLLER_BASE + i) & 0xffff;
+            const d0 = zombieDist[i]!;
+            if (d0 >= 0 && d0 <= 2.5 && distOf(z) > d0 + 0.5) pushedAway++;
+          }
+        }
+      },
+      undefined,
+      () => upAt >= 0 && v.tick - upAt > 2 * SIM_HZ,
+    );
+    expect(upAt).toBeGreaterThan(0);
+    expect(hpAtUp).toBe(50);
+    // Os zumbis continuam batendo (o `chase` aperta o golpe), mas nos 2 s nada passa.
+    expect(minHpInGrace).toBe(50);
+    expect(nearAtUp).toBeGreaterThan(0);
+    expect(pushedAway).toBe(nearAtUp);
+  }, 60_000);
+
   it('o último zumbi da onda corre e fica marcado', () => {
     const void5: SpawnPoint = { x: cellCenter(20), y: FLOOR, z: 5, yaw: 0, team: -1 };
     const sim = createSim({ recipe: zombies({ quantity: 0.5 }), map: map([human, void5], 30), humans: 1, zombies: 8 });

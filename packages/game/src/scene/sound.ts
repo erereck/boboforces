@@ -302,6 +302,11 @@ export interface MatchSound extends Disposable {
   fillIndicator(slot: number, angles: Float32Array, alphas: Float32Array): number;
   /** Pausa e troca de cena: corta o que está tocando. */
   silence(): void;
+  /**
+   * M13 (Q1a): um som "na cabeça" que a cena decide sem evento da sim (a compra do BoboStrike: "compra" ou
+   * "compra-negada"), com o cooldown de sempre.
+   */
+  cue?(id: SoundId, nowS: number): void;
 }
 
 /** Opções reaproveitadas do `mixer.play` (regra 11: nada alocado por som). */
@@ -1440,6 +1445,9 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
     silence() {
       mixer.stopAll();
       stopAmbient(0.1);
+    },
+    cue(id, nowS) {
+      if (!disposed) playFlat(id, nowS);
     },
     dispose() {
       if (disposed) return;

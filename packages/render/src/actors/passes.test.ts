@@ -414,6 +414,62 @@ describe('passe dos atores (three sem GPU)', () => {
     pass.update(frame(1 / 60));
     pass.beforeView(viewContext(view));
     expect(h0.z).toBe(0);
+    // M13 (Q1a): a câmera baixa (o caído, `lowCamera`) com o boneco em pé por cima, a 1,1 m no plano: nenhuma origem
+    // de osso a 0,8 m, mas o tronco está acima da câmera (o boneco num degrau de 1,1 m faz a câmera de 1,6 m ficar no
+    // chão dele). Sem a regra de cima, só some até 0,9 m.
+    a.position.set([1.1, 1.1, 5], 3);
+    view.lowCamera = true;
+    pass.update(frame(2 / 60));
+    pass.beforeView(viewContext(view));
+    expect([h0.x, h0.y]).toEqual([Math.fround(1.1), 5]);
+    // Revisão: a mesma cena com a câmera de pé (sem `lowCamera`): a regra de cima não vale (quem pula ou sobe num
+    // caixote perto não some).
+    view.lowCamera = false;
+    pass.update(frame(3 / 60));
+    pass.beforeView(viewContext(view));
+    expect(h0.z).toBe(0);
+    // De pé no mesmo chão, à mesma distância, nada some (a regra de cima só pega o que está acima do olho).
+    view.lowCamera = true;
+    a.position.set([1.1, 0, 5], 3);
+    pass.update(frame(4 / 60));
+    pass.beforeView(viewContext(view));
+    expect(h0.z).toBe(0);
+    pass.dispose();
+  });
+
+  it('M13 (Q1a, revisão): de pé, o Chonker (escala 1,3) a 1,3–1,4 m não some (só a regra do M12, a 0,8 m × escala)', () => {
+    const { ctx } = fakeContext();
+    const pass = createActorPass(ctx);
+    pass.setModels([rifle]);
+    const a = figureActors();
+    a.position.set([0, 0, 5.1], 0);
+    a.position.set([1.2, 0, 5], 3);
+    a.position.set([0.3, 0, 40], 6);
+    a.scale.fill(1);
+    a.scale[1] = 1.3;
+    pass.setActors(a);
+    pass.setFigures(templates, table);
+    pass.update(frame(0));
+    const view = createViewDesc();
+    view.localSlot = 0;
+    const uniforms = (mesh(ctx.scene, 'bobos').material as ShaderMaterial).uniforms;
+    const rows: string[] = [];
+    let t = 0;
+    for (const low of [false, true]) {
+      let row = '';
+      for (const x of [1.0, 1.1, 1.2, 1.3, 1.4, 1.5]) {
+        a.position.set([x, 0, 5], 3);
+        view.lowCamera = low;
+        t += 1 / 60;
+        pass.update(frame(t));
+        pass.beforeView(viewContext(view));
+        row += (uniforms['uNearHide0']!.value as Vector4).z > 0 ? 'X' : '.';
+      }
+      rows.push(row);
+    }
+    // De pé: só a regra do M12 (as origens dos ossos a 0,8 m × 1,3 do olho), até 1,2 m. Com a regra de cima ligada para
+    // toda câmera, a cabeça 0,44 m acima do olho escondia até 1,4 m.
+    expect(rows).toEqual(['XXX...', 'XXXXX.']);
     pass.dispose();
   });
 
