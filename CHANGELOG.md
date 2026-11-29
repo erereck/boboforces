@@ -60,6 +60,12 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
 - **A navegação dos menus (fase 10):** o controle e o teclado andam para o vizinho certo (sem saltar seções nem voltar
   para trás, lembrando a coluna e voltando para onde estavam), as listas dão a volta do fim ao começo, rolam pela roda do
   mouse e arrastando o dedo, usam a altura da tela inteira, e o mouse parado não rouba mais o foco.
+- **O toque e a mira (fase 11):** no celular, o botão USAR aparece sozinho perto de portas, janelas, caixas, colegas
+  caídos e da Boom Box, e tocar no placar do alto abre a tabela; os botões respeitam o recorte da tela e encolhem nas
+  telas pequenas sem encavalar; a plaquinha de interagir mostra o botão de verdade do seu aparelho; quem acabou de
+  nascer protegido aparece com um brilho leve, e você vê quanto falta da sua proteção; a retícula fica vermelha quando
+  passa sobre um inimigo à vista; o seletor de arma mostra o tipo e a munição; os alvos da calibração aparecem inteiros
+  na tela; o clique que prende o mouse não dispara mais um tiro; e o Treino ganhou "Trocar arma".
 
 ### M12: o refino (fechado em 28/11/2026)
 

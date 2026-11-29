@@ -551,6 +551,8 @@ describe('startGame (NullRenderer)', () => {
       platform.pump(10);
     };
     platform.rawNext.pointerLocked = true;
+    // M13 (Q1b): o aperto na mesma leitura em que o lock chega é o clique que o pediu (não vale): o lock antes.
+    platform.pump(1);
     aim();
     expect(ads()).toBe(true);
     // Troca de arma (o 2): o ADS sai.

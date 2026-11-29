@@ -113,6 +113,9 @@ Segunda onda (depois das telas novas):
      arrasto que rolam no lugar, o hover que só mexe no foco quando o mouse anda, e as listas pela altura da tela.
 11. **O toque e a mira** (Q1b): "usar" e o placar no toque, os botões de toque, a calibração, a plaquinha com o botão
     real, o protegido visível, a retícula que reage, o seletor de arma com o tipo, o clique que prende o mouse sem atirar.
+   - **feita em 29/11** (ARCHITECTURE §24.11): o USAR e o placar no toque, o encaixe dos botões com a safe area, a
+     calibração dentro da tela, a plaquinha com o botão real, o protegido visível, a retícula que reage, o seletor com o
+     tipo, o clique que prende o mouse sem atirar e o Trocar arma do Treino.
 12. **O mundo** (Q5): o corredor escuro de dia no Construto, o nascer apertado no Porto, o aliado na cara na largada, a
     rampa do deque da Lua, o brilho das luzes à noite.
 13. **Fechamento:** o portão, a rodada de prints 37, os consertos que ela achar, o `CHANGELOG`, a `ARCHITECTURE` (§24) e

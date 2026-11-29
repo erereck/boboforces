@@ -1,7 +1,15 @@
-import { DEFAULT_TOUCH_LAYOUT, placeTouchButton, type InputMapper, type TouchButtonRect } from '@boboforces/input';
+import {
+  DEFAULT_TOUCH_LAYOUT,
+  placeTouchButton,
+  touchControlGhost,
+  touchControlHidden,
+  type InputMapper,
+  type TouchButtonRect,
+} from '@boboforces/input';
 import {
   COLORS,
   drawText,
+  fitTextPx,
   measureText,
   pushShape,
   t,
@@ -24,6 +32,7 @@ const TOUCH_LABELS: Readonly<Record<string, StringKey>> = {
   melee: 'touch.melee',
   camera: 'touch.camera',
   orders: 'touch.orders',
+  use: 'touch.use' as StringKey,
 };
 
 /** Onde desenhar (a superfície inteira: o toque só existe com 1 vista). */
@@ -68,18 +77,30 @@ export function createTouchOverlay(): TouchOverlay {
       const layout = mapper.profile.touch ?? DEFAULT_TOUCH_LAYOUT;
       const font = fonts?.hud;
       const labelPx = Math.max(13 * f.pixelRatio, f.minTextPx * 0.75);
+      const ring = Math.max(1, Math.round(f.pixelRatio));
       for (let i = 0; i < layout.buttons.length; i++) {
+        // M13 (Q1b): o escondido (o USAR sem nada perto) não aparece.
+        if (touchControlHidden(layout, layout.buttons[i]!.control)) continue;
         const b = placeTouchButton(layout, i, f.width, f.height, f.pixelRatio, rect);
         const down = mapper.isTouchControlDown(b.control);
         const size = b.radius * 2;
         const x = b.x - b.radius;
         const y = b.y - b.radius;
-        pushShape(out, x, y, size, size, down ? withAlpha(COLORS.acao, 0.55) : COLORS.hudFundo, 0);
-        pushShape(out, x, y, size, size, withAlpha(COLORS.texto, 0.5), 0, Math.max(1, Math.round(f.pixelRatio)));
+        // M13 (Q1b): o USAR com o contorno âmbar (aparece com o aviso de interagir, a mesma cor da tecla dele); o que
+        // fica um pouco depois de o aviso sumir sai apagado (sem aceitar aperto).
+        const use = b.control === 'use';
+        const k = touchControlGhost(layout, b.control) ? 0.4 : 1;
+        const back = k < 1 ? withAlpha(COLORS.hudFundo, 0.7 * k) : COLORS.hudFundo;
+        pushShape(out, x, y, size, size, down ? withAlpha(COLORS.acao, 0.55) : back, 0);
+        const edge = use ? withAlpha(COLORS.acao, k) : withAlpha(COLORS.texto, 0.5);
+        pushShape(out, x, y, size, size, edge, 0, use ? ring * 2 : ring);
         const label = labels.get(b.control) ?? '';
         if (font) {
-          const w = measureText(font, label, labelPx, 0.04);
-          drawText(out, font, label, b.x - w / 2, b.y - capHeight(font, labelPx) / 2, labelPx, COLORS.texto, 0.04);
+          // M13 (Q1b): o rótulo cabe no botão (o botão encolhe nas telas apertadas), até 3/4 do piso.
+          const px = fitTextPx(font, label, labelPx, 0.04, size - 6 * f.pixelRatio, f.minTextPx * 0.75);
+          const w = measureText(font, label, px, 0.04);
+          const ink = withAlpha(COLORS.texto, k);
+          drawText(out, font, label, b.x - w / 2, b.y - capHeight(font, px) / 2, px, ink, 0.04);
         }
       }
       const js = mapper.touchJoystick;

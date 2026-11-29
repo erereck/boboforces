@@ -11,6 +11,7 @@ import {
   type ControlProfile,
 } from './profiles.ts';
 import { createRawInputState, MOUSE_BUTTON, PAD_AXIS, PAD_BUTTON, type RawInputState } from './raw.ts';
+import { createTouchFit, DEFAULT_TOUCH_LAYOUT, touchControlIndex } from './touch.ts';
 
 const DT = 1 / 60;
 
@@ -68,6 +69,38 @@ describe('teclado e mouse', () => {
     m.update(raw, DT);
     expect(m.wasPressed('jump')).toBe(false);
     expect(m.isDown('jump')).toBe(true);
+  });
+
+  it('M13 (Q1b): com lockClicks, o clique sem pointer lock não atira até ser solto', () => {
+    const raw = createRawInputState();
+    const m = kbm({ ...createKeyboardMouseProfile(), lockClicks: true });
+    // O clique que pede o lock: sem lock nesta leitura e o botão segurado depois que o lock chega.
+    raw.mouseButtons = MOUSE_BUTTON.left;
+    m.update(raw, DT);
+    expect(m.isDown('fire')).toBe(false);
+    raw.pointerLocked = true;
+    m.update(raw, DT);
+    expect(m.isDown('fire')).toBe(false);
+    expect(frameOf(m).buttons & BUTTON.fire).toBe(0);
+    // Soltou: o próximo clique, já com o lock, atira.
+    raw.mouseButtons = 0;
+    m.update(raw, DT);
+    raw.mouseButtons = MOUSE_BUTTON.left;
+    m.update(raw, DT);
+    expect(m.wasPressed('fire')).toBe(true);
+    // O lock que chega na MESMA leitura do aperto (o evento veio antes do quadro): o aperto também fica preso.
+    const n = kbm({ ...createKeyboardMouseProfile(), lockClicks: true });
+    const r2 = createRawInputState();
+    n.update(r2, DT);
+    r2.mouseButtons = MOUSE_BUTTON.left;
+    r2.pointerLocked = true;
+    n.update(r2, DT);
+    expect(n.isDown('fire')).toBe(false);
+    // Sem a opção (o perfil padrão), o clique sem lock vale como antes.
+    const plain = kbm();
+    raw.pointerLocked = false;
+    plain.update(raw, DT);
+    expect(plain.isDown('fire')).toBe(true);
   });
 
   it('Ctrl NUNCA agacha (nem nada) no perfil padrão', () => {
@@ -455,6 +488,57 @@ describe('toque', () => {
   function finger(raw: RawInputState, slot: number, id: number, x: number, y: number, startX = x, startY = y): void {
     Object.assign(raw.touches[slot]!, { active: true, id, x, y, startX, startY });
   }
+
+  it('M13 (Q1b, revisão): o USAR só vale segurado no raio (0,12 s) ou num toque curto; o arrasto que sai dele mira', () => {
+    // O USAR em (300, 216) px de layout do canto de baixo à direita × DPR 2: (734, 318) numa tela de 1334×750.
+    const ux = 1334 - 600;
+    const uy = 750 - 432;
+    // Toque curto dentro: um aperto (e só ele) no quadro em que solta.
+    let raw = touchRaw();
+    let m = createInputMapper({ kind: 'touch' }, createTouchProfile());
+    finger(raw, 0, 1, ux, uy);
+    m.update(raw, DT);
+    expect(m.isDown('use')).toBe(false);
+    raw.touches[0]!.active = false;
+    m.update(raw, DT);
+    expect(m.wasPressed('use')).toBe(true);
+    m.update(raw, DT);
+    expect(m.isDown('use')).toBe(false);
+    // Segurando: vale depois de 0,12 s e continua (consertar, plantar, levantar).
+    raw = touchRaw();
+    m = createInputMapper({ kind: 'touch' }, createTouchProfile());
+    finger(raw, 0, 2, ux, uy);
+    for (let i = 0; i < 6; i++) m.update(raw, DT);
+    expect(m.isDown('use')).toBe(false);
+    for (let i = 0; i < 3; i++) m.update(raw, DT);
+    expect(m.isDown('use')).toBe(true);
+    // O polegar que começa no USAR e sai do raio antes: mira, sem apertar nada.
+    raw = touchRaw();
+    m = createInputMapper({ kind: 'touch' }, createTouchProfile());
+    finger(raw, 0, 3, ux, uy);
+    m.update(raw, DT);
+    const yaw0 = m.yaw;
+    finger(raw, 0, 3, ux - 100, uy, ux, uy);
+    m.update(raw, DT);
+    finger(raw, 0, 3, ux - 160, uy, ux, uy);
+    m.update(raw, DT);
+    expect(m.yaw).not.toBe(yaw0);
+    raw.touches[0]!.active = false;
+    m.update(raw, DT);
+    expect(m.wasPressed('use')).toBe(false);
+    expect(m.isDown('use')).toBe(false);
+    // O USAR apagado (o aviso sumiu: `hidden` 2) não aceita o toque curto.
+    const fit = createTouchFit();
+    const p = createTouchProfile({ ...DEFAULT_TOUCH_LAYOUT, fit });
+    raw = touchRaw();
+    m = createInputMapper({ kind: 'touch' }, p);
+    finger(raw, 0, 4, ux, uy);
+    m.update(raw, DT);
+    fit.hidden[touchControlIndex('use')] = 2;
+    raw.touches[0]!.active = false;
+    m.update(raw, DT);
+    expect(m.wasPressed('use')).toBe(false);
+  });
 
   it('joystick nasce onde o dedo encosta na metade esquerda', () => {
     const raw = touchRaw();

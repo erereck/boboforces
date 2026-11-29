@@ -596,9 +596,10 @@ function removeBot(ctx: SimContext, o: OwnerState, e: number): void {
 /**
  * Dá a primária `code` (cheia, na mão; a mesma troca da parede do Zombies) e faz ela ficar: vira a escolha do próximo
  * spawn e entra nas armas liberadas do bot (quando a regra dele restringe). No Paintball vai a versão de tinta dela
- * (a escolha fica com a de verdade: o renascer dá a de tinta de novo, `paintLoadout`).
+ * (a escolha fica com a de verdade: o renascer dá a de tinta de novo, `paintLoadout`). M13 (Q1b): também o "Trocar
+ * arma" do Treino (`training.ts`).
  */
-function givePrimary(ctx: SimContext, e: number, code: number): void {
+export function givePrimary(ctx: SimContext, e: number, code: number): void {
   const s = ctx.s;
   const live = ctx.paintHits > 0 ? paintPrimaryFor(code) : code;
   const def = weaponDef(live)!;

@@ -52,6 +52,8 @@ import {
   createInputMapper,
   createKeyboardMouseProfile,
   createTouchProfile,
+  createTouchFit,
+  touchControlIndex,
   BUTTON,
   DEFAULT_TOUCH_LAYOUT,
   FRAME_HUMAN,
@@ -297,11 +299,20 @@ import {
 } from './tips.ts';
 import {
   calibrationFactor,
+  calibrationFit,
   calibrationTarget,
   createCalibration,
   stepCalibration,
   type CalibrationState,
 } from './calibration.ts';
+// M13 (Q1b): o toque e a mira (a lógica mora nos módulos; aqui, a cola).
+import { createTouchFitKey, refitTouchLayout, TOUCH_FIT } from './touch-fit.ts';
+import { actionKeyCap, createKeyCap } from './use-key.ts';
+import { createReticleState, enemyAtReticle, RETICLE, stepReticle } from './reticle.ts';
+import { createSpawnGuard, protectGlow, protectLeftS, trackSpawnGuard } from './spawn-guard.ts';
+import { closeTapToggle, createTapToggle, stepTapToggle } from './touch-board.ts';
+import { generatorRepairNear, royaleHealAvailable, useButtonState } from './use-near.ts';
+import { primaryCaption, trainingWeaponPick, trainingWeaponScreen, TRAINING_WEAPON_ACTION } from './training-weapon.ts';
 import { formatBenchReport, heapWindow, type BenchReport } from '../bench/report.ts';
 import { formatT0Line } from '../bench/t0.ts';
 import type { BenchConfig, FigureClipFrame, GameDebugApi, MannequinOverride } from '../bench/types.ts';
@@ -1115,11 +1126,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
 
   // --- jogador humano (JOGAR e Cena-vitrine): mapeador que segue o último dispositivo usado (como no M0) ---
   // M2 (fase 4f): os perfis com os controles dos Ajustes (refeitos quando a pausa muda um ajuste).
+  // M13 (Q1b): o encaixe dos botões de toque na tela (o mesmo objeto em todo perfil refeito; `syncTouchFit`).
+  const touchFit = createTouchFit();
   const buildProfiles = (): Readonly<Record<DeviceKind, ControlProfile>> => {
     const c = host.settings.current.controls;
     // #73: sem mouse (o teclado USB do Switch) o teclado mira nas setas e usa a assistência do controle.
+    // M13 (Q1b): na web, o clique que prende o mouse (e o que volta da pausa) não atira (`lockClicks`).
     const keyboardMouse = platform.features.keyboardMouse
-      ? applyControls(createKeyboardMouseProfile(), c.keyboardMouse)
+      ? { ...applyControls(createKeyboardMouseProfile(), c.keyboardMouse), lockClicks: platform.id === 'web' }
       : {
           ...applyControls(createKeyboardMouseProfile({ mouse: false }), c.keyboardMouse),
           aimAssist: AIM_ASSIST_LEVELS[c.gamepad.aimAssist],
@@ -1127,7 +1141,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     return {
       keyboardMouse,
       gamepad: applyControls(createGamepadProfile(request.convention), c.gamepad),
-      touch: applyControls(createTouchProfile(), c.touch),
+      touch: applyControls(createTouchProfile({ ...DEFAULT_TOUCH_LAYOUT, fit: touchFit }), c.touch),
     };
   };
   let profiles = buildProfiles();
@@ -1323,7 +1337,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       ? { ...deathTexts(), killedBy: t('death.paintedBy' as StringKey).toUpperCase() }
       : deathTexts();
   const primaryNames = PRIMARY_ORDER.map((code) => weaponNames[code] ?? '');
-  const primaryCategories = PRIMARY_ORDER.map((code) => weaponCategories[code] ?? '');
+  // M13 (Q1b): o tipo e a munição de nascer de cada uma ("Fuzil · 30/90") embaixo do nome no seletor (revisão: a de
+  // tinta no Paintball; só o tipo com munição infinita).
+  const infiniteAmmo =
+    (recipe.weapons?.ammo ?? 'normal') !== 'normal' || (recipe.modifiers ?? []).includes('infiniteAmmo');
+  const primaryCategories = PRIMARY_ORDER.map((code) =>
+    primaryCaption(code, weaponCategories[code] ?? '', recipe.mode === 'paintball', infiniteAmmo),
+  );
   const NO_PRIMARIES: readonly string[] = [];
   /**
    * M9 (fase 3b): as opções do radial de cada time (índices em `PRIMARY_ORDER`), com os nomes e as categorias: no
@@ -1332,6 +1352,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const teamChoices = recipe.teams.map((_, team) => primaryChoices(recipe, team));
   const teamChoiceNames = teamChoices.map((c) => c.map((i) => primaryNames[i]!));
   const teamChoiceCategories = teamChoices.map((c) => c.map((i) => primaryCategories[i]!));
+  const teamChoiceShort = teamChoices.map((c) => c.map((i) => weaponCategories[PRIMARY_ORDER[i]!] ?? ''));
   const choicesOf = (team: number): number => (team >= 0 && team < teamChoices.length ? team : 0);
   /**
    * Escolha de cada jogador local no radial (índice em `PRIMARY_ORDER`; começa no fuzil, a primária padrão), por
@@ -1427,7 +1448,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   /** M2 (fase 3e): avisos do time (x, y, z) lidos do diretor. */
   const pingScratch = new Float64Array(MAX_TEAM_PINGS * 3);
   // M2 (fase 2e): pausa com páginas, nível dos bots adversários, Destravar e o resultado.
-  let pausePage: 'main' | 'challenge' | 'settings' | 'calibrated' | 'players' | 'owner' = 'main';
+  let pausePage: 'main' | 'challenge' | 'settings' | 'calibrated' | 'players' | 'owner' | 'trainingWeapon' = 'main';
   // M2 (fase 5f): no Bobo Training, "Ajustar desafio" vira "Calibrar mira".
   const pauseState = {
     challenge: request.kind === 'play' && recipe.mode !== 'training' && request.online?.role !== 'client',
@@ -4604,7 +4625,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         : {}),
       // M13 (Q1a): no Treino, o "Zerar números" depois do Calibrar mira.
       ...(training && !aquarium
-        ? { items: brief.trainingPauseItems(calibration !== null, couch && host.localEdition === true) }
+        ? {
+            items: brief.trainingPauseItems(calibration !== null, couch && host.localEdition === true),
+            // M13 (Q1b): o "Trocar arma" no canto de cima.
+            corner: brief.TRAINING_WEAPON_CORNER,
+          }
         : {}),
     };
     const help =
@@ -4640,8 +4665,49 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     } else if (pauseMenu.focusedId !== ownerFocus) ownerPage();
   }
 
+  /** M13 (Q1b, revisão): a mesma arma pedida de novo: o pedido depois que a sim passou do tick do 0. */
+  let trainingRepick = 0;
+  let trainingRepickTick = 0;
+  /** M13 (Q1b): o time das armas do Treino (o do P1) e a página "Trocar arma", com a arma da mão em destaque. */
+  function trainingTeam(): number {
+    const v = sim.view();
+    const e = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
+    return choicesOf(e >= 0 && e < v.count ? v.team[e]! : 0);
+  }
+  function openTrainingWeapon(): void {
+    pausePage = 'trainingWeapon';
+    const v = sim.view();
+    const team = trainingTeam();
+    const e = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
+    const held = e >= 0 && e < v.count ? v.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary]! : -1;
+    const choices = teamChoices[team]!;
+    pauseMenu.setRoot(
+      trainingWeaponScreen.build({
+        names: teamChoiceNames[team]!,
+        captions: teamChoiceCategories[team]!,
+        current: choices.findIndex((i) => PRIMARY_ORDER[i] === held),
+      }),
+    );
+  }
+  /** M13 (Q1b): o espaço livre da vista do P1 para os alvos da calibração (sem a coluna dos botões de toque). */
+  const calibrationRoom = { tanLeft: 1, tanRight: 1, tanUp: 0.4, tanDown: 0.4 };
   function startCalibration(): void {
-    calibration = createCalibration(player.yaw, player.pitch);
+    const r = layout?.rects[0];
+    const touchLayout = device === 'touch' ? player.profile.touch : null;
+    const reserve =
+      touchLayout !== null ? hf.touchBounds(touchLayout, platform.graphics.pixelRatio, touchArea).reserve : 0;
+    const leftHand = touchLayout?.leftHanded === true;
+    if (r !== undefined) {
+      calibrationFit(
+        slots[0]!.desc.camera.fovY,
+        r.width,
+        r.height,
+        leftHand ? reserve : 0,
+        leftHand ? 0 : reserve,
+        calibrationRoom,
+      );
+    }
+    calibration = createCalibration(player.yaw, player.pitch, calibrationRoom);
     calibrationUndo = null;
     host.log('[partida] calibrar mira: começou');
   }
@@ -4836,6 +4902,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         // M13 (Q1a): o Treino conta de novo a partir daqui.
         resetTrainingNumbers();
         resume();
+      } else if (a === brief.TRAINING_ACTION.weapon) {
+        // M13 (Q1b): a página das armas do Treino.
+        openTrainingWeapon();
+        return 'none';
       } else if (a === PAUSE_ACTION.unstuck) {
         unstuckPending = true;
         resume();
@@ -4881,6 +4951,28 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     if (pausePage === 'owner') {
       ownerPageAction(nav);
+      return 'none';
+    }
+    if (pausePage === 'trainingWeapon') {
+      // M13 (Q1b): a arma escolhida vai no `InputFrame.primary` e a sim do Treino a põe na mão na hora.
+      const choices = teamChoices[trainingTeam()]!;
+      const pick = trainingWeaponPick(a, choices.length);
+      if (pick >= 0) {
+        const num = seatNum[0] ?? 0;
+        seatPrimary[num] = choices[pick]!;
+        seatChose[num] = true;
+        // Revisão: a mão vai para o slot da primária (com a pistola na mão, a sim voltava para ela); a sim troca na
+        // borda do pedido, então a mesma arma de novo manda 0 por um passo antes (`trainingRepick`) e enche.
+        const want = PRIMARY_ORDER[choices[pick]!]! + 1;
+        player.setWeapon(WEAPON_SLOT.primary);
+        if (player.primary === want) {
+          player.setPrimary(0);
+          trainingRepick = want;
+          trainingRepickTick = sim.view().tick;
+        } else player.setPrimary(want);
+        host.log(`[partida] treino: arma ${primaryNames[choices[pick]!] ?? ''}`);
+        resume();
+      } else if (nav.back || a === TRAINING_WEAPON_ACTION.back) pauseMain();
       return 'none';
     }
     if (pausePage === 'calibrated') {
@@ -5419,6 +5511,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // quente:
     const v = sim.view();
     ensureCapacity(v.capacity);
+    // M13 (Q1b): o começo de cada nascer protegido (o aviso da HUD e o brilho no boneco).
+    trackSpawnGuard(spawnGuard, v);
+    const guardGlow = protectGlow(timeS, reduceFx());
     const grid = loaded.lightGrid;
     // M6 (fase 4b): o Cabeção (a cabeça de todos em dobro) e os Invisíveis (ninguém aparece, só logo depois de atirar).
     actors.headScale = chaosOn(MOD.bigHead) ? CHAOS_MODS.bigHead : 1;
@@ -5475,6 +5570,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const zombie = kind === ENTITY_KIND.zombie;
       actors.weapon[n] = zombie ? NO_MODEL : modelOf(v.weapon[i]!);
       actors.damageFlash[n] = flash[i]!;
+      // M13 (Q1b): o protegido brilha de leve (a piscada branca do dano, abaixo do limiar do encolher).
+      if (spawnGuard.on[i] === 1 && flash[i]! < guardGlow) actors.damageFlash[n] = guardGlow;
       const id = makeEntityId(i, v.generation[i]!);
       const local = viewOfEntity(id);
       actors.localSlot[n] = local >= 0 ? local : 255;
@@ -6549,12 +6646,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const reviveDoing = t('hud.revive.doing' as StringKey).toUpperCase();
   const reviveHoldUpper = reviveHoldText.toUpperCase();
   const healHoldUpper = healHoldText.toUpperCase();
+  /** M13 (Q1b): a tecla do usar de cada vista pelo `use-key.ts` (a letra no Switch, o USAR no toque, sem o "(segurar)"). */
+  const useCaps = [createKeyCap(), createKeyCap(), createKeyCap(), createKeyCap()];
+  const useProfile: (ControlProfile | null)[] = [null, null, null, null];
   function useLabel(s: number, kind: DeviceKind): void {
-    if (kind === useKind[s]) return;
+    if (kind === useKind[s] && profiles[kind] === useProfile[s]) return;
     useKind[s] = kind;
-    const src = profileBindings(profiles[kind], 'use')[0];
-    useKey[s] = src !== undefined ? bindingLabel(src) : '';
-    useGlyph[s] = src !== undefined && src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
+    useProfile[s] = profiles[kind];
+    const cap = actionKeyCap(profiles[kind], 'use', platform.id === 'switch', useCaps[s]!);
+    useKey[s] = cap.key;
+    useGlyph[s] = cap.glyph;
   }
   /** Mostra "SEGURE [botão] <texto>" embaixo da retícula (no lugar do "R recarrega"); sem botão (o toque), a plaquinha. */
   function usePrompt(s: number, seat: number, m: HudModel, text: string, upper: string): void {
@@ -6603,6 +6704,102 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       usePrompt(s, seat, m, healHoldText, healHoldUpper);
     }
   }
+  // --- M13 (Q1b): a tecla na plaquinha de interagir, o nascer protegido e a retícula que reage (a cola) ---
+  const reticles = [createReticleState(), createReticleState(), createReticleState(), createReticleState()];
+  const spawnGuard = createSpawnGuard(1);
+  const protectTotalS = recipe.players?.spawnProtectionS ?? MATCH_DEFAULTS.spawnProtectionS;
+  /** O P1 no toque tem o que usar perto (o botão USAR aparece no próximo quadro) e o tempo da HUD deste quadro. */
+  let touchUseWanted = false;
+  let hudDt = 0;
+  /** O placar do toque (o toque na plaquinha do alto). */
+  const touchBoard = createTapToggle();
+  function fillAimHud(s: number, m: HudModel, v: SimView, e: number, held: WeaponDef | null): void {
+    const slot = slots[s]!;
+    const seat = humans > 0 ? seatOf(slot.controller) : -1;
+    // Revisão: o gerador da Fortaleza (o conserto é segurar o usar perto dele) também tem o aviso de interagir.
+    const free = !m.dead && m.downed === HUD_DOWNED.none && m.centerLabel === '' && (m.endBanner ?? '') === '';
+    if (free && seat >= 0 && m.interact === HUD_INTERACT.none && generatorRepairNear(v, e)) {
+      m.interact = HUD_INTERACT.repair;
+    }
+    if (m.interact !== HUD_INTERACT.none && seat >= 0) {
+      useLabel(s, seat === 0 ? device : (extraDevices[seat - 1]?.kind ?? device));
+      const cap = useCaps[s]!;
+      m.interactKey = cap.key;
+      m.interactGlyph = cap.glyph;
+      m.interactHold = cap.hold;
+    } else {
+      m.interactKey = '';
+      m.interactGlyph = -1;
+      m.interactHold = false;
+    }
+    if (s === 0 && seat === 0) {
+      const helpOn =
+        (m.reloadKey !== '' || (m.reloadGlyph ?? -1) >= 0) &&
+        (m.reloadText === reviveHoldText || m.reloadText === healHoldText);
+      // Revisão: no Royale, o USAR também sempre que o kit cura (a plaquinha só abaixo de 70%).
+      const heal = royaleMode && m.interact === HUD_INTERACT.none && royaleHealAvailable(v, e, m.health, m.maxHealth);
+      touchUseWanted = !m.dead && (m.interact !== HUD_INTERACT.none || helpOn || heal);
+    }
+    const left = seat >= 0 && !m.dead ? protectLeftS(spawnGuard, v, e, protectTotalS, sim.hz) : 0;
+    m.protectS = left;
+    m.protectFrac = protectTotalS > 0 ? left / protectTotalS : 0;
+    let onEnemy = false;
+    if (seat >= 0 && !m.dead && held !== null && held.fire !== WEAPON_FIRE.thrown && m.scope < 0.5) {
+      const fl = v.flags[e]!;
+      const cam = slot.desc.camera;
+      onEnemy = enemyAtReticle(
+        v,
+        e,
+        ffa,
+        v.position[e * 3]!,
+        v.position[e * 3 + 1]! + viewEyeHeight(v, e, fl),
+        v.position[e * 3 + 2]!,
+        cam.x,
+        cam.y,
+        cam.z,
+        cam.yaw,
+        cam.pitch,
+        Math.min(held.rangeM, far * RETICLE.farFrac),
+        hiddenNow,
+      );
+    }
+    if (stepReticle(reticles[s]!, onEnemy, hudDt, reduceFx())) m.crosshairColor = COLORS.perigo;
+  }
+  /** O encaixe dos botões de toque (refeito quando a tela muda) e o USAR, que só aparece com o que usar perto. */
+  const touchFitKey = createTouchFitKey();
+  let plateKeepOut = 0;
+  const useControl = touchControlIndex('use');
+  function syncTouchFit(width: number, height: number): void {
+    const layout = player.profile.touch;
+    if (layout === null) return;
+    const g = platform.graphics;
+    // Revisão: longe da plaquinha do placar do alto pela meia largura de verdade dela (a maior da partida: sem vaivém).
+    const b = sharedBounds;
+    if (b[2]! > 0) {
+      const halfW = Math.max(Math.abs(b[0]! - width / 2), Math.abs(b[0]! + b[2]! - width / 2));
+      plateKeepOut = Math.max(plateKeepOut, Math.ceil(halfW + TOUCH_FIT.gapPx * g.pixelRatio));
+    }
+    const scale = refitTouchLayout(
+      touchFitKey,
+      layout,
+      touchFit,
+      width,
+      height,
+      g.pixelRatio,
+      g.safeArea,
+      plateKeepOut,
+    );
+    if (scale >= 0)
+      host.log(`[partida] toque: encaixe ${width}×${height} ×${g.pixelRatio} (escala ${scale.toFixed(2)})`);
+    // Segurando o USAR (plantando, levantando o colega), ele fica até soltar; revisão: no Aquário, o "Usar: assumir";
+    // e na borda do alcance ele fica apagado `USE_NEAR.ghostS` (sem aceitar aperto) em vez de piscar.
+    const aqTake = aquarium && pilot < 0 && aqFollowed() >= 0 && livingBobo(sim.view(), aqFollowed());
+    const wanted = touchUseWanted || aqTake;
+    if (wanted) useSeenS = timeS;
+    touchFit.hidden[useControl] = useButtonState(wanted, player.isTouchControlDown('use'), timeS - useSeenS);
+  }
+  let useSeenS = -1e9;
+
   /** O último zumbi da onda e a caixa que mudou de lugar (por `BOX_MARK_S`), na borda da vista (a marca do Jugg). */
   const zombieLastLabel = t('hud.zombies.lastMark' as StringKey).toUpperCase();
   const zombieBoxLabel = t('hud.zombies.boxMark' as StringKey).toUpperCase();
@@ -8207,11 +8404,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         teamChoices[ct]!.length > 1;
       m.primaryNames = radial ? teamChoiceNames[ct]! : NO_PRIMARIES;
       m.primaryCategories = radial ? teamChoiceCategories[ct]! : NO_PRIMARIES;
+      // M13 (Q1b, revisão): no anel redondo (até 8), só o tipo (a legenda inteira encavalava as vizinhas).
+      m.primaryShort = radial ? teamChoiceShort[ct]! : NO_PRIMARIES;
       m.primarySelected = radial ? Math.max(0, teamChoices[ct]!.indexOf(seatPrimary[seatNum[seat]!]!)) : 0;
       m.hardTimeHint = st.hint;
     } else {
       m.deathName = '';
       m.primaryNames = NO_PRIMARIES;
+      m.primaryShort = NO_PRIMARIES;
       m.hardTimeHint = false;
     }
     // M7 (fase 4): o anel da compra (vivo, na compra) usa as opções do radial.
@@ -8303,6 +8503,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const acc = host.settings.current.accessibility;
     m.crosshairColor = crosshairRgba(acc.crosshairColor);
     m.crosshairScale = acc.crosshairSize ?? 1;
+    // M13 (Q1b): a tecla do usar na plaquinha, o nascer protegido e a retícula na cor de perigo sobre o inimigo.
+    fillAimHud(s, m, v, e, held);
     const hudFrom = slot.hud.count;
     // M9 (fase 5b, revisão): a plaquinha dos congelados por baixo das plaquinhas da HUD desta vista (como os balões).
     drawFrozen(slot.hud, fonts, s, lay.rects[s]!, lay.views[s]!.minTextPx, alpha);
@@ -8995,6 +9197,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       f2Down = f2;
       lastPointerLocked = raw.pointerLocked;
       frameRaw = raw;
+      // M13 (Q1b): o encaixe dos botões de toque e o USAR (antes do mapeador ler os dedos).
+      hudDt = paused ? 0 : dt;
+      if (device === 'touch') syncTouchFit(ui.width, ui.height);
 
       // --- entrada e sim ---
       let signal: SceneSignal = 'none';
@@ -9061,6 +9266,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // M7 (fase 9): o Aquário assistindo.
           aquariumInput(raw, dt);
         } else if (!paused) {
+          // M13 (Q1b, revisão): o Treino pediu a mesma arma de novo: o 0 já passou pela sim; agora o pedido (a borda).
+          if (trainingRepick > 0 && sim.view().tick > trainingRepickTick) {
+            player.setPrimary(trainingRepick);
+            trainingRepick = 0;
+          }
           const yaw0 = player.yaw;
           const pitch0 = player.pitch;
           // M7 (fase 9): a assistência mira do bobo do P1 (no Aquário, o bot assumido; no online, o da sala). M9 (fase
@@ -9223,6 +9433,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       trace('vfx e câmeras');
       const fonts = host.fonts;
       const tUi0 = now();
+      touchUseWanted = false;
       for (let s = 0; s < slots.length; s++) fillHud(s, fonts, lay, ui, lastPointerLocked, alpha);
       let uiMs = now() - tUi0;
       const tr0 = now();
@@ -9328,11 +9539,21 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           if (!paused && pingMs() > WEAK_PING_MS) drawWeakSignal(list, fonts?.hud ?? null, lay.views[0]!);
           let wantsScoreboard = (humans > 0 && player.isDown('scoreboard')) || (aquarium && pilot < 0 && aqList);
           for (let k = 0; k < extras.length; k++) if (extras[k]!.isDown('scoreboard')) wantsScoreboard = true;
-          if (!paused && wantsScoreboard) {
+          // M13 (Q1b): no toque, tocar na plaquinha do placar do alto abre e fecha a tabela.
+          // Revisão: fecha quando o P1 morre (a tabela ficava por cima do seletor da tela de morte).
+          const p1 = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
+          const p1Dead = p1 < 0 || p1 >= sim.view().count || (sim.view().flags[p1]! & ENTITY_FLAG.dead) !== 0;
+          if (humans > 0 && device === 'touch' && !paused && !p1Dead) {
+            const b = sharedBounds;
+            const minPx = 44 * platform.graphics.pixelRatio;
+            if (stepTapToggle(touchBoard, raw.touches, b[0]!, b[1]!, b[2]!, b[3]!, minPx)) wantsScoreboard = true;
+          } else closeTapToggle(touchBoard);
+          // M13 (Q1b): o aberto pelo toque vai por cima dos botões de toque (embaixo do `touchOverlay`).
+          const boardFloor = sharedArea.mode === 'top' ? sharedBounds[4]! : 0;
+          if (!paused && wantsScoreboard && !touchBoard.open) {
             fillScoreboard(sim.view());
             // M13 (Q1a): abaixo de tudo o que a HUD compartilhada pôs no alto (a linha do Royale ficava atrás do título).
-            const floor = sharedArea.mode === 'top' ? sharedBounds[4]! : 0;
-            drawScoreboard(list, fonts, scoreboard, ui.width, ui.height, minText, floor);
+            drawScoreboard(list, fonts, scoreboard, ui.width, ui.height, minText, boardFloor);
           }
           if (host.settings.current.accessibility.highContrast === true) applyHudContrast(list, hudFrom);
           // M7 (fase 9): a faixa do Aquário (o estado e os botões).
@@ -9362,6 +9583,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
               const left = host.settings.current.controls.touch.leftHanded;
               touchOverlay.drawGhost(list, fonts, tf, left, ghostAlpha, timeS);
             }
+          }
+          if (!paused && touchBoard.open) {
+            const n0 = list.count;
+            fillScoreboard(sim.view());
+            drawScoreboard(list, fonts, scoreboard, ui.width, ui.height, minText, boardFloor);
+            if (host.settings.current.accessibility.highContrast === true) applyHudContrast(list, n0);
           }
         }
         drawBenchStatus(list, fonts, ui);

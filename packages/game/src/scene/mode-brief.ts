@@ -504,8 +504,8 @@ export function pctLabel(cache: PctLabel, key: string, pct: number): string {
 
 // --- O Treino na pausa ----------------------------------------------------------------------------------------------
 
-/** A ação do "Zerar números" da pausa do Treino. */
-export const TRAINING_ACTION = { reset: 'training.reset' } as const;
+/** A ação do "Zerar números" da pausa do Treino. M13 (Q1b): e a do "Trocar arma" (`training-weapon.ts`). */
+export const TRAINING_ACTION = { reset: 'training.reset', weapon: 'training.weapon' } as const;
 
 function pauseButton(id: string, key: string, action: string, extra: Partial<UiNode> = {}): UiNode {
   return { kind: 'button', id, text: { key: key as StringKey }, action, variant: 'secondary', ...extra } as UiNode;
@@ -526,8 +526,19 @@ export function trainingPauseItems(calibrating: boolean, players: boolean): UiNo
   ];
 }
 
+/**
+ * M13 (Q1b): o "Trocar arma" do Treino, no canto de cima da pausa (`PauseState.corner`: na coluna, um 7º item passava
+ * da tela do celular).
+ */
+export const TRAINING_WEAPON_CORNER = {
+  id: 'trainingWeapon',
+  key: 'pause.training.weapon' as StringKey,
+  action: TRAINING_ACTION.weapon,
+} as const;
+
 /** A frase de ajuda do item do Treino (`null` = um item de sempre: `pauseHelp`). */
 export function trainingPauseHelp(focusedId: string | null): string | null {
+  if (focusedId === 'trainingWeapon') return t('pause.training.help.weapon' as StringKey);
   return focusedId === 'trainingReset' ? t('pause.training.help.reset' as StringKey) : null;
 }
 

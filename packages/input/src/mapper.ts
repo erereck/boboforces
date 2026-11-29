@@ -18,7 +18,14 @@ import { quantizeAxis, type InputFrame } from './frame.ts';
 import type { ControlProfile } from './profiles.ts';
 import { GAMEPAD_AXES, GAMEPAD_BUTTONS, MAX_TOUCHES, PAD_AXIS, type RawGamepad, type RawInputState } from './raw.ts';
 import { edgeAcceleration, shapeStick } from './stick.ts';
-import { hitTouchButton, inJoystickHalf, inTouchEdgeMargin, touchControlIndex } from './touch.ts';
+import {
+  hitTouchButton,
+  inJoystickHalf,
+  inTouchEdgeMargin,
+  placeTouchButton,
+  touchControlIndex,
+  type TouchButtonRect,
+} from './touch.ts';
 
 /** Pitch máximo da mira (89°): evita a câmera virar no polo; cabe com folga no i16 do InputFrame. */
 export const MAX_PITCH = degToRad(89);
@@ -122,6 +129,14 @@ const ROLE_IGNORED = 1;
 const ROLE_JOYSTICK = 2;
 const ROLE_LOOK = 3;
 const ROLE_BUTTON = 4;
+/**
+ * M13 (Q1b, revisão): o dedo num botão com confirmação (TouchButtonDef.confirmS, o USAR): ainda não vale. Fica no raio
+ * até confirmS (vira botão), ou solta antes dentro dele (um aperto de 1 quadro); se sai do raio antes, vira mira.
+ */
+const ROLE_PENDING = 5;
+
+/** M13 (Q1b, revisão): rascunho do botão do dedo pendente. */
+const pendingRect: TouchButtonRect = { control: 'use', x: 0, y: 0, radius: 0 };
 
 const GAME_COUNT = GAME_ACTIONS.length;
 const MENU_COUNT = MENU_ACTIONS.length;
@@ -283,6 +298,9 @@ class Mapper implements InputMapper {
   private readonly touchRole = new Uint8Array(MAX_TOUCHES);
   private readonly touchButton = new Int8Array(MAX_TOUCHES);
   private readonly touchAims = new Uint8Array(MAX_TOUCHES);
+  /** M13 (Q1b, revisão): o botão do layout do dedo pendente e quanto ele já segurou (s). */
+  private readonly touchBtnIdx = new Int8Array(MAX_TOUCHES);
+  private readonly touchHeldS = new Float32Array(MAX_TOUCHES);
   private readonly touchLastX = new Float32Array(MAX_TOUCHES);
   private readonly touchLastY = new Float32Array(MAX_TOUCHES);
   private readonly touchControlDown = new Uint8Array(TOUCH_CONTROLS.length);
@@ -293,6 +311,13 @@ class Mapper implements InputMapper {
   private joyBaseY = 0;
   private touchLookX = 0;
   private touchLookY = 0;
+  /**
+   * M13 (Q1b): os botões do mouse apertados sem o pointer lock (`ControlProfile.lockClicks`), que não valem até serem
+   * soltos: o clique que prende o mouse (e o que volta da pausa) não vira tiro.
+   */
+  private mouseGate = 0;
+  private mousePrev = 0;
+  private mouseWasLocked = false;
 
   constructor(device: DeviceBinding, profile: ControlProfile) {
     this.device = device;
@@ -384,7 +409,18 @@ class Mapper implements InputMapper {
     const pad = this.device.kind === 'gamepad' ? (raw.gamepads[this.device.index] ?? ZERO_PAD) : ZERO_PAD;
     this.connected = this.device.kind !== 'gamepad' || pad.connected;
 
-    if (this.device.kind === 'touch') this.updateTouches(raw);
+    if (this.device.kind === 'touch') this.updateTouches(raw, dt);
+    // M13 (Q1b): o que soltou sai da trava; sem o lock, tudo o que está apertado entra nela (e fica até soltar). O lock
+    // pode chegar antes da leitura seguinte ao clique que o pediu: o aperto novo na leitura em que ele acabou de chegar
+    // também entra.
+    const mb = raw.mouseButtons;
+    if (this.device.kind === 'keyboardMouse' && p.lockClicks === true) {
+      this.mouseGate &= mb;
+      if (!raw.pointerLocked) this.mouseGate |= mb;
+      else if (!this.mouseWasLocked) this.mouseGate |= mb & ~this.mousePrev;
+    } else this.mouseGate = 0;
+    this.mousePrev = mb;
+    this.mouseWasLocked = raw.pointerLocked;
     this.gatherSources(raw, pad, dt);
     this.updateGameActions();
     this.updateWeapon();
@@ -430,7 +466,7 @@ class Mapper implements InputMapper {
       if (dev === SRC_KEY) {
         if (kind === 'keyboardMouse') v = raw.keys[code] ? 1 : 0;
       } else if (dev === SRC_MOUSE) {
-        if (kind === 'keyboardMouse') v = (raw.mouseButtons & code) !== 0 ? 1 : 0;
+        if (kind === 'keyboardMouse') v = (raw.mouseButtons & code & ~this.mouseGate) !== 0 ? 1 : 0;
       } else if (dev === SRC_WHEEL) {
         if (kind === 'keyboardMouse' && raw.wheel * b.dir[r]! > 0) {
           v = 1;
@@ -624,7 +660,7 @@ class Mapper implements InputMapper {
   }
 
   /** Classifica dedos novos, solta os que saíram e calcula joystick, arrasto de mira e botões apertados. */
-  private updateTouches(raw: Readonly<RawInputState>): void {
+  private updateTouches(raw: Readonly<RawInputState>, dt: number): void {
     const layout = this.profile.touch;
     const w = raw.surfaceWidth;
     const h = raw.surfaceHeight;
@@ -645,6 +681,13 @@ class Mapper implements InputMapper {
     }
     for (let i = 0; i < MAX_TOUCHES; i++) {
       const t = raw.touches[i];
+      // M13 (Q1b, revisão): o dedo pendente que soltou (ou cujo lugar já é de outro dedo) foi um toque curto dentro do
+      // botão: um aperto de 1 quadro.
+      if (this.touchRole[i] === ROLE_PENDING && (!t || !t.active || this.touchId[i] !== t.id)) {
+        // O botão que saiu de cena (o USAR sem o aviso) não aceita o aperto.
+        if ((layout.fit?.hidden[this.touchButton[i]!] ?? 0) === 0) this.touchControlDown[this.touchButton[i]!] = 1;
+        this.touchRole[i] = ROLE_NONE;
+      }
       if (!t || !t.active) {
         this.touchId[i] = -1;
         this.touchRole[i] = ROLE_NONE;
@@ -660,9 +703,12 @@ class Mapper implements InputMapper {
         else {
           const hit = hitTouchButton(layout, t.startX, t.startY, w, h, pr);
           if (hit >= 0) {
-            this.touchRole[i] = ROLE_BUTTON;
-            this.touchButton[i] = touchControlIndex(layout.buttons[hit]!.control);
-            this.touchAims[i] = layout.buttons[hit]!.aims ? 1 : 0;
+            const def = layout.buttons[hit]!;
+            this.touchRole[i] = (def.confirmS ?? 0) > 0 ? ROLE_PENDING : ROLE_BUTTON;
+            this.touchButton[i] = touchControlIndex(def.control);
+            this.touchAims[i] = def.aims ? 1 : 0;
+            this.touchBtnIdx[i] = hit;
+            this.touchHeldS[i] = 0;
           } else if (inJoystickHalf(layout, t.startX, w)) {
             this.touchRole[i] = joystickTaken ? ROLE_IGNORED : ROLE_JOYSTICK;
             if (!joystickTaken) {
@@ -671,6 +717,21 @@ class Mapper implements InputMapper {
             }
             joystickTaken = true;
           } else this.touchRole[i] = ROLE_LOOK;
+        }
+      }
+      if (this.touchRole[i] === ROLE_PENDING) {
+        // Fora do raio (com a folga do acerto) antes de valer: era o polegar indo mirar (o movimento até aqui não gira).
+        const b = placeTouchButton(layout, this.touchBtnIdx[i]!, w, h, pr, pendingRect);
+        const reach = b.radius + layout.hitSlop * pr;
+        const dx = t.x - b.x;
+        const dy = t.y - b.y;
+        const gone = (layout.fit?.hidden[this.touchButton[i]!] ?? 0) !== 0;
+        if (gone || dx * dx + dy * dy > reach * reach) this.touchRole[i] = ROLE_LOOK;
+        else {
+          this.touchHeldS[i]! += dt;
+          if (this.touchHeldS[i]! >= (layout.buttons[this.touchBtnIdx[i]!]!.confirmS ?? 0)) {
+            this.touchRole[i] = ROLE_BUTTON;
+          }
         }
       }
       const role = this.touchRole[i];

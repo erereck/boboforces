@@ -67,6 +67,11 @@ export interface PauseState {
   readonly switchTeam?: boolean;
   /** M13 (Q2): a linha do ping do amigo online ("Ping 80 ms"); ausente ou vazia = sem a linha. */
   readonly ping?: string;
+  /**
+   * M13 (Q1b): um botão compacto do P1 no canto de cima, fora da coluna (como as Ferramentas do Dono): o "Trocar arma"
+   * do Treino (um 7º item na coluna passava da tela do celular).
+   */
+  readonly corner?: { readonly id: string; readonly key: StringKey; readonly action: string };
 }
 
 /** M12 (fase 3): o que o aperto fez com o Sair em dois tempos. */
@@ -150,6 +155,10 @@ export const pauseScreen: Screen<PauseState | null> = {
         // no celular os alvos de toque crescem, e um 7º item na coluna passava da tela. No D-pad, para cima do Continuar.
         ...((state?.owner ?? false) && (state?.player ?? 0) === 0
           ? [button('owner', 'pause.owner', PAUSE_ACTION.owner, { compact: true, anchor: 'topRight' })]
+          : []),
+        // M13 (Q1b): o mesmo canto para o item a mais de um modo (o "Trocar arma" do Treino), pelo mesmo motivo.
+        ...(state?.corner !== undefined && (state?.player ?? 0) === 0
+          ? [button(state.corner.id, state.corner.key, state.corner.action, { compact: true, anchor: 'topRight' })]
           : []),
         {
           kind: 'column',

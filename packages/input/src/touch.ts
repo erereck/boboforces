@@ -24,6 +24,11 @@ export interface TouchButtonDef {
   readonly radius: number;
   /** O dedo que começou neste botão também mira ao arrastar (o ATIRAR, o PULO e o ADS). */
   readonly aims: boolean;
+  /**
+   * M13 (Q1b, revisão): o botão só vale depois de `confirmS` segundos com o dedo no raio, ou num toque curto que solta
+   * dentro dele; o dedo que sai do raio antes vira mira (o USAR: o polegar que encosta nele para mirar não compra nada).
+   */
+  readonly confirmS?: number;
 }
 
 export interface TouchLayout {
@@ -36,6 +41,54 @@ export interface TouchLayout {
   /** Espelha o layout (joystick à direita, botões à esquerda). */
   readonly leftHanded: boolean;
   readonly buttons: readonly TouchButtonDef[];
+  /**
+   * M13 (Q1b): o encaixe na tela de agora (a safe area, a escala das telas apertadas e os botões escondidos), que o
+   * `game` reescreve no lugar quando a tela muda (o mapeador, o desenho e as medidas leem sempre o mesmo objeto).
+   * Ausente = o layout como está, tudo à mostra.
+   */
+  readonly fit?: TouchFit;
+}
+
+/**
+ * M13 (Q1b): o encaixe do layout numa tela (mutável: quem é dono reescreve). As distâncias até a borda (a partir da
+ * margem morta) e os raios multiplicam por `scale` (o raio nunca abaixo de `TOUCH_MIN_RADIUS`, o alvo de 44 px), e
+ * cada lado ganha a margem segura dele (px de layout). `hidden[i]` = 1 tira o controle `TOUCH_CONTROLS[i]` da tela e do
+ * acerto (o USAR sem nada para usar); 2 = desenhado apagado e fora do acerto (o USAR que fica um pouco depois de o aviso
+ * sumir, sem aceitar aperto).
+ */
+export interface TouchFit {
+  scale: number;
+  insetTop: number;
+  insetRight: number;
+  insetBottom: number;
+  insetLeft: number;
+  readonly hidden: Uint8Array;
+}
+
+/** M13 (Q1b): o menor raio de um botão encaixado (o alvo de 44 px). */
+export const TOUCH_MIN_RADIUS = 22;
+
+export function createTouchFit(): TouchFit {
+  return {
+    scale: 1,
+    insetTop: 0,
+    insetRight: 0,
+    insetBottom: 0,
+    insetLeft: 0,
+    hidden: new Uint8Array(TOUCH_CONTROLS.length),
+  };
+}
+
+/** M13 (Q1b): o controle está escondido pelo encaixe (`TouchFit.hidden`)? */
+export function touchControlHidden(layout: TouchLayout, control: TouchControlId): boolean {
+  const fit = layout.fit;
+  return fit !== undefined && fit.hidden[touchControlIndex(control)] === 1;
+}
+
+/** M13 (Q1b, revisão): o controle está à mostra, mas apagado e sem aceitar aperto (`TouchFit.hidden` = 2)? */
+export function touchControlGhost(layout: TouchLayout, control: TouchControlId): boolean {
+  const fit = layout.fit;
+  return fit !== undefined && fit.hidden[touchControlIndex(control)] === 2;
 }
 
 /**
@@ -64,6 +117,10 @@ export const DEFAULT_TOUCH_LAYOUT: TouchLayout = {
     { control: 'camera', anchor: 'topRight', x: 128, y: 56, radius: 24, aims: false },
     // M8 (fase 6): as ordens aos bots aliados ao lado da câmera, pequenas como ela.
     { control: 'orders', anchor: 'topRight', x: 200, y: 56, radius: 24, aims: false },
+    // M13 (Q1b): o USAR em cima da faca (o mais perto da plaquinha de interagir, no meio, sem sair da metade da mira);
+    // só aparece com o que usar perto. Revisão: vale depois de 0,12 s no raio (ou num toque curto); o arrasto que
+    // começa nele e sai do raio é mira, sem apertar nada (uma compra ou uma troca de arma sem querer).
+    { control: 'use', anchor: 'bottomRight', x: 300, y: 216, radius: 32, aims: false, confirmS: 0.12 },
   ],
 };
 
@@ -93,9 +150,22 @@ export function placeTouchButton(
   const bottom = b.anchor === 'bottomLeft' || b.anchor === 'bottomRight';
   const onRight = right !== layout.leftHanded;
   out.control = b.control;
-  out.x = onRight ? width - b.x * pixelRatio : b.x * pixelRatio;
-  out.y = bottom ? height - b.y * pixelRatio : b.y * pixelRatio;
-  out.radius = b.radius * pixelRatio;
+  let bx = b.x;
+  let by = b.y;
+  let r = b.radius;
+  const fit = layout.fit;
+  if (fit !== undefined) {
+    // M13 (Q1b): o vão entre a margem morta e a borda de fora do botão encolhe com a escala (quem encosta na margem
+    // continua nela, mesmo com o raio no piso) e cada lado ganha a margem segura dele.
+    const k = fit.scale;
+    const m = layout.edgeMargin;
+    r = Math.max(b.radius * k, Math.min(b.radius, TOUCH_MIN_RADIUS));
+    bx = m + Math.max(0, b.x - b.radius - m) * k + r + (onRight ? fit.insetRight : fit.insetLeft);
+    by = m + Math.max(0, b.y - b.radius - m) * k + r + (bottom ? fit.insetBottom : fit.insetTop);
+  }
+  out.x = onRight ? width - bx * pixelRatio : bx * pixelRatio;
+  out.y = bottom ? height - by * pixelRatio : by * pixelRatio;
+  out.radius = r * pixelRatio;
   return out;
 }
 
@@ -126,7 +196,10 @@ export function hitTouchButton(
 ): number {
   let best = -1;
   let bestDist = Infinity;
+  const hidden = layout.fit?.hidden;
   for (let i = 0; i < layout.buttons.length; i++) {
+    // M13 (Q1b): o botão escondido (o USAR sem nada perto) não pega o dedo: ali é a área de mirar.
+    if (hidden !== undefined && hidden[touchControlIndex(layout.buttons[i]!.control)] !== 0) continue;
     const r = placeTouchButton(layout, i, width, height, pixelRatio, scratchRect);
     const dx = px - r.x;
     const dy = py - r.y;

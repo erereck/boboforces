@@ -343,8 +343,10 @@ describe('M13 (Q1a): os rótulos e o Treino', () => {
 
   it('a pausa do Treino tem o "Zerar números" depois do Calibrar mira, com a frase de ajuda', () => {
     const items = trainingPauseItems(false, false);
+    // M13 (Q1b): o "Trocar arma" fica no canto de cima (`TRAINING_WEAPON_CORNER`), fora da coluna.
     expect(items.map((n) => n.id)).toEqual(['calibrate', 'trainingReset', 'settings', 'unstuck', 'quit']);
     expect(trainingPauseHelp('trainingReset')).toBe(t('pause.training.help.reset' as StringKey));
+    expect(trainingPauseHelp('trainingWeapon')).toBe(t('pause.training.help.weapon' as StringKey));
     expect(trainingPauseHelp('settings')).toBeNull();
   });
 });

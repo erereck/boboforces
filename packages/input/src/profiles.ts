@@ -74,6 +74,11 @@ export interface ControlProfile {
   readonly toggleSprint: boolean;
   /** Layout do toque (só no perfil de toque). */
   readonly touch: TouchLayout | null;
+  /**
+   * M13 (Q1b): o botão do mouse apertado sem o pointer lock não vale até ser solto (o clique que prende o mouse, e o
+   * que volta da pausa, não atiram). Só no teclado e mouse; quem liga é a cena da web.
+   */
+  readonly lockClicks?: boolean;
 }
 
 /** Níveis da assistência de mira (arte-ux.md §8): a fração de desaceleração perto do alvo. */
@@ -272,6 +277,8 @@ export function createTouchProfile(layout: TouchLayout = DEFAULT_TOUCH_LAYOUT): 
       camera: [touch('camera')],
       // M8 (fase 6): o botão das ordens abre a roda.
       orders: [touch('orders')],
+      // M13 (Q1b): o USAR (o `game` só o mostra com o que usar perto: `TouchFit.hidden`).
+      use: [touch('use')],
     },
     menu: {},
     moveStick: null,

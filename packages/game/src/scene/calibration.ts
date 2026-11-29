@@ -5,14 +5,29 @@
  * - **não chegou**: a primeira parada (giro abaixo de `stopDegS`) ficou a mais de `undershootFrac` do caminho.
  * Dois "passou" pedem sensibilidade menor (×0,85); dois "não chegou", maior (×1,2); senão, fica. Puro e sem alocação
  * por frame: a cena entrega o olhar (yaw/pitch em rad) e o gatilho.
+ *
+ * M13 (Q1b): os alvos nascem DENTRO da área útil da vista, com folga: cada um a partir de onde a mira está quando ele
+ * aparece (o anterior acertado), numa fração do espaço livre até a borda (`CalibrationFit`, as tangentes do ângulo até
+ * a borda útil de cada lado: o campo de visão, a proporção da tela, a faixa das plaquinhas e, no toque, a coluna dos
+ * botões). Antes eram ângulos fixos a partir do olhar inicial (40°, −55°, 85°): no celular 2:1 e no 4:3 eles nasciam
+ * colados na borda, meio cortados, ou fora da tela. O lado com pouco espaço (a coluna dos botões de toque) cede para o
+ * outro.
  */
 export const CALIBRATION = {
-  /** Direções dos alvos em relação ao olhar inicial: [Δyaw, Δpitch] em graus (positivo = esquerda / cima). */
+  /**
+   * Os alvos em fração do espaço livre a partir da mira: [lado, altura] (positivo = esquerda / cima; o lado com menos
+   * de `sideMinShare` do espaço do outro troca de sinal).
+   */
   targets: [
-    [40, 4],
-    [-55, -6],
-    [85, 8],
+    [0.55, 0.25],
+    [-0.75, -0.2],
+    [0.85, 0.35],
   ] as readonly (readonly [number, number])[],
+  /** Folgas da área útil: dos lados, em cima (placar e feed) e embaixo (vida, munição), em fração da vista. */
+  marginX: 0.12,
+  marginTop: 0.24,
+  marginBottom: 0.3,
+  sideMinShare: 0.5,
   /** Acerto: o gatilho com a mira a menos disto do alvo. */
   hitDeg: 2.5,
   overshootDeg: 2,
@@ -26,11 +41,57 @@ export const CALIBRATION = {
 
 const DEG = Math.PI / 180;
 
+/**
+ * M13 (Q1b): o espaço livre da vista a partir do centro, como a tangente do ângulo até a borda útil de cada lado (para
+ * a projeção, a tangente anda reto na tela).
+ */
+export interface CalibrationFit {
+  tanLeft: number;
+  tanRight: number;
+  tanUp: number;
+  tanDown: number;
+}
+
+/** Sem a vista (os testes): 45° para cada lado e 25° para cima e para baixo. */
+export const CALIBRATION_DEFAULT_FIT: Readonly<CalibrationFit> = {
+  tanLeft: 1,
+  tanRight: 1,
+  tanUp: Math.tan((25 * Math.PI) / 180),
+  tanDown: Math.tan((25 * Math.PI) / 180),
+};
+
+/**
+ * M13 (Q1b): o espaço livre de uma vista de `width`×`height` px com o campo de visão vertical `fovY` (rad), tirando as
+ * folgas de `CALIBRATION` e as colunas dos botões de toque (`reserveLeft`/`reserveRight`, px a partir da borda).
+ */
+export function calibrationFit(
+  fovY: number,
+  width: number,
+  height: number,
+  reserveLeft: number,
+  reserveRight: number,
+  out: CalibrationFit,
+): CalibrationFit {
+  const tanY = Math.tan(fovY / 2);
+  const tanX = (tanY * width) / Math.max(1, height);
+  const hw = Math.max(1, width / 2);
+  const hh = Math.max(1, height / 2);
+  const mx = CALIBRATION.marginX * width;
+  const share = (free: number, half: number): number => Math.max(0.05, Math.min(1, free / half));
+  out.tanLeft = tanX * share(hw - Math.max(mx, reserveLeft), hw);
+  out.tanRight = tanX * share(hw - Math.max(mx, reserveRight), hw);
+  out.tanUp = tanY * share(hh - CALIBRATION.marginTop * height, hh);
+  out.tanDown = tanY * share(hh - CALIBRATION.marginBottom * height, hh);
+  return out;
+}
+
 export interface CalibrationState {
   /** Alvo atual (0..2); 3 = terminou. */
   index: number;
-  readonly baseYaw: number;
-  readonly basePitch: number;
+  /** M13 (Q1b): de onde o alvo atual sai (a mira quando ele apareceu) e o espaço livre da vista. */
+  baseYaw: number;
+  basePitch: number;
+  readonly fit: Readonly<CalibrationFit>;
   /** Erro inicial do alvo atual (rad) e a direção dele (unitária). */
   e0: number;
   dirYaw: number;
@@ -53,16 +114,29 @@ function wrap(a: number): number {
   return x;
 }
 
-/** O alvo `i` (yaw, pitch em rad). */
+/**
+ * O alvo `i` (yaw, pitch em rad), a partir da mira de quando o alvo atual apareceu (vale para o `index` de agora). M13
+ * (Q1b): na fração do espaço livre (`CalibrationFit`); o lado apertado cede para o outro.
+ */
 export function calibrationTarget(st: CalibrationState, i: number, out: Float64Array): void {
   const t = CALIBRATION.targets[i]!;
-  out[0] = wrap(st.baseYaw + t[0] * DEG);
-  out[1] = st.basePitch + t[1] * DEG;
+  const f = st.fit;
+  let side = t[0];
+  const room = side > 0 ? f.tanLeft : f.tanRight;
+  const other = side > 0 ? f.tanRight : f.tanLeft;
+  if (room < other * CALIBRATION.sideMinShare) side = -side;
+  const tanSide = Math.abs(side) * (side > 0 ? f.tanLeft : f.tanRight);
+  const tanUp = Math.abs(t[1]) * (t[1] > 0 ? f.tanUp : f.tanDown);
+  out[0] = wrap(st.baseYaw + Math.sign(side) * Math.atan(tanSide));
+  out[1] = st.basePitch + Math.sign(t[1]) * Math.atan(tanUp);
 }
 
 const scratch = new Float64Array(2);
 
 function startTarget(st: CalibrationState, yaw: number, pitch: number): void {
+  // M13 (Q1b): cada alvo sai de onde a mira está (o anterior acertado): ele nasce dentro da vista.
+  st.baseYaw = yaw;
+  st.basePitch = pitch;
   calibrationTarget(st, st.index, scratch);
   const dy = wrap(scratch[0]! - yaw);
   const dp = scratch[1]! - pitch;
@@ -77,11 +151,16 @@ function startTarget(st: CalibrationState, yaw: number, pitch: number): void {
   st.lastPitch = pitch;
 }
 
-export function createCalibration(yaw: number, pitch: number): CalibrationState {
+export function createCalibration(
+  yaw: number,
+  pitch: number,
+  fit: Readonly<CalibrationFit> = CALIBRATION_DEFAULT_FIT,
+): CalibrationState {
   const st: CalibrationState = {
     index: 0,
     baseYaw: yaw,
     basePitch: pitch,
+    fit: { ...fit },
     e0: 0,
     dirYaw: 1,
     dirPitch: 0,

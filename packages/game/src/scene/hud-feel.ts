@@ -9,7 +9,7 @@ import {
   ZONE,
   type SimView,
 } from '@boboforces/sim';
-import type { TouchLayout } from '@boboforces/input';
+import { placeTouchButton, type TouchButtonRect, type TouchLayout } from '@boboforces/input';
 import {
   GO_SHOW_S,
   HUD_DAMAGE_ARCS,
@@ -694,17 +694,26 @@ export function createTouchBounds(): TouchBounds {
   return { reserve: 0, top: 0, bottom: 0 };
 }
 
-/** As medidas do layout de toque (px de layout × `pixelRatio`), com a folga do acerto e mais 8 px de respiro. */
+/**
+ * As medidas do layout de toque (px de layout × `pixelRatio`), com a folga do acerto e mais 8 px de respiro. M13 (Q1b):
+ * com o encaixe da tela (`TouchLayout.fit`: a margem segura e a escala) e sem o USAR, que aparece e some no meio do jogo
+ * (fica à esquerda da coluna, longe do kill feed: ele não empurra nada).
+ */
 export function touchBounds(layout: TouchLayout, pixelRatio: number, out: TouchBounds): TouchBounds {
   let reserve = 0;
   let top = 0;
   let bottom = 0;
   for (let i = 0; i < layout.buttons.length; i++) {
     const b = layout.buttons[i]!;
+    if (b.control === 'use') continue;
+    // Numa superfície de 0×0, |x| e |y| são a distância do centro até a borda do canto (px de layout).
+    const p = placeTouchButton(layout, i, 0, 0, 1, boundsRect);
+    const dx = Math.abs(p.x) + p.radius;
+    const dy = Math.abs(p.y) + p.radius;
     if (b.anchor === 'bottomLeft' || b.anchor === 'bottomRight') {
-      reserve = Math.max(reserve, b.x + b.radius);
-      bottom = Math.max(bottom, b.y + b.radius);
-    } else top = Math.max(top, b.y + b.radius);
+      reserve = Math.max(reserve, dx);
+      bottom = Math.max(bottom, dy);
+    } else top = Math.max(top, dy);
   }
   const slop = layout.hitSlop + 8;
   out.reserve = (reserve + slop) * pixelRatio;
@@ -712,6 +721,7 @@ export function touchBounds(layout: TouchLayout, pixelRatio: number, out: TouchB
   out.bottom = (bottom + slop) * pixelRatio;
   return out;
 }
+const boundsRect: TouchButtonRect = { control: 'fire', x: 0, y: 0, radius: 0 };
 
 /**
  * M12 (fase 2, revisão): a barra da recarga (0..1; -1 = nenhuma). Só com a sim recarregando (`reloading`: a troca de

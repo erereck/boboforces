@@ -271,6 +271,23 @@ export interface HudModel {
    */
   crosshairColor?: number;
   crosshairScale?: number;
+  // --- M13 (Q1b): o toque e a mira (opcionais; sem eles, a HUD de antes). ---
+  /**
+   * A tecla do usar na plaquinha de interagir, como a do "R recarrega": o nome da tecla ("E", "USAR", a letra do
+   * Switch) ou o glifo do botão de face (`interactGlyph` 0..3); `''` e -1 = só o texto. `interactHold` põe o
+   * "SEGURE:" na frente (o usar do controle é segurado), menos onde o texto já começa com ele (consertar, plantar).
+   */
+  interactKey?: string;
+  interactGlyph?: number;
+  interactHold?: boolean;
+  /** O nascer protegido: os segundos que faltam (≤ 0 = sem proteção) e a fração que sobra (1 → 0, a barrinha). */
+  protectS?: number;
+  protectFrac?: number;
+  /**
+   * A linha curta de cada opção no anel redondo (até `RING_ROUND_MAX`): só o tipo ("Fuzil"), quando
+   * `primaryCategories` traz a legenda inteira ("Fuzil · 30/90", que a fileira mostra). Vazio = a de `primaryCategories`.
+   */
+  primaryShort?: readonly string[];
 }
 
 /** M13 (Q1a): o estado de uma opção do anel da compra (`HudModel.primaryState`). */
@@ -472,6 +489,11 @@ export function createHudModel(): HudModel {
     primaryState: new Uint8Array(MAX_PRIMARY_OPTIONS),
     primaryStateCount: 0,
     streakDim: false,
+    interactKey: '',
+    interactGlyph: -1,
+    interactHold: false,
+    protectS: 0,
+    protectFrac: 0,
   };
 }
 
@@ -616,6 +638,9 @@ interface HudTexts {
   /** M12 (fase 2): "NA CABEÇA" (a faixa de quem matou) e o "+" dos pontos que sobem. */
   readonly head: string;
   readonly plus: string;
+  /** M13 (Q1b): o "SEGURE: " do usar segurado e o "PROTEGIDO" do nascer. */
+  readonly hold: string;
+  readonly protectedLabel: string;
 }
 
 let cachedTexts: HudTexts | null = null;
@@ -656,6 +681,8 @@ function hudTexts(): HudTexts {
     jugg: t('hud.jugg').toUpperCase(),
     head: t('hud.streak.head').toUpperCase(),
     plus: '+',
+    hold: t('hud.use.hold').toUpperCase(),
+    protectedLabel: t('hud.protected').toUpperCase(),
   };
   return cachedTexts;
 }
@@ -1068,6 +1095,82 @@ function drawKeyPrompt(
   return h;
 }
 
+/** M13 (Q1b): o rascunho da plaquinha de interagir (sem alocar por quadro). */
+interface InteractPlate {
+  hud: MsdfFont | null;
+  cx: number;
+  y: number;
+  h: number;
+  s: number;
+  pad: number;
+  capL: number;
+  capPad: number;
+  labelPx: number;
+  /** O glifo do botão de face (0..3) ou -1; senão, `key` (vazio = sem tecla). */
+  glyph: number;
+  key: string;
+  capW: number;
+  /** De onde o texto começa depois da tecla. */
+  lead: number;
+  hold: string;
+  holdW: number;
+  /** A faixa livre da vista (no toque, sem a coluna dos botões): a plaquinha comprida desliza para dentro dela. */
+  minX: number;
+  maxX: number;
+}
+const interactScratch: InteractPlate = {
+  minX: -Infinity,
+  maxX: Infinity,
+  hud: null,
+  cx: 0,
+  y: 0,
+  h: 0,
+  s: 1,
+  pad: 0,
+  capL: 0,
+  capPad: 0,
+  labelPx: 0,
+  glyph: -1,
+  key: '',
+  capW: 0,
+  lead: 0,
+  hold: '',
+  holdW: 0,
+};
+
+/**
+ * M13 (Q1b): a plaquinha de interagir com `w` de texto, centrada: a tecla do usar (contorno âmbar com o nome ou o glifo,
+ * como a do "R recarrega") e o "SEGURE:" na frente. Devolve onde o resto do texto começa.
+ */
+function drawInteractPlate(out: DrawList, p: InteractPlate, w: number): number {
+  const total = p.lead + p.holdW + w;
+  let x0 = p.cx - total / 2;
+  // No toque, fora da coluna dos botões (sem passar da borda do outro lado).
+  if (x0 + total + p.pad * 2 > p.maxX) x0 = p.maxX - total - p.pad * 2;
+  if (x0 - p.pad * 2 < p.minX) x0 = p.minX + p.pad * 2;
+  plate(out, x0 - p.pad * 2, p.y, total + p.pad * 4, p.h, p.s);
+  const ty = p.y + p.capPad + p.pad;
+  if (p.capW > 0) {
+    const ring = Math.max(1, Math.round(2 * p.s));
+    pushShape(
+      out,
+      Math.round(x0),
+      p.y + p.capPad,
+      Math.round(p.capW),
+      Math.round(p.capL + p.pad * 2),
+      COLORS.acao,
+      0,
+      ring,
+    );
+    if (p.glyph >= 0) drawFaceGlyph(out, x0 + p.pad / 2, p.y + p.capPad + p.pad / 2, p.capL + p.pad, p.glyph, 1);
+    else paintText(out, p.hud, p.key, x0 + p.pad, ty, p.labelPx, COLORS.acao);
+  }
+  let pen = x0 + p.lead;
+  if (p.holdW > 0)
+    pen += paintText(out, p.hud, p.hold, pen, ty, p.labelPx, COLORS.textoBaixo, HUD_METRICS.labelTracking);
+  return pen;
+}
+
 /**
  * M12 (fase 2): uma linha curta embaixo da retícula (o nome da vítima, a sequência), numa plaquinha centrada em `cx`
  * com o topo em `y`. Devolve a altura.
@@ -1358,6 +1461,28 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
         bx += size + gap;
       }
     }
+    // M13 (Q1b): o nascer protegido, discreto, em cima da vida (e das vantagens): "PROTEGIDO 1,2" e a barrinha que
+    // esvazia.
+    const protect = model.protectS ?? 0;
+    if (protect > 0) {
+      const py = y - gap - chipH - (model.perks !== 0 ? Math.round(capL + pad * 2) + gap : 0);
+      const label = tx.protectedLabel;
+      const lw = textWidth(hud, label, labelPx, M.labelTracking);
+      const nw = numberWidth(hud, protect, 1, labelPx);
+      const pw = Math.round(pad * 2 + lw + gap + nw);
+      plate(out, hpX, py, pw, chipH, s);
+      paintText(out, hud, label, hpX + pad, py + pad, labelPx, COLORS.texto, M.labelTracking);
+      paintNumber(out, hud, protect, 1, hpX + pad + lw + gap, py + pad, labelPx, COLORS.acao);
+      const bh = Math.max(1, Math.round(s));
+      pushRect(
+        out,
+        hpX + pad,
+        py + chipH - bh - 1,
+        Math.round((pw - pad * 2) * clamp01(model.protectFrac ?? 0)),
+        bh,
+        COLORS.acao,
+      );
+    }
   }
 
   // Embaixo à direita: munição (pente / reserva; no compacto só o pente; a faca não tem; a granada na mão é só o
@@ -1422,7 +1547,10 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
   // plaquinha do meio (caído / plantando, ou o aviso de interagir): o que empilha embaixo da retícula fica acima delas.
   let bandTop = bottom;
   if (!model.dead) {
-    bandTop = Math.min(bandTop, bottom - healthH - (model.perks !== 0 ? gap + chipH : 0));
+    bandTop = Math.min(
+      bandTop,
+      bottom - healthH - (model.perks !== 0 ? gap + chipH : 0) - ((model.protectS ?? 0) > 0 ? gap + chipH : 0),
+    );
     if (!ended) {
       const ammoH = Math.round(capN + pad * 2);
       if (model.ammoMode !== HUD_AMMO.none || (!compact && model.grenades >= 0))
@@ -1432,13 +1560,18 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
       }
     }
   }
+  // M13 (Q1b): a tecla do usar na plaquinha de interagir (a plaquinha cresce o respiro da tecla).
+  const useGlyph = model.interactGlyph ?? -1;
+  const useKey = model.interactKey ?? '';
+  const keyed = useKey !== '' || (useGlyph >= 0 && useGlyph < 4);
+  const capPad = keyed ? Math.max(3, Math.round(pad * 0.6)) : 0;
   const centerH =
     model.dead || ended
       ? 0
       : model.downed !== HUD_DOWNED.none || model.centerLabel !== ''
         ? Math.round(pad * 2 + capL + gap + capN)
         : model.interact !== HUD_INTERACT.none
-          ? chipH
+          ? chipH + capPad * 2
           : 0;
   // Centro: retícula + hitmarker, ou "Renascendo…" com a contagem; M12: ou a faixa do fim da partida.
   /** O que vai embaixo da retícula empilha a partir daqui (a barra da recarga, o nome da vítima, a sequência…). */
@@ -1656,25 +1789,33 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
       else if (!compact) {
         // No toque a faixa de quem matou vai para o alto (embaixo do placar): a fileira tem até 5 linhas no espaço livre.
         const rows = reserveW > 0 ? MAX_PRIMARY_ROWS + 2 : MAX_PRIMARY_ROWS;
+        // M13 (Q1b): com o tipo e a munição de cada arma embaixo do nome ("Fuzil · 30/90", a `primaryCategories`);
+        // sem espaço para a linha de baixo (as telas baixas), só o nome, como antes.
+        const top2 = below2 + gap * 2;
+        const reserve = reserveW > 0 ? 0 : -1;
         below2 = drawPrimaryRow(
           out,
           hud,
           model,
           view,
           dcx,
-          below2 + gap * 2,
+          top2,
           labelPx,
           pad,
           gap,
           s,
-          false,
-          reserveW > 0 ? 0 : -1,
+          true,
+          reserve,
           freeW,
           rows,
+          true,
         );
+        if (hit.layout === PRIMARY_LAYOUT.none) {
+          below2 = drawPrimaryRow(out, hud, model, view, dcx, top2, labelPx, pad, gap, s, false, reserve, freeW, rows);
+        }
       }
       if (hit.layout === PRIMARY_LAYOUT.none)
-        below2 = drawPrimaryLine(out, hud, model, tx, dcx, below2 + gap, labelPx, pad, s);
+        below2 = drawPrimaryLine(out, hud, model, tx, dcx, below2 + gap, labelPx, pad, s, !compact);
     }
     const bannerTop =
       reserveW === 0 && (hit.layout === PRIMARY_LAYOUT.ring || hit.layout === PRIMARY_LAYOUT.row)
@@ -1749,14 +1890,38 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     model.centerLabel === '' &&
     model.interact !== HUD_INTERACT.none
   ) {
-    // M3 (fase 3d): consertar a janela / abrir a porta, numa plaquinha embaixo da mira.
-    const y = below;
-    const h = Math.round(pad * 2 + capL);
+    // M3 (fase 3d): consertar a janela / abrir a porta, numa plaquinha embaixo da mira. M13 (Q1b): com a tecla do usar
+    // na frente (o texto começa depois dela, `lead`), e o "SEGURE:" do usar segurado.
+    const ip = interactScratch;
+    ip.hud = hud;
+    ip.cx = cx;
+    ip.y = below;
+    ip.h = Math.round(pad * 2 + capL) + capPad * 2;
+    ip.s = s;
+    ip.pad = pad;
+    ip.capL = capL;
+    ip.capPad = capPad;
+    ip.labelPx = labelPx;
+    ip.glyph = keyed && useGlyph >= 0 && useGlyph < 4 ? useGlyph : -1;
+    ip.key = keyed ? useKey : '';
+    ip.capW = keyed ? (ip.glyph >= 0 ? capL : textWidth(hud, useKey, labelPx)) + pad * 2 : 0;
+    ip.lead = keyed ? ip.capW + gap * 2 : 0;
+    // O "SEGURE:" só onde o texto já não diz (consertar, plantar e desarmar já dizem).
+    const said =
+      model.interact === HUD_INTERACT.repair
+        ? tx.repair.startsWith(tx.hold)
+        : model.interact === HUD_INTERACT.text && model.interactName.startsWith(tx.hold);
+    ip.hold = model.interactHold === true && !said ? tx.hold : '';
+    ip.holdW = ip.hold !== '' ? textWidth(hud, ip.hold, labelPx, M.labelTracking) : 0;
+    const columnW = touch !== HUD_TOUCH_SIDE.none ? Math.max(0, model.touchReserve ?? 0) : 0;
+    ip.minX = touch === HUD_TOUCH_SIDE.leftHanded ? view.x + columnW : left;
+    ip.maxX = touch === HUD_TOUCH_SIDE.rightHanded ? view.x + view.width - columnW : right;
+    const ty = below + capPad + pad;
     if (model.interact === HUD_INTERACT.repair || model.interact === HUD_INTERACT.text) {
       const label = model.interact === HUD_INTERACT.text ? model.interactName : tx.repair;
       const w = textWidth(hud, label, labelPx, M.labelTracking);
-      plate(out, cx - w / 2 - pad * 2, y, w + pad * 4, h, s);
-      paintText(out, hud, label, cx, y + pad, labelPx, COLORS.texto, M.labelTracking, 0.5);
+      const pen = drawInteractPlate(out, ip, w);
+      paintText(out, hud, label, pen, ty, labelPx, COLORS.texto, M.labelTracking);
     } else if (model.interact === HUD_INTERACT.boxTake) {
       // Pegar a arma da caixa: [antes, depois] do nome.
       const a = tx.boxTake[0] as string;
@@ -1765,11 +1930,10 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
         textWidth(hud, a, labelPx, M.labelTracking) +
         textWidth(hud, model.interactName, labelPx, M.labelTracking) +
         textWidth(hud, b, labelPx, M.labelTracking);
-      plate(out, cx - w / 2 - pad * 2, y, w + pad * 4, h, s);
-      let pen = cx - w / 2;
-      pen += paintText(out, hud, a, pen, y + pad, labelPx, COLORS.texto, M.labelTracking);
-      pen += paintText(out, hud, model.interactName, pen, y + pad, labelPx, COLORS.acao, M.labelTracking);
-      paintText(out, hud, b, pen, y + pad, labelPx, COLORS.texto, M.labelTracking);
+      let pen = drawInteractPlate(out, ip, w);
+      pen += paintText(out, hud, a, pen, ty, labelPx, COLORS.texto, M.labelTracking);
+      pen += paintText(out, hud, model.interactName, pen, ty, labelPx, COLORS.acao, M.labelTracking);
+      paintText(out, hud, b, pen, ty, labelPx, COLORS.texto, M.labelTracking);
     } else {
       // Porta, munição, caixa: [antes, depois] do preço; arma: [antes, entre, depois] com o nome no meio.
       const parts =
@@ -1793,16 +1957,15 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
           : 0) +
         numberWidth(hud, cost, 0, labelPx) +
         textWidth(hud, b, labelPx, M.labelTracking);
-      plate(out, cx - w / 2 - pad * 2, y, w + pad * 4, h, s);
       const color = model.interactAfford ? COLORS.texto : COLORS.perigo;
-      let pen = cx - w / 2;
-      pen += paintText(out, hud, a, pen, y + pad, labelPx, color, M.labelTracking);
+      let pen = drawInteractPlate(out, ip, w);
+      pen += paintText(out, hud, a, pen, ty, labelPx, color, M.labelTracking);
       if (named) {
-        pen += paintText(out, hud, mid, pen, y + pad, labelPx, COLORS.acao, M.labelTracking);
-        pen += paintText(out, hud, between, pen, y + pad, labelPx, color, M.labelTracking);
+        pen += paintText(out, hud, mid, pen, ty, labelPx, COLORS.acao, M.labelTracking);
+        pen += paintText(out, hud, between, pen, ty, labelPx, color, M.labelTracking);
       }
-      pen += paintNumber(out, hud, cost, 0, pen, y + pad, labelPx, model.interactAfford ? COLORS.acao : COLORS.perigo);
-      paintText(out, hud, b, pen, y + pad, labelPx, color, M.labelTracking);
+      pen += paintNumber(out, hud, cost, 0, pen, ty, labelPx, model.interactAfford ? COLORS.acao : COLORS.perigo);
+      paintText(out, hud, b, pen, ty, labelPx, color, M.labelTracking);
     }
   }
 
@@ -2171,7 +2334,8 @@ function drawPrimaryRing(
     const ix = cx + Math.sin(a) * rx;
     const iy = cy - Math.cos(a) * r;
     const name = model.primaryNames[i]!;
-    const cat = model.primaryCategories[i] ?? '';
+    // M13 (Q1b, revisão): no anel, a linha curta (só o tipo) quando há.
+    const cat = model.primaryShort?.[i] ?? model.primaryCategories[i] ?? '';
     const w = Math.max(textWidth(hud, name, labelPx, HUD_METRICS.labelTracking), textWidth(hud, cat, smallPx));
     const px = Math.round(ix - w / 2 - pad);
     const py = Math.round(iy - h / 2);
@@ -2220,9 +2384,13 @@ function drawPrimaryRow(
   freeW = -1,
   /** M12 (fase 2): até quantas linhas (no toque, com a faixa de quem matou no alto, cabem mais). */
   maxRows: number = MAX_PRIMARY_ROWS,
+  /** M13 (Q1b): confere a altura também com 1 linha só (a legenda da tela de morte deixa a fileira mais alta). */
+  tallCheck = false,
 ): number {
   const n = Math.min(model.primaryNames.length, MAX_PRIMARY_OPTIONS);
-  const smallPx = labelPx * 0.8;
+  // M13 (Q1b): a legenda da tela de morte (o tipo e a munição) nunca abaixo do piso do texto; o preço da loja do
+  // BoboStrike fica como era (revisão).
+  const smallPx = tallCheck ? Math.max(labelPx * 0.8, view.minTextPx) : labelPx * 0.8;
   let total = gap * (n - 1);
   for (let i = 0; i < n; i++) {
     const nameW = textWidth(hud, model.primaryNames[i]!, labelPx);
@@ -2254,6 +2422,12 @@ function drawPrimaryRow(
     const bannerH = reserveBelow >= 0 ? reserveBelow : pad * 2 + capS + gap + capL + gap + capL;
     const bottomEdge = view.y + view.height - Math.max(view.insetBottom, HUD_METRICS.marginY * s);
     if (rows === 0 || top + rows * h + (rows - 1) * gap + gap * 2 + bannerH > bottomEdge) return top;
+  } else if (tallCheck) {
+    // M13 (Q1b): a fileira de 1 linha com a legenda também precisa caber acima da faixa de quem matou.
+    const capS = capHeightPx(hud, labelPx * 0.8);
+    const bannerH = reserveBelow >= 0 ? reserveBelow : pad * 2 + capS + gap + capL + gap + capL;
+    const bottomEdge = view.y + view.height - Math.max(view.insetBottom, HUD_METRICS.marginY * s);
+    if (top + h + gap * 2 + bannerH > bottomEdge) return top;
   }
   let y = Math.round(top);
   for (let first = 0; first < n; first += per) {

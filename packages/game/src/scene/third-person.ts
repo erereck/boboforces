@@ -107,9 +107,9 @@ export function placeShoulderCamera(
 
 /**
  * Distância ao longo do raio (o, d) até a caixa de movimento do bobo `j` (−1 = não acerta). Agachado, a caixa é a
- * baixa. Método das placas.
+ * baixa. Método das placas. M13 (Q1b): exportada para a retícula que reage (`reticle.ts`).
  */
-function rayBody(
+export function rayBody(
   view: SimView,
   j: number,
   ox: number,

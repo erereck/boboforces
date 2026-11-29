@@ -6545,3 +6545,58 @@ de chegada.
   numa tela refeita, a exceção das abas, a volta na auto-repetição, o arrasto lento, o custo do `fill`, a ligação dele,
   o portão na pausa que reabre, a roda fora da lista), corrigidos antes da junção.
 - **Custo:** menu da web 343,2 → 344,9 KB; primeira partida 946,0 → 948,3 KB. Nenhum golden mudou.
+
+### 24.11 O toque e a mira (29/11/2026)
+
+- **Onde:** `game/src/scene/touch-fit.ts`, `use-key.ts`, `reticle.ts`, `spawn-guard.ts`, `touch-board.ts`,
+  `training-weapon.ts`; `sim/src/systems/training.ts` (todos com teste); `input/touch.ts` e `mapper.ts`;
+  `ui/screens/hud.ts`. No `match.ts`, só a cola (`fillAimHud`, `syncTouchFit`, a página do Treino).
+- **O USAR e o placar no toque:** o controle `use` (no fim de `TOUCH_CONTROLS`) fica em (300, 216), `aims: false`, com
+  `TouchButtonDef.confirmS = 0.12`: vale depois de 0,12 s no raio ou num toque curto que solta dentro dele; o dedo que
+  sai do raio antes vira mira (nada se compra sem querer). Aparece com a plaquinha de interagir, o "segure:
+  levantar/curar", o kit do Royale que cura (`royaleHealAvailable`) e o assumir do Aquário (`TouchFit.hidden`, ignorado
+  pelo acerto); quando o aviso some, fica 0,25 s apagado e sem aceitar aperto (`TouchFit.hidden = 2`, `useButtonState`).
+  O `touchBounds` não conta o USAR (o kill feed não pula). Tocar na plaquinha do placar do alto (área de 44 px no
+  mínimo) abre e fecha o Tab (`stepTapToggle`), desenhado por cima dos botões; ele fecha quando o P1 morre.
+- **O encaixe dos botões:** `TouchLayout.fit` (`TouchFit`) é reescrito no lugar quando a tela muda (`refitTouchLayout`).
+  Cada lado ganha a margem segura; o vão entre a margem morta e a borda do botão encolhe com a escala, de 1 até 0,6 em
+  passos de 0,02, e o raio nunca fica abaixo de 22. Tudo precisa caber dentro da área segura, fora da metade do
+  analógico, com 8 px entre botões e os botões de cima longe da plaquinha do placar pela meia largura de verdade dela
+  (`keepOutPx`, a maior da partida; no mínimo 12% da largura). Nas telas de sempre a escala é 1; em 568×320, 0,84. O
+  rótulo encolhe para caber no botão.
+- **A tecla na plaquinha:** `actionKeyCap` dá a tecla ligada no teclado ("E"), o glifo do botão no controle da web, a
+  letra no Switch (`switchFaceLetter`) e "USAR" no toque, sempre sem o "(segurar)". A plaquinha desenha a tecla com
+  contorno âmbar e põe "SEGURE:" quando a fonte é segurada e o texto ainda não diz; no toque, ela desliza para fora da
+  coluna dos botões. Os textos perderam o "Interagir:". O gerador da Fortaleza ganha o aviso "SEGURE: CONSERTAR"
+  (`generatorRepairNear`, as regras do `fortressSystem`).
+- **O nascer protegido:** a regra é da sim (1,5 s, acaba ao atirar ou jogar granada). `trackSpawnGuard` guarda o tick em
+  que a bandeira acende. A HUD mostra "PROTEGIDO 1,2" com a barrinha em cima da vida, e os outros brilham pela
+  `ActorBuffer.damageFlash` entre 0,10 e 0,22, abaixo do limiar de 0,3 do encolher; pulsa a 2 Hz e fica em 0,16 com
+  Reduzir efeitos. Sem programa novo.
+- **A retícula:** `enemyAtReticle` lança o raio da câmera a partir do plano do olho e para no primeiro bloco que segura
+  a vista ou a bala, na folhagem que balança (`swaysInWind`, só para a retícula) e no primeiro corpo (o colega tapa).
+  Vale até o `min(rangeM, 0,8 × visão)` e pula o invisível do caos. Com inimigo, a cor vira `perigo` por cima da dos
+  Ajustes, segurando 0,12 s; com Reduzir efeitos, nenhuma troca antes de 0,34 s.
+- **O seletor:** `primaryCaption` monta "Fuzil · 30/90" (a arma de tinta no Paintball; só o tipo com munição infinita).
+  A fileira da tela de morte tenta a legenda (`drawPrimaryRow(…, tallCheck)`) e, sem espaço, volta só com o nome; o anel
+  redondo (até 8) mostra só o tipo (`HudModel.primaryShort`). O piso de texto da legenda vale só na fileira da tela de
+  morte.
+- **A calibração:** `calibrationFit` calcula as tangentes até a borda útil de cada lado (campo de visão, proporção,
+  folgas de 12%, 24% e 30% e a coluna de toque). Cada alvo nasce a partir da mira atual, numa fração do espaço livre
+  (0,55, 0,75 e 0,85), e o lado com menos da metade do espaço do outro cede.
+- **O clique que prende o mouse:** `ControlProfile.lockClicks`, ligado só na web. O botão apertado sem o lock, ou
+  apertado na mesma leitura em que o lock chega, não vale até ser solto.
+- **Treino, "Trocar arma":** fica no canto da pausa (`PauseState.corner`, alcançado pelo D-pad para cima do Continuar),
+  com as armas em 2 colunas (nome e legenda de 310 de largura). A escolha vai no `InputFrame.primary`; a sim do Treino
+  (`trainingPrimary`, só com `SimContext.training`, só para o humano vivo) troca na borda do pedido (`lastPrimary`) e
+  põe o slot da primária na mão; a cena pede também o slot, e pedir a mesma arma de novo manda 0 por um passo e enche.
+  Golden do Treino `602dd07d` (`sim/systems/training.test.ts`).
+- **Contratos:** `TOUCH_CONTROLS` + `'use'`, `TouchLayout.fit`/`createTouchFit`, `ControlProfile.lockClicks`,
+  `HudModel.interactKey/interactGlyph/interactHold/protectS/protectFrac`, `PauseState.corner`, `training.weapon`,
+  `TRAINING_WEAPON_CORNER`, `rayBody` e `givePrimary` exportadas, `CalibrationFit`, `TouchButtonDef.confirmS`,
+  `touchControlGhost`, `HudModel.primaryShort`. Nenhum golden de modo mudou.
+- **Revisão (Opus):** nada bloqueante; 3 médios (o "Trocar arma" que não punha a arma na mão com a pistola, o USAR que
+  comprava sem querer quando um arrasto começava nele, o gerador da Fortaleza sem USAR) e 8 baixos (a cura do Royale, o
+  assumir do Aquário, a retícula na folhagem e na neblina, o placar sobre o seletor, a legenda do Paintball, o USAR que
+  piscava, o golden do Treino, o anel e o preço da loja), corrigidos antes da junção.
+- **Custo:** menu 344,9 → 345,5 KB; primeira partida 948,3 → 953,5 KB.

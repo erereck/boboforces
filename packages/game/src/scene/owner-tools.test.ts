@@ -1337,6 +1337,8 @@ describe('as Ferramentas do Dono na cena: a revisão', () => {
       return seen;
     };
     platform.rawNext.pointerLocked = true;
+    // M13 (Q1b): o aperto na mesma leitura em que o lock chega é o clique que o pediu (não vale): o lock antes.
+    platform.pump(1);
     // O ADS alternado ligado antes de armar.
     right(10);
     expect(ads()).toBe(true);

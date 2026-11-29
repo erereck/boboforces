@@ -16,7 +16,14 @@ import {
   profileWarnings,
 } from './profiles.ts';
 import { PAD_BUTTON } from './raw.ts';
-import { DEFAULT_TOUCH_LAYOUT, hitTouchButton, layoutTouchButtons } from './touch.ts';
+import {
+  createTouchFit,
+  DEFAULT_TOUCH_LAYOUT,
+  hitTouchButton,
+  layoutTouchButtons,
+  touchControlHidden,
+  touchControlIndex,
+} from './touch.ts';
 
 const keyOf = (s: BindingSource | undefined) => (s && s.device === 'key' ? s.key : -1);
 
@@ -100,5 +107,31 @@ describe('layout de toque (arte-ux.md §7.3)', () => {
     const rects = layoutTouchButtons(DEFAULT_TOUCH_LAYOUT, 1280, 720, 1);
     rects.forEach((r, i) => expect(hitTouchButton(DEFAULT_TOUCH_LAYOUT, r.x, r.y, 1280, 720, 1)).toBe(i));
     expect(hitTouchButton(DEFAULT_TOUCH_LAYOUT, 640, 360, 1280, 720, 1)).toBe(-1);
+  });
+
+  it('M13 (Q1b): o encaixe põe a margem segura, encolhe sem passar de 44 px e o escondido não pega o dedo', () => {
+    const fit = createTouchFit();
+    const layout = { ...DEFAULT_TOUCH_LAYOUT, fit };
+    const useIndex = layout.buttons.findIndex((b) => b.control === 'use');
+    const before = layoutTouchButtons(layout, 844, 390, 1);
+    fit.insetRight = 47;
+    const after = layoutTouchButtons(layout, 844, 390, 1);
+    for (let i = 0; i < before.length; i++) {
+      const topRight = layout.buttons[i]!.anchor.endsWith('Right');
+      expect(after[i]!.x, layout.buttons[i]!.control).toBe(before[i]!.x - (topRight ? 47 : 0));
+    }
+    fit.insetRight = 0;
+    fit.scale = 0.5;
+    const small = layoutTouchButtons(layout, 844, 390, 2);
+    for (const r of small) expect(r.radius * 2).toBeGreaterThanOrEqual(44 * 2);
+    // O pulo, no canto: a borda de fora continua na margem morta.
+    const jump = small[layout.buttons.findIndex((b) => b.control === 'jump')]!;
+    expect(844 - jump.x - jump.radius).toBeCloseTo(24 * 2, 6);
+    fit.scale = 1;
+    const use = before[useIndex]!;
+    expect(hitTouchButton(layout, use.x, use.y, 844, 390, 1)).toBe(useIndex);
+    fit.hidden[touchControlIndex('use')] = 1;
+    expect(touchControlHidden(layout, 'use')).toBe(true);
+    expect(hitTouchButton(layout, use.x, use.y, 844, 390, 1)).toBe(-1);
   });
 });

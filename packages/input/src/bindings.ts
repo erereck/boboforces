@@ -29,6 +29,8 @@ export const TOUCH_CONTROLS = [
   'camera',
   // M8 (fase 6): a roda das ordens aos bots aliados.
   'orders',
+  // M13 (Q1b): o usar (porta, caixa, janela, levantar o colega, a Boom Box), que só aparece com o que usar perto.
+  'use',
 ] as const;
 
 export type TouchControlId = (typeof TOUCH_CONTROLS)[number];

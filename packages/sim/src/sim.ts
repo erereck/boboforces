@@ -116,6 +116,7 @@ import {
   type SimOwnerConfig,
 } from './systems/owner.ts';
 import { meleeSystem } from './systems/melee.ts';
+import { trainingPrimary } from './systems/training.ts';
 import { projectileSystem } from './systems/projectiles.ts';
 import { movementSystem, moveOne } from './systems/movement.ts';
 import { pickupSystem } from './systems/pickups.ts';
@@ -1094,6 +1095,9 @@ export function createSim(config: SimConfig): Sim {
     // Primária do próximo spawn: código + 1 (0 = manter); código que não é primária é ignorado.
     const p = (f.primary & 0xff) - 1;
     if (p >= 0 && isPrimaryWeapon(p)) s.primaryChoice[e] = p;
+    // M13 (Q1b): no Treino, a do humano vai para a mão na hora, na borda do pedido (o "Trocar arma" da pausa); fora
+    // dele, nada muda.
+    if (ctx.training) trainingPrimary(ctx, e, f.primary & 0xff, frozen);
     if ((s.flags[e]! & ENTITY_FLAG.dead) === 0) {
       s.yaw[e] = u16ToYaw(f.yaw);
       s.pitch[e] = i16ToPitch(f.pitch);
