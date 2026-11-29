@@ -1,12 +1,15 @@
 import type { MatchRecipe } from '@boboforces/format';
-import type {
-  OnlineMatchStart,
-  OnlineRoom,
-  OnlineRoomChoice,
-  OnlineRoomEnd,
-  OnlineRooms,
-  OnlineRoomStatus,
-  OnlineRoomView,
+import {
+  ROOM_BUSY_RETRY_MS,
+  ROOM_BUSY_WAIT_MS,
+  type OnlineMatchStart,
+  type OnlineRoom,
+  type OnlineRoomChoice,
+  type OnlineRoomEnd,
+  type OnlineRoomHealth,
+  type OnlineRooms,
+  type OnlineRoomStatus,
+  type OnlineRoomView,
 } from '@boboforces/game';
 import type { LobbyChoice, LobbyClient, LobbyRejoin, LobbyStart, LobbyState, NetEndpoint } from '@boboforces/net';
 import type { NetModule } from './online.ts';
@@ -41,9 +44,62 @@ export interface WebRoomsDeps {
   linkFor(code: string): string;
   /** Copia para a área de transferência; `false` se recusou. */
   copy(text: string): Promise<boolean>;
+  /**
+   * M13 (Q2): a folha de compartilhar do sistema (`navigator.share`, no celular); ausente = sem ela (a sala mostra o
+   * Copiar link).
+   */
+  share?(text: string, url: string): Promise<'shared' | 'cancelled' | 'failed'>;
+  /** M13 (Q2): os relays abertos agora (a linha da conexão na sala); ausente = sem a linha. */
+  health?(): OnlineRoomHealth;
   log(line: string): void;
   /** Prazo para o host responder (padrão `JOIN_TIMEOUT_MS`). */
   readonly joinTimeoutMs?: number;
+}
+
+/**
+ * M13 (Q2): conta as conexões de sala abertas. A 1ª acorda os relays (`wake`); quando a última termina de sair, eles
+ * dormem (`sleep`): o core do Trystero guarda os relays para sempre, e cada um caído seguia discando depois de o
+ * jogador sair da sala. Troca o `leave` da própria conexão (os ganchos que a sala põe nela continuam valendo). O sono
+ * espera `RELAY_SLEEP_GRACE_MS`: a volta depois da queda e a nova tentativa na sala jogando saem e entram em seguida.
+ */
+export const RELAY_SLEEP_GRACE_MS = 2000;
+
+export function trackTransports(
+  connect: (code: string) => RoomTransport,
+  wake: () => void,
+  sleep: () => void,
+): (code: string) => RoomTransport {
+  let open = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let asleep = true;
+  return (code) => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (asleep) {
+      asleep = false;
+      wake();
+    }
+    open++;
+    const transport = connect(code);
+    const leave = transport.leave.bind(transport);
+    let left: Promise<void> | null = null;
+    transport.leave = (): Promise<void> => {
+      left ??= Promise.resolve(leave()).finally(() => {
+        open--;
+        if (open > 0 || timer !== null) return;
+        timer = setTimeout(() => {
+          timer = null;
+          if (open > 0) return;
+          asleep = true;
+          sleep();
+        }, RELAY_SLEEP_GRACE_MS);
+      });
+      return left;
+    };
+    return transport;
+  };
 }
 
 /** Sem resposta do host neste prazo: "ninguém respondeu nesse código". Os relays às vezes levam uns segundos. */
@@ -89,6 +145,16 @@ function toView(s: LobbyState): OnlineRoomView {
 
 export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
   const { net } = deps;
+  /** M13 (Q2): o que as duas pontas da sala têm igual: compartilhar o link e a linha da conexão. */
+  const extras = (code: string): Pick<OnlineRoom, 'canShare' | 'shareLink' | 'health'> => ({
+    ...(deps.share
+      ? {
+          canShare: true,
+          shareLink: () => deps.share!(code, deps.linkFor(code)),
+        }
+      : {}),
+    ...(deps.health ? { health: deps.health } : {}),
+  });
 
   /** O que sobra do lado "partida" sem partida ligada (o fim da anterior) vai fora: não chega à próxima. */
   const drain = (ep: NetEndpoint): void => ep.poll(() => undefined);
@@ -225,6 +291,7 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
         status = 'lobby';
       },
       copyLink: () => deps.copy(deps.linkFor(code)),
+      ...extras(code),
       takeVersionNotice() {
         const n = versionNotice;
         versionNotice = null;
@@ -256,6 +323,8 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
     let since = deps.now();
     /** Voltando: a próxima tentativa (depois de ouvir "trancada" ou "cheia" do host que ainda não viu a queda). */
     let retryAt = -1;
+    /** M13 (Q2): desde quando a sala responde "jogando" (-1 = não está esperando a partida acabar). */
+    let busySince = -1;
     // A conexão de agora (cada volta abre outra, com o mesmo código e o mesmo aparelho).
     let transport!: RoomTransport;
     let matchEp!: NetEndpoint;
@@ -281,6 +350,16 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
         if (!closed && status === 'reconnecting') open();
       });
     };
+    /**
+     * M13 (Q2): a sala estava jogando: pede para entrar de novo. Revisão: pela MESMA conexão (só o oi outra vez): sair e
+     * entrar abria um par WebRTC novo com cada um da sala e publicava eventos nos relays a cada 3 s (relay que bane o IP
+     * com ~7 eventos). Sem resposta no prazo, ninguém está lá (`not-found`).
+     */
+    const retryBusy = (): void => {
+      retryAt = -1;
+      since = deps.now();
+      lc.retry();
+    };
     const onChange = (mine: LobbyClient): void => {
       if (mine !== lc) return;
       if (lc.state !== null && lc.state !== lastState) {
@@ -288,8 +367,10 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
         view = toView(lc.state);
       }
       const st = lc.status;
-      if (st === 'in') status = 'lobby';
-      else if (st === 'started' && lc.start !== null && lc.welcome !== null) {
+      if (st === 'in') {
+        status = 'lobby';
+        busySince = -1;
+      } else if (st === 'started' && lc.start !== null && lc.welcome !== null) {
         status = 'playing';
         if (lc.start !== lastStart) {
           const start = lc.start;
@@ -326,11 +407,22 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
         }
       } else if (st === 'rejected') {
         // Voltando, "trancada" e "cheia" são o lugar antigo ainda ocupado do lado do host: tenta de novo daqui a pouco.
-        if (status === 'reconnecting' && (lc.rejection === 'locked' || lc.rejection === 'full')) {
+        const why = lc.rejection;
+        if (status === 'reconnecting' && (why === 'locked' || why === 'full' || why === 'playing')) {
           retryAt = deps.now() + RECONNECT_RETRY_MS;
           return;
         }
-        finish(lc.rejection === null || lc.rejection === 'ok' ? 'mismatch' : lc.rejection);
+        // M13 (Q2): a sala está jogando: espera a partida acabar, pedindo de novo a cada 3 s (até 3 min).
+        if (why === 'playing' && (status === 'connecting' || status === 'busy')) {
+          if (busySince < 0) {
+            busySince = deps.now();
+            deps.log(`[online] sala ${code}: jogando, esperando a partida acabar`);
+          }
+          status = 'busy';
+          retryAt = deps.now() + ROOM_BUSY_RETRY_MS;
+          return;
+        }
+        finish(why === null || why === 'ok' ? 'mismatch' : why === 'playing' ? 'busy' : why);
       } else if (st === 'kicked') finish('kicked');
       else if (st === 'closed' && !closed) {
         if (lc.hostClosed || lc.welcome === null) finish('host-left');
@@ -374,6 +466,12 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
         if (status === 'connecting' && waited > timeout) finish('not-found');
         if (status === 'reconnecting' && waited > RECONNECT_TIMEOUT_MS) finish('host-left');
         else if (status === 'reconnecting' && retryAt >= 0 && deps.now() >= retryAt) reconnect(true);
+        // M13 (Q2): esperando a partida da sala acabar: de novo a cada 3 s; 3 min no total; sem resposta, ninguém lá.
+        if (status === 'busy') {
+          if (deps.now() - busySince > ROOM_BUSY_WAIT_MS) finish('busy');
+          else if (retryAt >= 0 && deps.now() >= retryAt) retryBusy();
+          else if (retryAt < 0 && waited > timeout) finish('not-found');
+        }
         if (!attached && status !== 'playing') drain(matchEp);
       },
       setChoice: (c) => {
@@ -388,6 +486,8 @@ export function createWebRooms(deps: WebRoomsDeps): OnlineRooms {
       },
       reopen: () => undefined,
       copyLink: () => deps.copy(deps.linkFor(code)),
+      // Revisão: o amigo também compartilha pelo celular e vê a linha da rede.
+      ...extras(code),
       takeVersionNotice: () => null,
       leave(): void {
         if (closed) return;

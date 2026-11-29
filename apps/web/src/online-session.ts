@@ -181,6 +181,15 @@ export function createOnlineSession(setup: OnlineMatchSetup): OnlineSession {
           return out.length;
         },
         setAway: (on) => host.setAway(on),
+        // M13 (Q2): o amigo que ainda não mandou nenhuma entrada ainda está carregando a cena (quem saiu: -1, não conta).
+        loading(out): number {
+          out.length = 0;
+          for (let i = 0; i < remote.length; i++) {
+            const c = remote[i]!.controller;
+            if (host.received(c) === 0) out.push(c);
+          }
+          return out.length;
+        },
         receive: () => host.receive(),
         writeRemoteFrame: (controller, out) => host.writeRemoteFrame(controller, out),
         recordEvents: (events) => host.recordEvents(events),
@@ -233,6 +242,9 @@ export function createOnlineSession(setup: OnlineMatchSetup): OnlineSession {
         },
         get mispredicts() {
           return client.stats.mispredicts;
+        },
+        get pingMs() {
+          return client.stats.pingMs;
         },
       };
       return {

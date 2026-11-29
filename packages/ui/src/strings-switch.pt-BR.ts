@@ -51,3 +51,23 @@ export const STRINGS_SWITCH_PT_BR = {
 } as const satisfies Readonly<Record<string, string>>;
 
 export type SwitchStringKey = keyof typeof STRINGS_SWITCH_PT_BR;
+
+/**
+ * M13 (Q2): as letras da Nintendo no Switch (`registerStringOverrides` no boot da casca): as dicas que falavam da
+ * posição ("Ombros", "Cima", "Voltar") e os nomes dos botões de controle (os da tela de Controles e as plaquinhas da
+ * HUD) com as letras do Joy-Con. Na web ficam as posições (o controle pode ser de qualquer marca).
+ */
+export const STRINGS_SWITCH_BUTTONS_PT_BR = {
+  'couch.hint.tune': 'L/R: mira · X: inverte o Y',
+  'couch.hint.leave': 'B: sai',
+  'bind.pad.faceDown': 'B',
+  'bind.pad.faceRight': 'A',
+  'bind.pad.faceLeft': 'Y',
+  'bind.pad.faceUp': 'X',
+  'bind.pad.bumperLeft': 'L',
+  'bind.pad.bumperRight': 'R',
+  'bind.pad.triggerLeft': 'ZL',
+  'bind.pad.triggerRight': 'ZR',
+  'bind.pad.select': 'Botão -',
+  'bind.pad.start': 'Botão +',
+} as const satisfies Readonly<Record<string, string>>;

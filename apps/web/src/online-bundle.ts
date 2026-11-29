@@ -3,7 +3,7 @@ import * as onlineScreens from '@boboforces/game/online';
 import * as net from '@boboforces/net';
 import type { LocalSignalChannel } from '@boboforces/net/rtc';
 import { loadOnline, type RtcModule } from './online.ts';
-import { createWebRooms } from './online-rooms.ts';
+import { createWebRooms, trackTransports } from './online-rooms.ts';
 
 /**
  * O Online na web (M5 fase 4c): as telas (`@boboforces/game/online`), a sala e o núcleo do `net` vão no chunk da cena
@@ -17,6 +17,24 @@ export interface WebOnlineOptions {
    */
   readonly localSignal: boolean;
   readonly log: (line: string) => void;
+}
+
+/**
+ * M13 (Q2): a folha de compartilhar do sistema, só no aparelho de toque sem mouse (no PC o `navigator.share` do Edge
+ * abre a folha do Windows, e lá o Copiar link é o que se espera). `null` = sem a folha.
+ */
+export function shareFor(nav: {
+  readonly share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
+  readonly maxTouchPoints?: number;
+}): ((code: string, url: string) => Promise<'shared' | 'cancelled' | 'failed'>) | null {
+  const fine = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
+  if (typeof nav.share !== 'function' || (nav.maxTouchPoints ?? 0) === 0 || fine) return null;
+  return (code, url) =>
+    nav.share!({ title: 'BoboForces', text: `Sala ${code} no BoboForces`, url }).then(
+      () => 'shared' as const,
+      (error: unknown) =>
+        error instanceof Error && error.name === 'AbortError' ? ('cancelled' as const) : ('failed' as const),
+    );
 }
 
 function openLocalChannel(name: string): LocalSignalChannel {
@@ -44,9 +62,9 @@ export async function loadWebOnline(rtc: RtcModule, options: WebOnlineOptions): 
     urls: typeof s.urls === 'string' ? s.urls : [...s.urls],
   }));
   const random = new Uint32Array(1);
-  const rooms = createWebRooms({
-    net,
-    connect: (code) =>
+  // M13 (Q2): sem sala aberta, os relays dormem (nada de discar para relay caído com o jogador fora da sala).
+  const connect = trackTransports(
+    (code) =>
       rtc.joinNetRoom({
         joinRoom,
         roomCode: code,
@@ -55,6 +73,27 @@ export async function loadWebOnline(rtc: RtcModule, options: WebOnlineOptions): 
         now: () => performance.now(),
         ...(options.localSignal ? { loopbackCandidates: true } : {}),
       }),
+    () => rtc.resumeRelayReconnection(),
+    () => {
+      rtc.idleRelays();
+      options.log('[online] sem sala: os relays dormem');
+    },
+  );
+  // M13 (Q2): no celular (toque, sem mouse), o link vai pela folha de compartilhar do sistema.
+  const share = shareFor(navigator);
+  const rooms = createWebRooms({
+    net,
+    connect,
+    ...(share !== null ? { share } : {}),
+    // A linha da rede da sala (sem ela na sinalização local: lá não há relay).
+    ...(options.localSignal
+      ? {}
+      : {
+          health: () => {
+            const h = rtc.relayHealth();
+            return { relaysOpen: h.open, relaysTotal: h.total };
+          },
+        }),
     now: () => performance.now(),
     random: () => {
       crypto.getRandomValues(random);

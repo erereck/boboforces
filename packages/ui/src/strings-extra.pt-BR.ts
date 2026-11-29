@@ -1497,6 +1497,18 @@ export const STRINGS_EXTRA_PT_BR = {
   'brief.help.support': 'Bots de apoio no seu time (até 3).',
   'brief.help.minutes': 'Acaba no tempo ou na meta, o que vier antes.',
   'brief.help.waves': 'Vença as ondas; Sem fim vai até todos caírem.',
+  // M13 (Q2): o jogo junto: entrar no meio que se vê, trocar de time, o Joy-Con sozinho, o host que some, a espera do
+  // loading, o ping e a volta sozinha do resultado.
+  'couch.joining': 'P{n} entrando…',
+  'couch.joinedNotice': 'P{n} entrou no lugar de {name}',
+  'couch.switchedNotice': 'P{n} foi para o time {team}',
+  'pause.switchTeam': 'Trocar de time',
+  'pause.help.switchTeam': 'Vai para o outro time, no lugar de um bot de lá.',
+  'pause.ping': 'Ping {n} ms',
+  'match.hostSilent': 'Sem sinal do host: esperando a conexão…',
+  'match.waitLoad': 'Esperando {name} carregar…',
+  'match.waitHost': 'Esperando o host…',
+  'result.backToRoomIn': 'Voltando à sala em {s} s',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type ExtraStringKey = keyof typeof STRINGS_EXTRA_PT_BR;

@@ -19,6 +19,8 @@ export const PAUSE_ACTION = {
   players: 'players',
   /** M9 (fase 5): a página das Ferramentas do Dono (só no Sandbox, só o P1; `scene/owner-tools.ts`). */
   owner: 'owner',
+  /** M13 (Q2): o P2–P4 que pausou troca de time (no lugar de um bot de lá). */
+  switchTeam: 'switchTeam',
 } as const;
 
 /** M4 (fase 3): a página Jogadores: Continuar volta à partida (o B do P1 volta à pausa). */
@@ -61,6 +63,10 @@ export interface PauseState {
    * sair", em vermelho.
    */
   readonly quitArmed?: boolean;
+  /** M13 (Q2): o P2–P4 que pausou pode trocar de time (há times e um bot livre no outro). */
+  readonly switchTeam?: boolean;
+  /** M13 (Q2): a linha do ping do amigo online ("Ping 80 ms"); ausente ou vazia = sem a linha. */
+  readonly ping?: string;
 }
 
 /** M12 (fase 3): o que o aperto fez com o Sair em dois tempos. */
@@ -114,6 +120,7 @@ const PAUSE_HELP: Readonly<Record<string, StringKey>> = {
   leave: 'pause.help.leave',
   players: 'pause.help.players',
   owner: 'pause.help.owner',
+  switchTeam: 'pause.help.switchTeam',
 };
 
 /** A frase do item com o foco (`''` sem frase). Calibrar e Pular calibração dependem do estado. */
@@ -164,7 +171,12 @@ export const pauseScreen: Screen<PauseState | null> = {
             { kind: 'box', height: 10 },
             button('resume', 'pause.resume', PAUSE_ACTION.resume, { variant: 'primary', autofocus: true }),
             ...((state?.player ?? 0) > 0
-              ? [button('leave', 'pause.leaveCouch', PAUSE_ACTION.leave, { variant: 'danger' })]
+              ? [
+                  ...(state?.switchTeam === true
+                    ? [button('switchTeam', 'pause.switchTeam', PAUSE_ACTION.switchTeam)]
+                    : []),
+                  button('leave', 'pause.leaveCouch', PAUSE_ACTION.leave, { variant: 'danger' }),
+                ]
               : (state?.items ?? mainItems(state, challenge))),
             ...(state?.help !== undefined
               ? [
@@ -205,6 +217,16 @@ function couchLines(state: PauseState | null): UiNode[] {
       kind: 'text',
       id: 'battery',
       text: { literal: state.battery },
+      style: 'caption',
+      color: COLORS.textoBaixo,
+      textAlign: 'center',
+    });
+  }
+  if (state?.ping) {
+    out.push({
+      kind: 'text',
+      id: 'ping',
+      text: { literal: state.ping },
       style: 'caption',
       color: COLORS.textoBaixo,
       textAlign: 'center',
@@ -379,18 +401,29 @@ function seatLine(line: PlayerSeatLine): UiNode {
         : line.state === 'lost'
           ? 'players.seat.lost'
           : 'players.seat.free';
+  const color =
+    line.state === 'lost'
+      ? COLORS.perigo
+      : line.state === 'free'
+        ? COLORS.textoBaixo
+        : (PLAYER_COLORS[line.player] as number);
+  // M13 (Q2): o símbolo do jogador (▲ ● ■ ◆) desenhado antes do texto, na cor dele (vago: apagado).
   return {
-    kind: 'text',
-    id: `seat-${line.player}`,
-    text: { key, params: { n, c: line.pad + 1 } },
-    style: 'body',
-    color:
-      line.state === 'lost'
-        ? COLORS.perigo
-        : line.state === 'free'
-          ? COLORS.textoBaixo
-          : (PLAYER_COLORS[line.player] as number),
-    textAlign: 'center',
+    kind: 'row',
+    id: `seatRow-${line.player}`,
+    gap: 10,
+    align: 'center',
+    children: [
+      { kind: 'box', id: `seatIcon-${line.player}`, width: 22, height: 22, icon: line.player, iconColor: color },
+      {
+        kind: 'text',
+        id: `seat-${line.player}`,
+        text: { key, params: { n, c: line.pad + 1 } },
+        style: 'body',
+        color,
+        width: 300,
+      },
+    ],
   };
 }
 

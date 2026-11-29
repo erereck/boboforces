@@ -74,6 +74,9 @@ Primeira onda (em paralelo):
    Jugg, o Zombies (e a onda 1 sozinho que não perdoa), o reviver, a cura e a zona do Royale; o Treino.
 6. **O jogo junto** (Q2): os nomes do sofá pelo assento, o sofá que lembra quem jogou, entrar no meio visível, a sala
    online (nome, sons, conexão, relays), o amigo que volta do resultado, o ping, o Switch.
+   - **feita em 29/11** (ARCHITECTURE §24.7): os nomes do sofá pelo assento, o sofá que lembra, entrar no meio visível,
+     trocar de time, a sala com nome, sons e rede, protocolo 16 (sala jogando), ninguém começa antes de todos
+     carregarem, o ping e o Switch com as letras dos Joy-Con.
 7. **Os editores** (Q3a): as partidas salvas, o nível dos bots e a ficha do mapa na Personalizada, o Desfazer e a câmera
    do Meu Bobo, "Jogar contra", "+ Novo bot", o Laboratório que explica (e sai do menu).
 8. **A primeira hora, a acessibilidade e o progresso** (Q4): as estatísticas, a média e o "Outro modo" no resultado, o

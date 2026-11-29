@@ -2,8 +2,15 @@ import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforce
 import { createMatchSim, ONLINE_CONTROL, onlineRecipe, type OnlineRoom } from '@boboforces/game';
 import { buildSyntheticConstruto } from '@boboforces/sim/testing';
 import * as net from '@boboforces/net';
-import { describe, expect, it } from 'vitest';
-import { createWebRooms, JOIN_TIMEOUT_MS, RECONNECT_TIMEOUT_MS, type RoomTransport } from './online-rooms.ts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createWebRooms,
+  JOIN_TIMEOUT_MS,
+  RECONNECT_TIMEOUT_MS,
+  RELAY_SLEEP_GRACE_MS,
+  trackTransports,
+  type RoomTransport,
+} from './online-rooms.ts';
 
 /** Um id de aparelho por amigo (16 dígitos hexadecimais). */
 const id = (n: number): string => n.toString(16).padStart(16, '0');
@@ -157,10 +164,11 @@ describe('a sala do Online na web (M5 fase 4c)', () => {
       expect(c.match!.session.closed).toBe(false);
     }
     expect(started.session.names.filter(Boolean).sort()).toEqual(['Bia', 'Caio', 'Erick']);
-    // Ninguém entra no meio da partida.
+    // Ninguém entra no meio da partida. M13 (Q2): quem chega espera ela acabar (não ouve mais "trancada").
     const late = service.join(host.code, { name: 'Davi', team: -1, ready: true }, id(3));
     await pump(20, [host, bia, caio, late]);
-    expect([late.status, late.end]).toEqual(['ended', 'locked']);
+    expect([late.status, late.end]).toEqual(['busy', null]);
+    late.leave();
 
     // O Caio sai no meio: o "saí" do lobby chega antes do aviso do transporte, e mesmo assim o lugar dele vai para
     // um bot (o link do host entrega o controlador dele uma vez).
@@ -218,6 +226,98 @@ describe('a sala do Online na web (M5 fase 4c)', () => {
     advanceClock(JOIN_TIMEOUT_MS);
     await pump(1, [lost]);
     expect([lost.status, lost.end]).toEqual(['ended', 'not-found']);
+  });
+});
+
+describe('a sala jogando (M13 Q2)', () => {
+  it('quem chega no meio espera: tenta de novo a cada 3 s e entra quando a sala volta ao lobby', async () => {
+    const { service, pump, advanceClock } = fakeInternet();
+    const host = service.create({ name: 'Erick', team: 0, ready: true }, 30);
+    const bia = service.join(host.code, { name: 'Bia', team: 1, ready: true }, id(1));
+    await pump(30, [host, bia]);
+    const placed = onlineRecipe(
+      recipe,
+      host.view!.members.map((m) => m.team),
+    );
+    host.start(placed.recipe, 5, placed.controllers, 0);
+    await pump(10, [host, bia]);
+    const late = service.join(host.code, { name: 'Davi', team: -1, ready: true }, id(3));
+    await pump(20, [host, bia, late]);
+    expect(late.status).toBe('busy');
+    // Um minuto jogando: segue esperando (pede de novo a cada 3 s, e o host segue respondendo "jogando").
+    for (let i = 0; i < 20; i++) {
+      advanceClock(3000);
+      await pump(20, [host, bia, late]);
+    }
+    expect([late.status, late.end]).toEqual(['busy', null]);
+    // A partida acabou: na próxima tentativa ele entra.
+    host.reopen();
+    advanceClock(3000);
+    await pump(40, [host, bia, late]);
+    expect(late.status).toBe('lobby');
+    expect(host.view!.members.map((m) => m.name).sort()).toEqual(['Bia', 'Davi', 'Erick']);
+  });
+
+  it('3 minutos jogando e a espera desiste (busy); trancada continua "trancada"', async () => {
+    const { service, pump, advanceClock } = fakeInternet();
+    const host = service.create({ name: 'Erick', team: 0, ready: true }, 30);
+    host.start(recipe, 5, [0], 0);
+    const late = service.join(host.code, { name: 'Davi', team: -1, ready: true }, id(3));
+    await pump(20, [host, late]);
+    expect(late.status).toBe('busy');
+    for (let i = 0; i < 61; i++) {
+      advanceClock(3000);
+      await pump(12, [host, late]);
+    }
+    expect([late.status, late.end]).toEqual(['ended', 'busy']);
+    host.reopen();
+    host.setLocked(true);
+    const locked = service.join(host.code, { name: 'Eva', team: -1, ready: true }, id(4));
+    await pump(20, [host, locked]);
+    expect([locked.status, locked.end]).toEqual(['ended', 'locked']);
+  });
+
+  it('os relays dormem 2 s depois de a última sala sair; outra sala antes disso não deixa dormir', async () => {
+    vi.useFakeTimers();
+    try {
+      const log: string[] = [];
+      const left: number[] = [];
+      let n = 0;
+      const connect = trackTransports(
+        () => {
+          const me = n++;
+          return {
+            endpoint: null as unknown as RoomTransport['endpoint'],
+            onPeerJoin: null,
+            onPeerLeave: null,
+            update: () => undefined,
+            leave: () => {
+              left.push(me);
+            },
+          };
+        },
+        () => log.push('acorda'),
+        () => log.push('dorme'),
+      );
+      const a = connect('AAAAA');
+      const b = connect('BBBBB');
+      expect(log).toEqual(['acorda']);
+      await a.leave();
+      await a.leave();
+      expect(left).toEqual([0]);
+      await b.leave();
+      // A volta (sai e entra de novo em seguida) não faz os relays dormirem.
+      const c = connect('BBBBB');
+      vi.advanceTimersByTime(RELAY_SLEEP_GRACE_MS * 2);
+      expect(log).toEqual(['acorda']);
+      await c.leave();
+      vi.advanceTimersByTime(RELAY_SLEEP_GRACE_MS);
+      expect(log).toEqual(['acorda', 'dorme']);
+      connect('CCCCC');
+      expect(log).toEqual(['acorda', 'dorme', 'acorda']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

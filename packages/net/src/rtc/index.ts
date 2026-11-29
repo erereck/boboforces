@@ -4,6 +4,7 @@
 export * from './room.ts';
 export * from './local-strategy.ts';
 export {
+  idleRelays,
   joinRoom as joinNostrRoom,
   kickRelays,
   pauseRelayReconnection,

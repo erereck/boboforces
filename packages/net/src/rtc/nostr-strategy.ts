@@ -49,6 +49,9 @@
 //      socket é largado e outro é discado já (r-sim §i: 2/2 entram em 1,4–2,9 s; antes, 4/4 falhas).
 //   f. Último evento de OUTRO aparelho entregue a um tópico (peerSignalAt do transporte).
 //   g. relayHealth(): total, abertos e frescos (com resposta nos últimos 20 s).
+//   h. BoboForces (M13): idleRelays() fecha os sockets e entra na pausa (h) quando a última sala sai: o
+//      core guarda os relays para sempre e cada um caído seguia discando (o console do jogador enchia de
+//      erro de WebSocket depois de sair da sala). O resumeRelayReconnection() da próxima sala religa já.
 
 import { schnorr } from '@noble/secp256k1';
 import {
@@ -207,6 +210,16 @@ const waitingForResume = new Set<() => void>();
 
 export function pauseRelayReconnection(): void {
   paused = true;
+}
+
+/**
+ * (h) Sem sala aberta: pausa e larga todos os sockets (o aberto fecha; o que esperava o backoff para de esperar). Cada
+ * um fica na fila da pausa e volta no `resumeRelayReconnection` da próxima sala (a reabertura reassina e repete os
+ * anúncios pelo onReconnect). O registro do core não muda: o cliente segue o mesmo.
+ */
+export function idleRelays(): void {
+  paused = true;
+  for (const client of clients) client.redial();
 }
 
 export function resumeRelayReconnection(): void {

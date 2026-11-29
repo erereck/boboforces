@@ -2,6 +2,7 @@ import type { BotDirectorWithStats } from '@boboforces/ai';
 import type { OwnerCommand, Sim } from '@boboforces/sim';
 import { createLocalDriver, createMatchSim, type LocalDriverConfig, type MatchDriver } from '../local-driver.ts';
 import {
+  createLoadGate,
   HOST_AWAY_END_S,
   ONLINE_CONTROL,
   waitsForHost,
@@ -33,6 +34,13 @@ export interface SceneDriver extends MatchDriver {
   readonly hostAbsentS: number;
   /** M5 (fase 5a): a ausência veio do aviso do host (só aí o PvP acaba em 10 s). */
   readonly hostAwayNotified: boolean;
+  /**
+   * M13 (Q2): o host online ainda espera este amigo carregar (o controlador; -1 = ninguém): a partida não anda até a 1ª
+   * entrada de cada um chegar (no máximo `ONLINE_LOAD_WAIT_S`). Sempre -1 fora do host.
+   */
+  readonly waitingFor: number;
+  /** M13 (Q2): o amigo online antes do 1º snapshot (o host ainda carrega ou espera os outros). */
+  readonly waitingHost: boolean;
   /**
    * M5 (fase 5a): a aba sumiu (`true`) ou voltou, com o relógio da plataforma em ms. O host online avisa os amigos e,
    * num PvP, volta de mais de `HOST_AWAY_END_S` encerrando a partida. Fora do host online, nada.
@@ -70,6 +78,8 @@ export function createSceneDriver(config: LocalDriverConfig, online: OnlineSessi
       setHumanControlled: (c, on) => d.setHumanControlled(c, on),
       hostAwayNotified: false,
       hostAbsentS: 0,
+      waitingFor: -1,
+      waitingHost: false,
       setHidden: () => undefined,
       command: (cmd) => d.command(cmd),
       get ownerLogFull(): boolean {
@@ -106,6 +116,10 @@ export function createSceneDriver(config: LocalDriverConfig, online: OnlineSessi
       get hostAwayNotified(): boolean {
         return link.hostAwayNotified;
       },
+      waitingFor: -1,
+      get waitingHost(): boolean {
+        return !online.closed && link.stats.snapshots === 0;
+      },
       setHidden: () => undefined,
       setHumanControlled: () => undefined,
       command: () => -1,
@@ -140,6 +154,14 @@ export function createSceneDriver(config: LocalDriverConfig, online: OnlineSessi
   const control: number[] = [];
   /** Quando a aba do host sumiu (ms da plataforma; -1 = à vista). */
   let hiddenAt = -1;
+  /** M13 (Q2): a partida espera cada amigo carregar (a 1ª entrada dele), até `ONLINE_LOAD_WAIT_S`. */
+  const gate = createLoadGate();
+  const loadingNow: number[] = [];
+  /**
+   * Revisão: quem não carregou até o teto começa com um bot no lugar (como o AFK); a 1ª entrada dele devolve a vaga
+   * (o mesmo caminho do "voltou do AFK").
+   */
+  const notLoaded = new Set<number>();
   const now = config.now;
   let netMs = 0;
   return {
@@ -171,6 +193,10 @@ export function createSceneDriver(config: LocalDriverConfig, online: OnlineSessi
     },
     hostAbsentS: 0,
     hostAwayNotified: false,
+    get waitingFor(): number {
+      return gate.waiting;
+    },
+    waitingHost: false,
     setHidden(hidden, nowMs): void {
       if (hidden === hiddenAt >= 0) return;
       link!.setAway(hidden);
@@ -208,6 +234,31 @@ export function createSceneDriver(config: LocalDriverConfig, online: OnlineSessi
         } else {
           away.delete(c);
           d.setHumanControlled(c, true);
+        }
+      }
+      // M13 (Q2): ninguém joga até todos terem carregado (sem ticks, sem snapshot: o amigo vê "Esperando o host…").
+      if (!gate.open || notLoaded.size > 0) {
+        const waiting = l.loading?.(loadingNow) ?? 0;
+        if (!gate.open) {
+          if (!gate.step(s, waiting > 0 ? loadingNow[0]! : -1)) return 0;
+          // Abriu pelo teto: quem ainda carrega começa com um bot no lugar.
+          for (let i = 0; i < waiting; i++) {
+            const c = loadingNow[i]!;
+            if (!remote.has(c)) continue;
+            notLoaded.add(c);
+            away.add(c);
+            d.sim.rewind.set(c, 0);
+            d.setHumanControlled(c, false);
+          }
+        } else {
+          for (const c of notLoaded) {
+            if (loadingNow.includes(c)) continue;
+            // Carregou: a vaga volta para ele.
+            notLoaded.delete(c);
+            if (!remote.has(c)) continue;
+            away.delete(c);
+            d.setHumanControlled(c, true);
+          }
         }
       }
       const ticks = d.update(s);

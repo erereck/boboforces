@@ -39,6 +39,16 @@ export interface LocalPlayers {
    * no primeiro vago. -1 se não couber ou se o dispositivo já joga.
    */
   join(device: DeviceBinding, padId?: string): number;
+  /**
+   * M13 (Q2): põe o dispositivo no slot `slot` (o número do jogador: o sofá que volta da partida guarda o P3 como P3,
+   * mesmo com o P2 vago). Tira o dispositivo de outro slot se já estava em um. `false` = slot fora de 0..3.
+   */
+  place(slot: number, device: DeviceBinding, padId?: string): boolean;
+  /**
+   * M13 (Q2): o índice do controle que apertou "entrar" no último `update` e foi recusado (o Joy-Con sozinho, decisão
+   * #32: só o par, o Pro Controller ou o portátil jogam); -1 = nenhum. A tela avisa em vez de sentar.
+   */
+  readonly refusedPad: number;
   leave(slot: number): void;
   /** Slot do dispositivo, ou -1. */
   slotOf(device: DeviceBinding): number;
@@ -66,6 +76,7 @@ export function createLocalPlayers(): LocalPlayers {
   const slots: MutableSlot[] = [];
   for (let i = 0; i < MAX_LOCAL_PLAYERS; i++) slots.push({ index: i, device: null, connected: true, padId: '' });
   const joinPrev = new Uint8Array(TOUCH_SLOT + 1);
+  let refusedPad = -1;
 
   function slotOf(device: DeviceBinding): number {
     for (const s of slots) if (s.device !== null && sameDevice(s.device, device)) return s.index;
@@ -125,6 +136,7 @@ export function createLocalPlayers(): LocalPlayers {
     update(raw, allowJoin): number {
       // Laços por índice: roda todo frame (regra 11, sem iteradores).
       let changed = -1;
+      refusedPad = -1;
       // Desconexões e reconexões (mesmo id de controle, talvez noutro índice).
       for (let si = 0; si < slots.length; si++) {
         const s = slots[si]!;
@@ -161,6 +173,11 @@ export function createLocalPlayers(): LocalPlayers {
             if ((p.buttons[JOIN_PAD_BUTTONS[b]!] ?? 0) >= 0.5) down = true;
         }
         if (edge(1 + i, down) && allowJoin && changed < 0) {
+          // M13 (Q2): o Joy-Con sozinho não senta (decisão #32); a tela avisa para juntar o par.
+          if (p!.kind === 'joyConSingle') {
+            if (slotOf(PADS[i]!) < 0) refusedPad = i;
+            continue;
+          }
           const s = join(PADS[i]!, p!.id);
           if (s >= 0) changed = s;
         }
@@ -172,6 +189,25 @@ export function createLocalPlayers(): LocalPlayers {
       return changed;
     },
     join,
+    get refusedPad(): number {
+      return refusedPad;
+    },
+    place(slot, device, padId = ''): boolean {
+      const s = slots[slot];
+      if (!s) return false;
+      const other = slotOf(device);
+      if (other >= 0 && other !== slot) {
+        const o = slots[other]!;
+        o.device = null;
+        o.connected = true;
+        o.padId = '';
+      }
+      s.device =
+        device.kind === 'gamepad' ? (PADS[device.index] ?? device) : device.kind === 'touch' ? TOUCH : KEYBOARD;
+      s.connected = true;
+      s.padId = padId;
+      return true;
+    },
     leave(slot): void {
       const s = slots[slot];
       if (!s) return;

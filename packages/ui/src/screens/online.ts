@@ -36,7 +36,7 @@ export const ONLINE_ACTION = {
 export const ONLINE_HOME = { width: 680, nameValue: 400 } as const;
 
 /** Largura do painel dos jogadores e da coluna de botões da sala (px de referência). */
-export const ONLINE_ROOM = { panel: 720, buttons: 400, nameW: 320, teamW: 130, statusW: 110 } as const;
+export const ONLINE_ROOM = { panel: 720, buttons: 400, nameW: 320, teamW: 130, statusW: 110, netW: 320 } as const;
 
 const text = (id: string, content: TextContent, style: 'body' | 'caption', color: number): UiNode => ({
   kind: 'text',
@@ -189,6 +189,26 @@ export interface OnlineJoinState {
   /** O código está completo e válido (o Entrar acende). */
   readonly ready: boolean;
   readonly note: string;
+  /** M13 (Q2): o nome que vai para a sala (`''` = sem nome); ausente = sem o botão "Seu nome". */
+  readonly name?: string;
+}
+
+/** M13 (Q2): a área do nome no "Seu nome" do Entrar (a coluna de 620 tem o rótulo à esquerda). */
+export const ONLINE_JOIN_NAME_VALUE = 366;
+
+/** M13 (Q2): o botão "Seu nome" (o mesmo da casa do Online), na largura `width`. */
+function nameButton(name: string, width: number, valueWidth: number): UiNode {
+  return {
+    kind: 'button',
+    id: 'name',
+    text: { key: 'online.name' },
+    action: ONLINE_ACTION.name,
+    variant: 'secondary',
+    value: name === '' ? { key: 'online.noName' } : { literal: name },
+    valueOnly: true,
+    valueWidth,
+    width,
+  };
 }
 
 /** O código com os lugares vazios ("AB3__" vira "A B 3 _ _"). */
@@ -230,13 +250,34 @@ export const onlineJoinScreen: Screen<OnlineJoinState> = {
         width: 620,
         align: 'stretch',
         children: [
+          ...(state.name !== undefined ? [nameButton(state.name, 620, ONLINE_JOIN_NAME_VALUE)] : []),
           button('type', 'online.join.type', ONLINE_ACTION.type, { autofocus: !state.ready }),
-          button('go', 'online.join.go', ONLINE_ACTION.go, {
-            variant: 'primary',
-            disabled: !state.ready,
-            autofocus: state.ready,
-          }),
-          button('back', 'menu.back', ONLINE_ACTION.back),
+          ...(state.name !== undefined
+            ? // M13 (Q2): com o "Seu nome", Entrar e Voltar dividem a linha (a tela do celular não cresce).
+              [
+                {
+                  kind: 'row',
+                  id: 'goRow',
+                  gap: 10,
+                  children: [
+                    button('go', 'online.join.go', ONLINE_ACTION.go, {
+                      variant: 'primary',
+                      disabled: !state.ready,
+                      autofocus: state.ready,
+                      width: 305,
+                    }),
+                    button('back', 'menu.back', ONLINE_ACTION.back, { width: 305 }),
+                  ],
+                } as UiNode,
+              ]
+            : [
+                button('go', 'online.join.go', ONLINE_ACTION.go, {
+                  variant: 'primary',
+                  disabled: !state.ready,
+                  autofocus: state.ready,
+                }),
+                button('back', 'menu.back', ONLINE_ACTION.back),
+              ]),
         ],
       },
       ...(state.note !== '' ? [text('note', { literal: state.note }, 'body', COLORS.perigo)] : []),
@@ -358,11 +399,20 @@ export interface OnlineRoomState {
    * ausente = nenhuma.
    */
   readonly hints?: readonly string[];
+  /**
+   * M13 (Q2): o meu nome na sala vira um botão na minha linha (muda o nome dali, sem outra linha na tela; a ação é
+   * `ONLINE_ACTION.name`). Ausente = só o texto.
+   */
+  readonly name?: string;
+  /** M13 (Q2): o aparelho compartilha pelo sistema (o botão vira "Compartilhar"). */
+  readonly share?: boolean;
+  /** M13 (Q2): a linha da conexão embaixo dos botões ("Rede: 7 de 9 relays"); `down` = em vermelho. Ausente = sem. */
+  readonly net?: { readonly text: string; readonly down: boolean };
 }
 
 export const ONLINE_ROOM_SEATS = 4;
 
-function memberRow(m: OnlineRoomMemberRow | null, i: number, host: boolean): UiNode {
+function memberRow(m: OnlineRoomMemberRow | null, i: number, host: boolean, editName: boolean): UiNode {
   const cells: UiNode[] =
     m === null
       ? [
@@ -407,6 +457,8 @@ function memberRow(m: OnlineRoomMemberRow | null, i: number, host: boolean): UiN
                 }),
               ]
             : []),
+          // M13 (Q2): na minha linha, "Nome" muda o meu nome dali mesmo (sem ocupar outra linha da tela).
+          ...(editName && m.you ? [button('name', 'online.room.rename', ONLINE_ACTION.name, { compact: true })] : []),
         ];
   return { kind: 'row', id: `seat${i}`, gap: 8, align: 'center', height: 48, children: cells } as UiNode;
 }
@@ -415,19 +467,55 @@ export const onlineRoomScreen: Screen<OnlineRoomState> = {
   id: 'onlineRoom',
   build(state) {
     const seats: UiNode[] = [];
-    for (let i = 0; i < ONLINE_ROOM_SEATS; i++) seats.push(memberRow(state.members[i] ?? null, i, state.host));
-    const actions: UiNode[] = state.host
-      ? [
-          button('start', 'online.room.start', ONLINE_ACTION.start, { variant: 'primary', autofocus: true }),
-          button('match', 'online.room.match', ONLINE_ACTION.match),
-          button('lock', state.locked ? 'online.room.unlock' : 'online.room.lock', ONLINE_ACTION.lock),
-          button('copy', 'online.room.copy', ONLINE_ACTION.copy),
-          button('leave', 'online.room.leave', ONLINE_ACTION.leave, { variant: 'danger' }),
-        ]
-      : [
-          button('copy', 'online.room.copy', ONLINE_ACTION.copy, { autofocus: state.team === null }),
-          button('leave', 'online.room.leave', ONLINE_ACTION.leave, { variant: 'danger' }),
-        ];
+    for (let i = 0; i < ONLINE_ROOM_SEATS; i++) {
+      seats.push(memberRow(state.members[i] ?? null, i, state.host, state.name !== undefined));
+    }
+    // M13 (Q2): no celular, "Compartilhar link" (a folha do sistema) no lugar do "Copiar link".
+    const copyKey: StringKey = state.share === true ? 'online.room.share' : 'online.room.copy';
+    const actions: UiNode[] = [
+      ...(state.host
+        ? [
+            button('start', 'online.room.start', ONLINE_ACTION.start, { variant: 'primary', autofocus: true }),
+            button('match', 'online.room.match', ONLINE_ACTION.match),
+            button('lock', state.locked ? 'online.room.unlock' : 'online.room.lock', ONLINE_ACTION.lock),
+            button('copy', copyKey, ONLINE_ACTION.copy),
+            button('leave', 'online.room.leave', ONLINE_ACTION.leave, { variant: 'danger' }),
+          ]
+        : [
+            button('copy', copyKey, ONLINE_ACTION.copy, { autofocus: state.team === null }),
+            button('leave', 'online.room.leave', ONLINE_ACTION.leave, { variant: 'danger' }),
+          ]),
+    ];
+    const title: UiNode = {
+      kind: 'text',
+      id: 'playersTitle',
+      text: { key: 'online.room.players', params: { n: state.members.length } },
+      style: 'label',
+      color: COLORS.textoBaixo,
+    };
+    // M13 (Q2): a rede na linha do título dos jogadores, à direita (não cresce a tela do celular).
+    const net = state.net;
+    const head: UiNode =
+      net === undefined
+        ? title
+        : {
+            kind: 'row',
+            id: 'playersHead',
+            gap: 8,
+            align: 'center',
+            children: [
+              { ...title, width: ONLINE_ROOM.panel - 32 - ONLINE_ROOM.netW - 8 } as UiNode,
+              {
+                kind: 'text',
+                id: 'net',
+                text: { literal: net.text },
+                style: 'caption',
+                color: net.down ? COLORS.perigo : COLORS.textoBaixo,
+                width: ONLINE_ROOM.netW,
+                textAlign: 'right',
+              },
+            ],
+          };
     const left: UiNode[] = [
       {
         kind: 'box',
@@ -440,16 +528,7 @@ export const onlineRoomScreen: Screen<OnlineRoomState> = {
           {
             kind: 'column',
             gap: 4,
-            children: [
-              {
-                kind: 'text',
-                id: 'playersTitle',
-                text: { key: 'online.room.players', params: { n: state.members.length } },
-                style: 'label',
-                color: COLORS.textoBaixo,
-              },
-              ...seats,
-            ],
+            children: [head, ...seats],
           },
         ],
       },

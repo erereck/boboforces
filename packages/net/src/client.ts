@@ -76,7 +76,18 @@ export interface ClientNetStats {
   teleports: number;
   errorMaxM: number;
   mispredicts: number;
+  /**
+   * M13 (Q2): o ping (ms): da entrada saindo daqui até o snapshot que diz que o host a usou (o `inputSeq` devolvido),
+   * suavizado (`PING_SMOOTH`); -1 até a 1ª medida. É o atraso que o jogador sente (ida e volta, a fila de entradas do
+   * host e a espera pelo snapshot).
+   */
+  pingMs: number;
 }
+
+/** M13 (Q2): o peso de cada medida nova do ping (média exponencial). */
+export const PING_SMOOTH = 0.15;
+/** M13 (Q2, revisão): o anel da hora de saída de cada entrada (potência de 2; o `seq` tem 16 bits). */
+const PING_RING = 512;
 
 export interface ClientDriver extends NetMatchDriver {
   readonly sim: Sim;
@@ -167,6 +178,7 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
     teleports: 0,
     errorMaxM: 0,
     mispredicts: 0,
+    pingMs: -1,
   };
   const dt = 1 / sim.hz;
   let state: ClientNetState = config.welcome ? 'playing' : 'connecting';
@@ -180,6 +192,13 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
   const delayTicks = Math.round(INTERP_DELAY_S * hz);
   const inputs = Array.from({ length: REPLAY }, createInputFrame);
   const inputSeqs = new Int32Array(REPLAY).fill(-1);
+  /**
+   * M13 (Q2): quando cada entrada saiu (s do relógio do cliente) e a última que já virou medida do ping. Revisão: num
+   * anel próprio de `PING_RING` (8,5 s a 60 Hz; o de refazer tem só ~1 s, e com mais atraso que isso o ping congelava).
+   */
+  const sentAt = new Float64Array(PING_RING);
+  const sentSeq = new Int32Array(PING_RING).fill(-1);
+  let pingSeq = -1;
   /** Onde o próprio boneco ficou depois de cada entrada (a medida do erro da predição). */
   const predicted = new Float64Array(REPLAY * 3);
   const ownView = new OwnView();
@@ -355,7 +374,7 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
         rejection =
           r.reason === REJECT_REASON.full
             ? 'full'
-            : r.reason === REJECT_REASON.locked
+            : r.reason === REJECT_REASON.locked || r.reason === REJECT_REASON.playing
               ? 'locked'
               : checkHello(hello, r.host);
         state = 'rejected';
@@ -420,6 +439,14 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
         arrivalTick = newest.tick;
         arrivalTime = clientTime;
         stats.snapshotsApplied++;
+        // M13 (Q2): o ping pela entrada que o host acabou de usar (uma medida por entrada nova).
+        const used = assembler.newestInputSeq;
+        const kp = used & (PING_RING - 1);
+        if (used >= 0 && used !== pingSeq && sentSeq[kp] === used) {
+          pingSeq = used;
+          const ms = Math.max(0, (clientTime - sentAt[kp]!) * 1000);
+          stats.pingMs = stats.pingMs < 0 ? ms : stats.pingMs + (ms - stats.pingMs) * PING_SMOOTH;
+        }
       }
       const view = sim.view();
       if (newest !== null) {
@@ -464,6 +491,8 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
         const k = seq & (REPLAY - 1);
         copyInputFrame(inputs[k]!, frame);
         inputSeqs[k] = seq;
+        sentAt[seq & (PING_RING - 1)] = clientTime;
+        sentSeq[seq & (PING_RING - 1)] = seq;
         out.reset();
         history.write(out, newest?.tick ?? NO_TICK);
         endpoint.send(host, 'unreliable', out.bytes());

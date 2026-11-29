@@ -47,6 +47,7 @@ import {
   type OnlineRoom,
   type OnlineRoomEnd,
   type OnlineRooms,
+  type OnlineRoomView,
   type OnlineSession,
 } from './online-api.ts';
 import { ownerReserveFor } from './owner-reserve.ts';
@@ -98,6 +99,11 @@ export interface OnlineFlowDeps {
    * chegou (digita pelo sistema, se houver). Importar direto daqui faria dele um pedaço comum com os editores.
    */
   createKeyboard(options: OnscreenKeyboardOptions): OnscreenKeyboard | null;
+  /**
+   * M13 (Q2): o som de alguém entrando na sala (o tom do lugar dele, como no sofá) ou saindo. Ausente = mudo (os
+   * testes).
+   */
+  sound?(kind: 'join' | 'leave', slot: number): void;
 }
 
 export interface OnlineFlow {
@@ -119,6 +125,10 @@ export interface OnlineFlow {
 
 type Page = 'privacy' | 'home' | 'join' | 'status' | 'room' | 'match';
 
+/** M13 (Q2, revisão): a carência da linha "sem relay" ao abrir a sala e o ritmo da olhada na rede (ms). */
+const NET_GRACE_MS = 5000;
+const NET_CHECK_MS = 500;
+
 const END_TEXT: Readonly<Record<OnlineRoomEnd, StringKey>> = {
   full: 'online.end.full',
   locked: 'online.end.locked',
@@ -129,6 +139,7 @@ const END_TEXT: Readonly<Record<OnlineRoomEnd, StringKey>> = {
   'host-left': 'online.end.hostLeft',
   'not-found': 'online.end.notFound',
   network: 'online.end.network',
+  busy: 'online.end.busy',
 };
 
 /** Alguma tecla, botão do mouse ou do controle ainda apertado (o aperto que fechou o teclado não vale no menu). */
@@ -232,6 +243,16 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
   /** A tela precisa ser refeita (o estado mudou ou chegou outro estado da sala). */
   let dirty = true;
   let builtView: unknown = null;
+  /** M13 (Q2): os lugares da sala que a tela já conhece (bit por lugar; -1 = ainda nenhum estado) e o estado visto. */
+  let knownSlots = -1;
+  let seenView: OnlineRoomView | null = null;
+  /** M13 (Q2): a rede que a linha da conexão mostra (refeita só quando os números mudam). */
+  let netOpen = -1;
+  let netTotal = -1;
+  /** Revisão: desde quando a sala abriu (ms; a carência do "sem relay"), se ela já passou e a próxima olhada. */
+  let netSince = 0;
+  let netLate = false;
+  let netCheckAt = 0;
 
   /**
    * M5 (fase 5b): o id deste aparelho (sorteado na 1ª vez e guardado no perfil): o host devolve o boneco a quem cai e
@@ -324,6 +345,8 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     room = null;
     entered = null;
     inMatch = false;
+    knownSlots = -1;
+    seenView = null;
     if (reason === null) {
       note = '';
       go('home');
@@ -358,7 +381,11 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
 
   function finishName(value: string): void {
     const name = cleanRoomName(value).trim();
-    if (name !== profile.name) saveProfile({ ...profile, name });
+    if (name !== profile.name) {
+      saveProfile({ ...profile, name });
+      // M13 (Q2): trocou o nome dentro da sala: vai para todos (o host manda o estado novo).
+      if (room !== null && room.status !== 'ended') room.setChoice(choice());
+    }
     endTyping();
   }
 
@@ -450,6 +477,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     team = -1;
     ready = true;
     room = rooms.create(choice(), hostSnapshotHz(mobile));
+    resetNet();
     sentSummary = '';
     publishSummary(room);
     deps.log(`[online] sala ${room.code} criada (snapshots a ${hostSnapshotHz(mobile)} Hz)`);
@@ -466,6 +494,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     team = -1;
     ready = true;
     room = rooms.join(code, choice(), deviceId());
+    resetNet();
     deps.log(`[online] entrando na sala ${code}`);
     note = '';
     showStatus(t('online.status.joining', { code }), true);
@@ -542,11 +571,13 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       if (notice === 'host') platform.updates?.check?.();
       rebuild();
     }
-    // M5 (fase 5b): a conexão caiu: "voltando à sala" (a partida, se estava nela, já fechou).
-    if (r.status === 'reconnecting') {
-      const text = t('online.status.reconnecting', { code: r.code });
+    // M5 (fase 5b): a conexão caiu: "voltando à sala" (a partida, se estava nela, já fechou). M13 (Q2): a sala está
+    // jogando: "você entra quando acabar" (a sala pede de novo sozinha, a cada 3 s).
+    if (r.status === 'reconnecting' || r.status === 'busy') {
+      const busy = r.status === 'busy';
+      const text = t(busy ? 'online.status.playing' : 'online.status.reconnecting', { code: r.code });
       if (page !== 'status' || statusText !== text) {
-        deps.log(`[online] voltando à sala ${r.code}`);
+        deps.log(busy ? `[online] a sala ${r.code} está jogando: esperando` : `[online] voltando à sala ${r.code}`);
         showStatus(text, true);
       }
       return;
@@ -621,7 +652,15 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     else if (page === 'match')
       menu.setRoot(onlineMatchScreen.build({ pcHost: platform.features.profileHint === 'pc' }));
     else if (page === 'join') {
-      menu.setRoot(onlineJoinScreen.build({ code, length: rooms.codeLength, ready: codeReady(), note }));
+      menu.setRoot(
+        onlineJoinScreen.build({
+          code,
+          length: rooms.codeLength,
+          ready: codeReady(),
+          note,
+          name: nameDraft ?? profile.name,
+        }),
+      );
     } else if (page === 'status') {
       const updates = platform.updates;
       menu.setRoot(
@@ -658,8 +697,77 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
             : null,
           locked: view?.locked ?? false,
           note: note !== '' ? note : view?.locked ? t('online.room.locked') : '',
+          // M13 (Q2): o nome muda daqui também; compartilhar no celular; a rede da sala.
+          name: nameDraft ?? profile.name,
+          ...(room.canShare === true ? { share: true } : {}),
+          ...(netOpen >= 0 ? { net: netLine() } : {}),
         }),
       );
+    }
+  }
+
+  /** M13 (Q2): a linha da conexão da sala. */
+  function netLine(): { text: string; down: boolean } {
+    // Revisão: sem relay aberto nos primeiros `NET_GRACE_MS` da sala é só a conexão abrindo (não "confira a internet").
+    if (netTotal <= 0 || (netOpen === 0 && !netLate)) return { text: t('online.room.netOpening'), down: false };
+    if (netOpen === 0) return { text: t('online.room.netDown'), down: true };
+    return { text: t('online.room.net', { open: netOpen, total: netTotal }), down: false };
+  }
+
+  /** Revisão: a sala nova começa na carência ("procurando os relays…"). */
+  function resetNet(): void {
+    netSince = platform.now();
+    netLate = false;
+    netOpen = -1;
+    netTotal = -1;
+    netCheckAt = 0;
+  }
+
+  /**
+   * M13 (Q2): a rede mudou desde a tela montada? (Só números: nada de texto por quadro.) Revisão: 2 vezes por segundo,
+   * e só com a sala na tela (na partida, nada).
+   */
+  function checkNet(r: OnlineRoom): void {
+    const now = platform.now();
+    if (now < netCheckAt) return;
+    netCheckAt = now + NET_CHECK_MS;
+    const h = r.health?.();
+    if (h === undefined) return;
+    const late = now - netSince >= NET_GRACE_MS;
+    if (h.relaysOpen === netOpen && h.relaysTotal === netTotal && late === netLate) return;
+    netOpen = h.relaysOpen;
+    netTotal = h.relaysTotal;
+    netLate = late;
+    rebuild();
+  }
+
+  /**
+   * M13 (Q2): quem entrou e quem saiu da sala desde o último estado: o som (o tom do lugar, como no sofá) e a linha
+   * embaixo. Só com a sala na tela; na partida (ou na espera) o estado só é guardado.
+   */
+  function noticeMembers(r: OnlineRoom): void {
+    const view = r.view;
+    if (view === seenView) return;
+    const prev = seenView;
+    seenView = view;
+    if (view === null) return;
+    let slots = 0;
+    for (const m of view.members) slots |= 1 << m.slot;
+    const before = knownSlots;
+    knownSlots = slots;
+    if (before < 0 || inMatch || page !== 'room') return;
+    for (const m of view.members) {
+      if ((before & (1 << m.slot)) !== 0 || m.slot === r.mySlot) continue;
+      deps.sound?.('join', m.slot);
+      note = t('online.room.joined', { name: memberName(m) });
+      rebuild();
+    }
+    for (let s = 0; s < 4; s++) {
+      if ((before & (1 << s)) === 0 || (slots & (1 << s)) !== 0 || s === r.mySlot) continue;
+      deps.sound?.('leave', s);
+      const gone = prev?.members.find((m) => m.slot === s);
+      note = t('online.room.left', { name: memberName(gone ?? { slot: s, name: '' }) });
+      rebuild();
     }
   }
 
@@ -690,6 +798,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
         note = '';
         go('home', 'join');
       } else if (a === ONLINE_ACTION.type) startTyping('code');
+      else if (a === ONLINE_ACTION.name) startTyping('name');
       else if (a === ONLINE_ACTION.go) joinRoom();
     } else if (page === 'status') {
       if (a === ONLINE_ACTION.update && updateReady) {
@@ -725,14 +834,26 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       // Voltar não sai da sala (o host fecharia para todos sem querer): o foco vai para o Sair da sala.
       if (nav.back) menu.focus('leave');
       else if (a === ONLINE_ACTION.leave) closeRoom(null);
+      else if (a === ONLINE_ACTION.name) startTyping('name');
       else if (a === ONLINE_ACTION.team) {
         team = stepTeam(team, nav.delta === 0 ? 1 : nav.delta, teamCountOf(r));
         setChoice();
       } else if (a === ONLINE_ACTION.copy) {
-        void r.copyLink().then((ok) => {
-          note = ok ? t('online.room.copied') : t('online.room.copyFailed', { code: r.code });
-          rebuild();
-        });
+        const copy = (): void =>
+          void r.copyLink().then((ok) => {
+            note = ok ? t('online.room.copied') : t('online.room.copyFailed', { code: r.code });
+            rebuild();
+          });
+        // M13 (Q2): no celular, a folha de compartilhar do sistema (recusada, copia; fechada, nada).
+        if (r.canShare === true && r.shareLink) {
+          void r.shareLink().then((result) => {
+            if (result === 'failed') copy();
+            else if (result === 'shared') {
+              note = t('online.room.shared');
+              rebuild();
+            }
+          });
+        } else copy();
       } else if (r.role === 'host') {
         if (a === ONLINE_ACTION.start) startMatch(r);
         else if (a === ONLINE_ACTION.lock) r.setLocked(!(r.view?.locked ?? false));
@@ -761,7 +882,14 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       else go('home', 'create');
     },
     tick(): void {
-      room?.update();
+      const r = room;
+      if (r === null) return;
+      r.update();
+      // M13 (Q2): quem entra e sai (o som e a linha) e a rede da sala (só com a sala na tela).
+      if (room === r) {
+        noticeMembers(r);
+        if (page === 'room' && !inMatch) checkNet(r);
+      }
     },
     frame(input, raw, ui, list): void {
       follow();

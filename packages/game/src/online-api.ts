@@ -27,6 +27,57 @@ export interface OnlineNetStats {
   /** Amigo: reconciliações da predição e as que erraram mais de 10 cm (0 no host). */
   readonly reconciles: number;
   readonly mispredicts: number;
+  /**
+   * M13 (Q2), amigo: o ping (ms; a entrada saindo até o snapshot que diz que o host a usou, suavizado); -1 no host ou
+   * antes da 1ª medida. Ausente = o mesmo que -1.
+   */
+  readonly pingMs?: number;
+}
+
+/**
+ * M13 (Q2): a partida online só anda quando cada amigo carregou (a 1ª entrada dele chegou), por no máximo isto (s):
+ * quem carrega devagar não fica 3 s atrás de todo mundo na largada, e quem travou no loading não segura a sala.
+ */
+export const ONLINE_LOAD_WAIT_S = 15;
+/** M13 (Q2): acima disto (ms) a HUD do amigo mostra o sinal fraco. */
+export const WEAK_PING_MS = 200;
+
+/**
+ * M13 (Q2): a espera do host pelos amigos que ainda carregam. `step` 1x por quadro com o controlador que ainda falta
+ * (-1 = todos prontos); devolve `true` quando a partida pode andar. Depois de liberar (todos prontos ou o teto), não
+ * prende mais (um amigo que cai e volta no meio não para a partida).
+ */
+export interface LoadGate {
+  readonly open: boolean;
+  /** O controlador esperado agora (-1 = ninguém). */
+  readonly waiting: number;
+  step(dt: number, waiting: number): boolean;
+}
+
+export function createLoadGate(limitS = ONLINE_LOAD_WAIT_S): LoadGate {
+  let open = false;
+  let waited = 0;
+  let current = -1;
+  return {
+    get open() {
+      return open;
+    },
+    get waiting() {
+      return current;
+    },
+    step(dt, waiting) {
+      if (open) return true;
+      if (waiting < 0 || waited >= limitS) {
+        open = true;
+        current = -1;
+        return true;
+      }
+      // O quadro longo (a aba que voltou) não come a espera de uma vez.
+      waited += Math.min(Math.max(0, dt), 0.1);
+      current = waiting;
+      return false;
+    },
+  };
 }
 
 /** O lado do host numa partida: a sim é a dele, os amigos mandam entradas e recebem o estado. */
@@ -48,6 +99,11 @@ export interface OnlineHostLink {
   takeControl(out: number[]): number;
   /** M5 (fase 5a): o host foi para segundo plano (`true`) ou voltou: os amigos ficam sabendo na hora. */
   setAway(away: boolean): void;
+  /**
+   * M13 (Q2): os controladores dos amigos cuja 1ª entrada ainda não chegou (a cena deles ainda carrega), em `out`;
+   * devolve quantos. Ausente = ninguém a esperar.
+   */
+  loading?(out: number[]): number;
   /** M5 (fase 7a): os números da rede (vivos: o mesmo objeto, lido quando quiser). */
   readonly stats: OnlineNetStats;
   dispose(): void;
@@ -148,9 +204,32 @@ export function onlineRecipe(recipe: MatchRecipe, teams: readonly number[]): Sea
 // repartidor); o `game` só conhece estes tipos. Nada aqui existe no Switch (#1).
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Por que a sala acabou (ou nem abriu). */
+/**
+ * Por que a sala acabou (ou nem abriu). M13 (Q2): `busy` = a sala seguiu jogando pelo prazo inteiro da espera
+ * (`ROOM_BUSY_WAIT_MS`).
+ */
 export type OnlineRoomEnd =
-  'full' | 'locked' | 'update-self' | 'update-friend' | 'mismatch' | 'kicked' | 'host-left' | 'not-found' | 'network';
+  | 'full'
+  | 'locked'
+  | 'update-self'
+  | 'update-friend'
+  | 'mismatch'
+  | 'kicked'
+  | 'host-left'
+  | 'not-found'
+  | 'network'
+  | 'busy';
+
+/** M13 (Q2): a sala no meio de uma partida: o amigo tenta entrar de novo a cada tanto, até este prazo (ms). */
+export const ROOM_BUSY_RETRY_MS = 3000;
+export const ROOM_BUSY_WAIT_MS = 180_000;
+
+/** M13 (Q2): a rede da sala vista da tela (os relays abertos agora). */
+export interface OnlineRoomHealth {
+  /** Relays abertos e quantos a página conhece (0 de 0 = ainda abrindo). */
+  readonly relaysOpen: number;
+  readonly relaysTotal: number;
+}
 
 /** O que cada um escolhe na sala. `team` -1 = tanto faz (o host distribui). */
 export interface OnlineRoomChoice {
@@ -190,8 +269,11 @@ export interface OnlineMatchStart {
   readonly session: OnlineSession;
 }
 
-/** M5 (fase 5b): `reconnecting` = a conexão com o host caiu e o amigo tenta voltar (20 s), no mesmo código. */
-export type OnlineRoomStatus = 'connecting' | 'reconnecting' | 'lobby' | 'playing' | 'ended';
+/**
+ * M5 (fase 5b): `reconnecting` = a conexão com o host caiu e o amigo tenta voltar (20 s), no mesmo código. M13 (Q2):
+ * `busy` = a sala está no meio de uma partida; o amigo tenta de novo a cada `ROOM_BUSY_RETRY_MS` até ela acabar.
+ */
+export type OnlineRoomStatus = 'connecting' | 'reconnecting' | 'busy' | 'lobby' | 'playing' | 'ended';
 
 export interface OnlineRoom {
   readonly role: 'host' | 'client';
@@ -234,6 +316,18 @@ export interface OnlineRoom {
   reopen(): void;
   /** Copia o link da sala (`#sala=XXXXX`); `false` se a área de transferência recusou. */
   copyLink(): Promise<boolean>;
+  /**
+   * M13 (Q2): o aparelho tem a folha de compartilhar do sistema (o celular): a sala mostra "Compartilhar link" no lugar
+   * do "Copiar link". Ausente = não.
+   */
+  readonly canShare?: boolean;
+  /**
+   * M13 (Q2): abre a folha de compartilhar com o link; `shared` = mandou, `cancelled` = o jogador fechou, `failed` = o
+   * sistema recusou (a tela copia no lugar). Ausente = sem a folha.
+   */
+  shareLink?(): Promise<'shared' | 'cancelled' | 'failed'>;
+  /** M13 (Q2): a rede da sala agora (a linha da conexão na tela). Ausente = sem a linha. */
+  health?(): OnlineRoomHealth;
   /** Sai da sala (o host a fecha para todos) e solta a conexão. */
   leave(): void;
   /**

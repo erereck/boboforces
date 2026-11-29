@@ -24,7 +24,9 @@ export interface NetConfig {
 /**
  * Os relays que o FutBobo mediu em 01/11/2026: 4 rodadas de ida e volta de um evento efêmero no formato do Trystero e
  * uma rajada de 12 eventos, sem AUTH, operadores e hospedagens diferentes (`relay.layer.systems` ficou de fora: bane o
- * IP depois de ~7 eventos, e num CGNAT o IP é de muita gente).
+ * IP depois de ~7 eventos, e num CGNAT o IP é de muita gente). M13 (Q2, 28/11/2026): fora `0x-nostr-relay.fly.dev`
+ * (o nome não resolve) e `nostr-pub.wellorder.net` (503, o WebSocket não abre); os 9 que ficaram abriram e devolveram
+ * 3 de 3 eventos efêmeros (kinds 21234, 25555, 29001) em 130 a 410 ms (o `relay.primal.net` em até 3,7 s).
  */
 export const DEFAULT_NET_CONFIG: NetConfig = {
   version: 1,
@@ -36,10 +38,8 @@ export const DEFAULT_NET_CONFIG: NetConfig = {
     'wss://nostr.rblb.it',
     'wss://relay.agentry.com',
     'wss://relay.piazza.today',
-    'wss://0x-nostr-relay.fly.dev',
     'wss://relay.ditto.pub',
     'wss://relay.grigic.org',
-    'wss://nostr-pub.wellorder.net',
     'wss://relay.primal.net',
   ],
   iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }],

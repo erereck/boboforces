@@ -14,7 +14,7 @@ import { testListScreen, titleScreen, type TitleExtraItem } from './screens/titl
 import { STRINGS_PT_BR, type StringKey } from './strings.pt-BR.ts';
 import { STRINGS_EXTRA_PT_BR } from './strings-extra.pt-BR.ts';
 import { STRINGS_ONLINE_PT_BR } from './strings-online.pt-BR.ts';
-import { STRINGS_SWITCH_PT_BR } from './strings-switch.pt-BR.ts';
+import { STRINGS_SWITCH_BUTTONS_PT_BR, STRINGS_SWITCH_PT_BR } from './strings-switch.pt-BR.ts';
 import {
   ONLINE_ROOM,
   onlineHomeScreen,
@@ -96,6 +96,8 @@ describe('atlas em uso: fontes, licença e métricas', () => {
       ...Object.values(STRINGS_ONLINE_PT_BR),
       // M9 (fase 0): e a do Switch.
       ...Object.values(STRINGS_SWITCH_PT_BR),
+      // M13 (Q2): e as letras da Nintendo do Switch.
+      ...Object.values(STRINGS_SWITCH_BUTTONS_PT_BR),
     ] as string[]) {
       // O ™ não está no atlas: o drawText o compõe com T e M, que precisam estar nas duas fontes.
       // A quebra de linha separa as linhas de um parágrafo (a tela do aviso as desenha uma a uma): não é glifo.
@@ -775,12 +777,17 @@ describe('estouro de texto com o atlas real', () => {
         team,
         locked: true,
         note: t('online.room.copyFailed', { code: 'WWWWW' }),
+        // M13 (Q2): o "Seu nome" com o nome mais largo, o compartilhar do celular e a linha da rede.
+        name: wide,
+        share: true,
+        net: { text: t('online.room.netOpening'), down: false },
       });
     const screens: UiNode[] = [
       onlinePrivacyScreen.build({}),
       onlineHomeScreen.build({ name: wide, note: t('online.end.updateFriend') }),
       onlineJoinScreen.build({ code: 'AB3', length: 5, ready: false, note: t('online.join.invalid') }),
-      onlineJoinScreen.build({ code: 'AB3CD', length: 5, ready: true, note: '' }),
+      onlineJoinScreen.build({ code: 'AB3CD', length: 5, ready: true, note: '', name: wide }),
+      onlineStatusScreen.build({ message: t('online.status.playing', { code: 'WWWWW' }), busy: true }),
       onlineStatusScreen.build({ message: t('online.end.notFound'), busy: false }),
       onlineStatusScreen.build({ message: t('online.status.joining', { code: 'WWWWW' }), busy: true }),
       // M5 (fase 5c): versão antiga, com a linha da procura e o Atualizar.

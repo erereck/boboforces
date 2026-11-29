@@ -124,6 +124,117 @@ describe('a partida online na cena, pela rede de mentira (M5 fase 4b)', () => {
   });
 });
 
+describe('a partida espera todos carregarem (M13 Q2), pela rede de mentira', () => {
+  function pair(seed: number, latencyMs = 40) {
+    const { map } = buildSyntheticConstruto();
+    const loop = net.createLoopback({ seed, latencyMs, jitterMs: 5, loss: 0 });
+    const placed = onlineRecipe(base, [0, 1]);
+    const start: net.LobbyStart = {
+      recipe: placed.recipe,
+      seed: 7,
+      members: [
+        { slot: 0, name: 'Host', team: 0, bobo: null, ready: true, controller: placed.controllers[0]! },
+        { slot: 1, name: 'Bia', team: 1, bobo: null, ready: true, controller: placed.controllers[1]! },
+      ],
+    };
+    const common = { net, start, snapshotHz: 30, isClosed: () => false, takeLeftSlots: () => [] } as const;
+    const host = createSceneDriver(
+      { recipe: { ...placed.recipe, seed: 7 }, map, humans: 2, writeHumanFrame: () => undefined },
+      createOnlineSession({
+        ...common,
+        role: 'host',
+        endpoint: loop.endpoint(0),
+        mySlot: 0,
+        peerOfSlot: (slot) => (slot === 1 ? 1 : -1),
+        hostPeer: -1,
+        welcome: null,
+      }),
+    );
+    const client = createSceneDriver(
+      { recipe: { ...placed.recipe, seed: 7 }, map, humans: 2, writeHumanFrame: () => undefined },
+      createOnlineSession({
+        ...common,
+        role: 'client',
+        endpoint: loop.endpoint(1),
+        mySlot: 1,
+        peerOfSlot: () => -1,
+        hostPeer: 0,
+        welcome: { slot: 1, hz: 60, snapshotHz: 30 },
+      }),
+    );
+    return { loop, host, client, friend: placed.controllers[1]! };
+  }
+
+  it('o host não anda até a 1ª entrada do amigo; o amigo vê "esperando o host" até o 1º snapshot', () => {
+    const { loop, host, client, friend } = pair(31);
+    // O amigo ainda carregando (a cena dele não roda): 2 s e a partida do host parada, esperando por ele.
+    for (let i = 0; i < 120; i++) {
+      loop.advance(1000 / 60);
+      host.update(1 / 60);
+    }
+    expect(host.sim.tick).toBe(0);
+    expect(host.waitingFor).toBe(friend);
+    expect(client.waitingHost).toBe(true);
+    // Carregou: as entradas chegam e o host anda; o 1º snapshot tira o "esperando o host".
+    for (let i = 0; i < 30; i++) {
+      loop.advance(1000 / 60);
+      host.update(1 / 60);
+      client.update(1 / 60);
+    }
+    expect(host.waitingFor).toBe(-1);
+    expect(host.sim.tick).toBeGreaterThan(15);
+    expect(client.waitingHost).toBe(false);
+    // M13 (Q2): o ping do amigo sai da entrada que o host usou (40 ms cada lado, mais a fila e o snapshot).
+    const ping = client.net!.pingMs ?? -1;
+    expect(ping).toBeGreaterThan(70);
+    expect(ping).toBeLessThan(250);
+    host.dispose();
+    client.dispose();
+  });
+
+  it('quem não carrega em 15 s não segura a sala: um bot joga por ele até a 1ª entrada', () => {
+    const { loop, host, client, friend } = pair(32);
+    for (let i = 0; i < 14 * 60; i++) {
+      loop.advance(1000 / 60);
+      host.update(1 / 60);
+    }
+    expect(host.sim.tick).toBe(0);
+    const e = host.sim.controllerEntity(friend) & 0xffff;
+    const at = (): [number, number] => [host.sim.view().position[e * 3]!, host.sim.view().position[e * 3 + 2]!];
+    const [x0, z0] = at();
+    for (let i = 0; i < 6 * 60; i++) {
+      loop.advance(1000 / 60);
+      host.update(1 / 60);
+    }
+    expect(host.waitingFor).toBe(-1);
+    expect(host.sim.tick).toBeGreaterThan(30);
+    // Revisão: o boneco dele não fica parado no nascer (o bot anda com ele).
+    const [x1, z1] = at();
+    expect(Math.hypot(x1 - x0, z1 - z0)).toBeGreaterThan(0.5);
+    // Carregou: as entradas chegam e a partida segue (a vaga volta para ele).
+    for (let i = 0; i < 60; i++) {
+      loop.advance(1000 / 60);
+      host.update(1 / 60);
+      client.update(1 / 60);
+    }
+    expect(client.waitingHost).toBe(false);
+    host.dispose();
+    client.dispose();
+  });
+
+  it('o ping segue com mais de 1 s de ida e volta (revisão)', () => {
+    const { loop, host, client } = pair(33, 700);
+    for (let i = 0; i < 5 * 60; i++) {
+      loop.advance(1000 / 60);
+      host.update(1 / 60);
+      client.update(1 / 60);
+    }
+    expect(client.net!.pingMs ?? -1).toBeGreaterThan(1300);
+    host.dispose();
+    client.dispose();
+  });
+});
+
 describe('o AFK pela rede de mentira (M5 fase 5a)', () => {
   it('60 s com a entrada parada e um bot assume; o primeiro passo devolve a vaga', () => {
     const { map } = buildSyntheticConstruto();

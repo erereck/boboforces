@@ -50,6 +50,8 @@ export const STRINGS_PT_BR = {
   'couch.device.touch': 'Toque',
   'couch.match': 'Partida',
   'couch.start': 'Começar',
+  // M13 (Q2): o Joy-Con sozinho apertou A no sofá (ou na partida): avisa em vez de sentar (decisão #32).
+  'couch.joyConSingle': 'Joy-Con sozinho não entra: junte o par',
   // M4 (fase 1): o lobby da LOCAL EDITION (a casa do Switch).
   'lobby.pitch': 'Aperte A para entrar: até 4 no sofá, cada um com o seu controle.',
   'lobby.quitArmed': 'Aperte Sair de novo para fechar o jogo.',

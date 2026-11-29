@@ -58,8 +58,10 @@ import {
  * M10 (fase 7): 13, o evento `projectile` ganhou a ação `stick` (o virote da besta cravado; o campo passa a 2 bits).
  * M11 (fase 4, revisão): 14, o grupo de entidade `rules` (a máscara das armas de cada um, que o dono muda no host).
  * M12 (fase 6): 15, o estado de movimento do dono (`priv`) ganhou o agachar guardado do deslize no pouso.
+ * M13 (Q2): 16, a recusa ganhou o motivo `playing` (a sala está no meio de uma partida: o amigo tenta de novo até ela
+ * acabar, em vez de ouvir "trancada").
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /** Teto de uma mensagem (tecnico.md §13.2): um snapshot maior vai em partes, por prioridade de entidade. */
 export const MAX_MESSAGE_BYTES = 1100;
@@ -262,7 +264,7 @@ export function checkHello(local: NetHello, remote: NetHello): HelloVerdict {
 }
 
 /** Motivo de recusa do host (`MSG.reject`). Valor novo entra no fim. */
-export const REJECT_REASON = { version: 1, full: 2, locked: 3, kicked: 4 } as const;
+export const REJECT_REASON = { version: 1, full: 2, locked: 3, kicked: 4, playing: 5 } as const;
 export type RejectReason = (typeof REJECT_REASON)[keyof typeof REJECT_REASON];
 
 /** Resposta do host ao hello: o controlador (slot) do cliente e o ritmo da partida. */

@@ -13,18 +13,28 @@ export type TextParams = Readonly<Record<string, string | number>>;
  * menu só cita as que desenha depois do registro (o `size-check` confere, `tools/size-check/src/strings-check.ts`).
  */
 const extraStrings: Record<string, string> = {};
+/**
+ * M13 (Q2): as trocas de uma plataforma (o Switch: as letras da Nintendo nas dicas e nos nomes dos botões), que passam
+ * na frente de todas as tabelas (a do menu inclusive, e as que se registram depois).
+ */
+const overrideStrings: Record<string, string> = {};
 
 export function registerStrings(table: Readonly<Record<string, string>>): void {
   Object.assign(extraStrings, table);
 }
 
+/** M13 (Q2): registra trocas que valem por cima de qualquer tabela (a casca do Switch, no boot). */
+export function registerStringOverrides(table: Readonly<Record<string, string>>): void {
+  Object.assign(overrideStrings, table);
+}
+
 /** M9 (fase 0): a chave existe na tabela do menu ou numa tabela já registrada (o contorno das chaves do Switch). */
 export function hasString(key: string): boolean {
-  return key in STRINGS_PT_BR || key in extraStrings;
+  return key in STRINGS_PT_BR || key in extraStrings || key in overrideStrings;
 }
 
 function templateOf(key: StringKey): string {
-  return (STRINGS_PT_BR as Readonly<Record<string, string>>)[key] ?? extraStrings[key] ?? key;
+  return overrideStrings[key] ?? (STRINGS_PT_BR as Readonly<Record<string, string>>)[key] ?? extraStrings[key] ?? key;
 }
 
 /** Inteiro com separador de milhar: 1234567 → "1.234.567". */

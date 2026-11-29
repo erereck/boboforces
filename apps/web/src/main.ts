@@ -161,7 +161,8 @@ function start(
   if (!bench && !switchTitle) {
     window.addEventListener('hashchange', () => {
       const next = window.location.hash;
-      if (!/(^#|&)(bot|p)=/.test(next)) return;
+      // M13 (Q2): também o link de uma sala (`#sala=`): o Entrar abre com o código, no título ou no Online.
+      if (!/(^#|&)(bot|p)=/.test(next) && !/(^#|&)sala=/i.test(next)) return;
       history.replaceState(null, '', window.location.pathname + window.location.search);
       game.receiveLink(next);
     });

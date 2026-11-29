@@ -115,6 +115,11 @@ export interface NetHost {
   inputOf(peer: number): RemoteInputBuffer | null;
   /** M5 (fase 5a): quantas entradas de verdade chegaram do amigo do controlador `slot` (-1 = nenhum amigo nele). */
   activity(slot: number): number;
+  /**
+   * M13 (Q2): quantas entradas (paradas ou não) chegaram do amigo do controlador `slot` (-1 = nenhum amigo nele). A
+   * 1ª diz que a cena dele carregou: o host espera por ela para começar a partida.
+   */
+  received(slot: number): number;
   /** M5 (fase 5a): avisa os amigos que o host foi para segundo plano (`true`) ou voltou, pelo canal confiável. */
   setAway(away: boolean): void;
 }
@@ -198,6 +203,10 @@ export function createNetHost(config: NetHostConfig): NetHost {
     },
     activity(slot): number {
       for (const c of clients) if (c.slot === slot) return c.input.activeReceived;
+      return -1;
+    },
+    received(slot): number {
+      for (const c of clients) if (c.slot === slot) return c.input.stats.received;
       return -1;
     },
     setAway(away): void {

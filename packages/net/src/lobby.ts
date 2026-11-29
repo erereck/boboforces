@@ -430,7 +430,8 @@ export function createLobbyHost(config: LobbyHostConfig): LobbyHost {
         return;
       }
     } else if (slot < 0 && (locked || started)) {
-      writeReject(reply, REJECT_REASON.locked, hello);
+      // M13 (Q2): trancada fica trancada; jogando, o amigo espera a partida acabar (tenta de novo sozinho).
+      writeReject(reply, locked ? REJECT_REASON.locked : REJECT_REASON.playing, hello);
     } else {
       let s = slot;
       if (s < 0) {
@@ -576,10 +577,18 @@ export interface LobbyClient {
   readonly welcome: NetWelcome | null;
   readonly state: LobbyState | null;
   readonly start: LobbyStart | null;
-  /** Por que o host recusou: sala cheia, travada, quem já foi tirado dela ou o veredito de versão deste lado. */
-  readonly rejection: HelloVerdict | 'full' | 'locked' | 'kicked' | null;
+  /**
+   * Por que o host recusou: sala cheia, travada, quem já foi tirado dela, a sala no meio de uma partida (M13) ou o
+   * veredito de versão deste lado.
+   */
+  readonly rejection: HelloVerdict | 'full' | 'locked' | 'kicked' | 'playing' | null;
   /** M5 (fase 5b): o host fechou a sala de propósito (`closed` sem isto = a conexão caiu). */
   readonly hostClosed: boolean;
+  /**
+   * M13 (Q2, revisão): depois da recusa, pede de novo pela MESMA conexão (o oi outra vez a quem recusou): a sala que
+   * estava jogando responde de novo, sem par WebRTC novo nem eventos nos relays. `false` = não há recusa para refazer.
+   */
+  retry(): boolean;
   /** Um amigo apareceu na sala: manda o oi (só o host responde). */
   addPeer(peer: number): void;
   /** Um amigo saiu; se foi o host, a sala acabou ("host saiu = fim"). */
@@ -603,6 +612,8 @@ export function createLobbyClient(config: LobbyClientConfig): LobbyClient {
   let state: LobbyState | null = null;
   let start: LobbyStart | null = null;
   let rejection: LobbyClient['rejection'] = null;
+  /** M13 (Q2, revisão): quem recusou (o host), para o `retry` pedir de novo a ele; -1 = ninguém. */
+  let rejectedBy = -1;
   let choice = config.choice;
   let changed = false;
 
@@ -634,8 +645,11 @@ export function createLobbyClient(config: LobbyClientConfig): LobbyClient {
             ? 'locked'
             : r.reason === REJECT_REASON.kicked
               ? 'kicked'
-              : checkHello(hello, r.host);
+              : r.reason === REJECT_REASON.playing
+                ? 'playing'
+                : checkHello(hello, r.host);
       status = 'rejected';
+      rejectedBy = from;
       changed = true;
       return;
     }
@@ -696,6 +710,15 @@ export function createLobbyClient(config: LobbyClientConfig): LobbyClient {
       out.reset();
       writeHello(out, hello);
       endpoint.send(peer, 'reliable', out.bytes());
+    },
+    retry(): boolean {
+      if (status !== 'rejected' || rejectedBy < 0) return false;
+      status = 'connecting';
+      rejection = null;
+      out.reset();
+      writeHello(out, hello);
+      endpoint.send(rejectedBy, 'reliable', out.bytes());
+      return true;
     },
     removePeer(peer): void {
       if (peer !== host || status === 'closed') return;

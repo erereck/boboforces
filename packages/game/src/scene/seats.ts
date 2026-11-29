@@ -14,6 +14,21 @@ export interface LocalSeat {
    * 3): no Sandbox, o k-ésimo time depois do do P1 (dando a volta).
    */
   readonly side: number;
+  /**
+   * M13 (Q2): o número do jogador (0 = P1 … 3 = P4): o nome no feed, a cor, o símbolo e o ajuste do sofá seguem ele, e
+   * não a ordem dos assentos (o P3 com o P2 vago continua P3). Ausente = a posição na lista.
+   */
+  readonly player?: number;
+}
+
+/** M13 (Q2): o assento como a partida termina (`Scene.couchSeats`): o sofá lembra quem jogou e com que controle. */
+export interface EndSeat {
+  readonly device: DeviceBinding;
+  /** O lado no sofá (o k-ésimo time depois do do P1; 0 = com ele). */
+  readonly side: number;
+  readonly player: number;
+  /** O id do controle (reconhece a volta em outro índice); `''` = ainda não visto ou não é controle. */
+  readonly padId: string;
 }
 
 export interface SeatedRecipe {

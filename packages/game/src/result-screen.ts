@@ -64,6 +64,8 @@ export interface ResultScreenData {
   readonly record?: 'kills' | 'streak' | 'both';
   /** M5 (fase 4c): partida online: embaixo, só Voltar à sala (a próxima partida é o host quem escolhe, na sala). */
   readonly online?: boolean;
+  /** M13 (Q2): o amigo online volta sozinho: "Voltando à sala em 20 s" embaixo do botão; ausente = sem a linha. */
+  readonly onlineReturn?: string;
   /**
    * M7 (fase 9): o Aquário só assistido: sem o Nêmesis, o Freguês e os seus números (ninguém jogou). Com `scoreLine`
    * vazio, sem a linha do placar (o FFA e o Royale, em que o "0 × 0" não diz nada).
@@ -104,14 +106,21 @@ function button(id: string, key: StringKey, action: string, extra: Partial<UiNod
   } as UiNode;
 }
 
-/** M5 (fase 4c): a fileira de baixo do resultado de uma partida online. */
-function onlineActions(locked = false): UiNode {
+/**
+ * M5 (fase 4c): a fileira de baixo do resultado de uma partida online. M13 (Q2): `back` = a linha "Voltando à sala em
+ * 20 s" ao lado do botão (o amigo volta sozinho).
+ */
+function onlineActions(locked = false, back = ''): UiNode {
   return {
     kind: 'row',
     id: 'actions',
     gap: 12,
+    align: 'center',
     children: [
       button('quit', 'result.backToRoom', RESULT_ACTION.quit, { variant: 'primary', autofocus: true }, locked),
+      ...(back !== ''
+        ? [{ kind: 'text', id: 'backIn', text: { literal: back }, style: 'caption', color: COLORS.textoBaixo }]
+        : []),
     ],
   } as UiNode;
 }
@@ -236,7 +245,7 @@ export const resultScreen: Screen<ResultScreenData> = {
               : []),
             { kind: 'box', height: 10 },
             ...(d.online === true
-              ? [onlineActions(lock)]
+              ? [onlineActions(lock, d.onlineReturn)]
               : [
                   {
                     kind: 'row',
@@ -319,6 +328,8 @@ export interface ZombiesResultData {
   readonly presetSaved?: boolean;
   /** M5 (fase 4c): partida online: só Voltar à sala. */
   readonly online?: boolean;
+  /** M13 (Q2): ver `ResultScreenData.onlineReturn`. */
+  readonly onlineReturn?: string;
   /** M12 (fase 2): os botões travados e esmaecidos nos primeiros ~0,5 s (como no `ResultScreenData`). */
   readonly locked?: boolean;
 }
@@ -412,7 +423,7 @@ export const zombiesResultScreen: Screen<ZombiesResultData> = {
             ...rows,
             { kind: 'box', height: 10 },
             d.online === true
-              ? onlineActions(lock)
+              ? onlineActions(lock, d.onlineReturn)
               : {
                   kind: 'row',
                   id: 'actions',

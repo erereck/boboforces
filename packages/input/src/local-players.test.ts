@@ -80,6 +80,39 @@ describe('jogadores locais (até 4)', () => {
     expect(lp.count).toBe(0);
   });
 
+  it('M13 (Q2): place põe no número do jogador (o P3 fica P3 com o P2 vago) e tira o dispositivo do slot antigo', () => {
+    const lp = createLocalPlayers();
+    expect(lp.place(0, { kind: 'keyboardMouse' })).toBe(true);
+    expect(lp.place(2, { kind: 'gamepad', index: 1 }, 'pad-b')).toBe(true);
+    expect(lp.slots[1]!.device).toBeNull();
+    expect(lp.slots[2]!.device).toEqual({ kind: 'gamepad', index: 1 });
+    expect(lp.slots[2]!.padId).toBe('pad-b');
+    expect(lp.count).toBe(2);
+    // O mesmo controle em outro número: sai do de antes.
+    lp.place(3, { kind: 'gamepad', index: 1 }, 'pad-b');
+    expect(lp.slots[2]!.device).toBeNull();
+    expect(lp.slotOf({ kind: 'gamepad', index: 1 })).toBe(3);
+    expect(lp.place(4, { kind: 'touch' })).toBe(false);
+  });
+
+  it('M13 (Q2): o Joy-Con sozinho não senta: o índice dele sai em refusedPad (só no aperto)', () => {
+    const raw = createRawInputState();
+    const lp = createLocalPlayers();
+    connect(raw, 0, 'joycon-l');
+    raw.gamepads[0]!.kind = 'joyConSingle';
+    raw.gamepads[0]!.buttons[PAD_BUTTON.faceDown] = 1;
+    expect(lp.update(raw, true)).toBe(-1);
+    expect(lp.refusedPad).toBe(0);
+    expect(lp.count).toBe(0);
+    expect(lp.update(raw, true)).toBe(-1);
+    expect(lp.refusedPad).toBe(-1);
+    // Juntou o par: o mesmo índice agora é um controle completo e entra.
+    raw.gamepads[0]!.buttons[PAD_BUTTON.faceDown] = 0;
+    raw.gamepads[0]!.kind = 'joyConPair';
+    lp.update(raw, true);
+    expect(tapA(lp, raw, 0)).toBe(0);
+  });
+
   it('toque entra como um slot', () => {
     const raw = createRawInputState();
     const lp = createLocalPlayers();

@@ -265,7 +265,20 @@ import {
 } from '@boboforces/ui';
 import { CELLS_PER_METER, isCellSolid, sampleLightGrid } from '@boboforces/world';
 import { soloViewMode } from '../maps.ts';
-import { seatRecipe, type LocalSeat } from './seats.ts';
+import { seatRecipe, type EndSeat, type LocalSeat } from './seats.ts';
+import {
+  drawJoinHold,
+  drawSeatBadge,
+  drawWeakSignal,
+  endSeats,
+  freeSeatNumber,
+  joinHoldProgress,
+  nameSeats,
+  seatName,
+  seatNumbers,
+  switchFaceLetter,
+  type SeatAtEnd,
+} from './couch-seats.ts';
 import { createAimAssistState, findAimAssist, steerAim, type AimAssistState } from './aim-assist.ts';
 import { switchedSlot } from './switch-slot.ts';
 import { approachScale, cameraInsideBody } from './body-scale.ts';
@@ -422,7 +435,7 @@ import { createSamples } from './stats.ts';
 import { cleanTypedName } from '../names.ts';
 import { teamColorTable } from '../team-colors.ts';
 import { teamName } from '../team-names.ts';
-import { HOST_AWAY_END_S, waitsForHost, type OnlineNetStats } from '../online-api.ts';
+import { HOST_AWAY_END_S, waitsForHost, WEAK_PING_MS, type OnlineNetStats } from '../online-api.ts';
 import { createMatchSound } from './sound.ts';
 import { createZombieMusic } from './zombie-music.ts';
 import { buildMinimapPlan, drawMinimap, type MinimapPlan } from './minimap.ts';
@@ -1004,6 +1017,8 @@ export interface ConstrutoMatch {
   /** M2 (fase 5e): ver `Scene.trainingReport` e `Scene.nemesisBot`. */
   trainingReport(): TrainingReport | null;
   nemesisBot(): BotDocument | null;
+  /** M13 (Q2): ver `Scene.couchSeats`. */
+  couchSeats(): readonly EndSeat[] | null;
   frame(
     dt: number,
     raw: Readonly<RawInputState>,
@@ -1142,13 +1157,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       invertY: c.invertY,
     };
   };
+  /**
+   * O número de jogador de cada assento (0 = P1): quem entra no meio pega o menor livre. M13 (Q2): o que o sofá mandou
+   * (`LocalSeat.player`): o P3 com o P2 vago continua P3 (a cor, o símbolo, o nome e o ajuste dele).
+   */
+  const seatNum: number[] = seatNumbers(seats, seatCtrl.length);
   const extras: InputMapper[] = seats
     .slice(1)
-    .map((s, i) => createInputMapper(s.device, seatProfile(i + 1, s.device.kind)));
+    .map((s, i) => createInputMapper(s.device, seatProfile(seatNum[i + 1] ?? i + 1, s.device.kind)));
   const extraDevices: DeviceBinding[] = seats.slice(1).map((s) => s.device);
   const extraAssists = extras.map(() => createAimAssistState());
-  /** O número de jogador de cada assento (0 = P1): quem entra no meio pega o menor livre. */
-  const seatNum: number[] = seatCtrl.map((_, k) => k);
   /** Id do controle de cada assento (para achar o mesmo controle se ele voltar em outro índice); '' = ainda não visto. */
   const seatPadId: string[] = seatCtrl.map(() => '');
   /** O assento cujo controle caiu (-1 = nenhum) e o que pausou (0 = o P1). */
@@ -1216,7 +1234,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const clean = name === undefined ? '' : cleanTypedName(name, 16).trim();
       if (clean !== '' && c < humans) names[c] = clean;
     });
-  }
+  } else nameSeats(names, seatCtrl, seatNum);
+  // M13 (Q2): ↑ no sofá, o nome pelo número do assento (o controlador segue o time: o P2 "Contra" virava "P3").
   /**
    * M9 (fase 5): as Ferramentas do Dono (só no Sandbox): a reserva de bots dormentes. Offline, 8 no teto de bots do
    * aparelho (AH7); online, a que o host mandou no começo (a sim do amigo tem que ser a do host). Os bots da reserva
@@ -1695,6 +1714,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     reloadKey[s] = src !== undefined ? bindingLabel(src) : '';
     reloadGlyph[s] =
       src !== undefined && src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
+    // M13 (Q2): no Switch, a letra da Nintendo na tecla no lugar da cruz genérica.
+    if (reloadGlyph[s]! >= 0 && platform.id === 'switch' && src !== undefined && src.device === 'padButton') {
+      reloadKey[s] = switchFaceLetter(src.button);
+      reloadGlyph[s] = -1;
+    }
   }
   /** Revisão: o indicador de dano olha do bobo da vista (na 3ª pessoa a câmera fica 2,6 m atrás), com o yaw da câmera. */
   const feelCam = { x: 0, z: 0, yaw: 0 };
@@ -1822,6 +1846,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     );
     const countdown = mv.phase === 'warmup' && mv.countdownTicks > 0;
     const rest = zombiesMode && mv.zombieRestTicks > 0 && mv.zombieRestTicks <= 3 * sim.hz;
+    // M13 (Q2): na contagem da tela dividida, cada vista se apresenta (o símbolo grande e o "P2"), por baixo dela.
+    if (countdown && humans > 0 && slots.length >= 2) {
+      const alpha = Math.min(1, mv.countdownTicks / sim.hz / 0.4);
+      for (let s = 0; s < slots.length; s++) {
+        const r = lay.rects[s];
+        if (r) drawSeatBadge(list, fonts?.display ?? null, slots[s]!.seat, r, w, h, alpha);
+      }
+    }
     if (countdown) {
       drawMatchCountdown(list, fonts, mv.countdownTicks / sim.hz, todayLine, w, h, minText, nemesisLine, reduce);
     } else if (rest) {
@@ -1876,12 +1908,35 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   let minimapPlan: MinimapPlan | null = null;
   const minimapLocals: number[] = [];
   const minimapColors: number[] = [];
+  /** M13 (Q2): o símbolo de cada vista no minimapa e as letras dos pontos e sítios. */
+  const minimapIcons: number[] = [];
+  const minimapLetters: readonly string[] = [...t('hud.pointLetters')];
   const zombieLineKey = new Int32Array(7).fill(-2);
   /** M3 (fase 4d): o anúncio do último drop pego (tipo e até quando, em s de relógio da cena). */
   let dropAnnounce = 0;
   let dropAnnounceUntil = 0;
   const trainingNow: TrainingNumbers = { accuracy: -1, headPct: -1, ttkS: -1, kills: 0 };
   let lastTraining = [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
+  /**
+   * M13 (Q2): os assentos do sofá como a partida termina (quem entrou no meio, quem saiu, o controle de agora e o lado
+   * pelo time de agora), para o "De novo" e a volta ao lobby; `null` fora do sofá.
+   */
+  function couchSeats(): readonly EndSeat[] | null {
+    if (!couch || humans === 0) return null;
+    const list: SeatAtEnd[] = [];
+    for (let k = 0; k < seatCtrl.length; k++) {
+      const d = seatDevice(k);
+      if (d === null) continue;
+      // Revisão: o time do boneco na receita (o lado escolhido), não o de agora (na Infection o time muda; e vale para
+      // o assento sem boneco no fim).
+      list.push({ device: d, num: seatNum[k]!, padId: seatPadId[k] ?? '', team: recipeTeamOf(seatCtrl[k]!) });
+    }
+    const p1 = list.find((s) => s.num === 0);
+    // O lado só vale onde o sofá escolhe lado (`couchTeams` do `game`): no Jugg o time muda sozinho, fica o de antes.
+    const sided = !ffa && !zombiesMode && !juggernaut && recipe.mode !== 'training' && recipe.teams.length >= 2;
+    const teams = sided ? recipe.teams.length : 1;
+    return endSeats(list, p1?.team ?? 0, teams, seats);
+  }
   /** M2 (fase 5e): os números do treino para o Testar (a precisão é a dos bots que não são Alvo). */
   function trainingReport(): TrainingReport | null {
     if (!training) return null;
@@ -2046,10 +2101,27 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const layoutKey = new Float64Array(7).fill(-1);
   let layoutVertical = false;
 
-  const far = Math.min(
+  /** M13 (Q2): `let`: quem entra ou sai do sofá no meio muda o perfil das vistas (`refitViewProfile`). */
+  let far = Math.min(
     recipe.match?.viewDistanceM ?? MATCH_DEFAULTS.viewDistanceM,
     bench ? 140 : profile.maxViewDistanceM,
   );
+  let viewProfileId = profile.id;
+  /**
+   * M13 (Q2): o perfil do número de vistas de agora: quem entra ou sai no meio muda a visão e o teto de detritos (o
+   * Switch com 3 vistas não desenha a distância de 1). A receita (os bots) fica como está: a sim não muda no meio.
+   */
+  function refitViewProfile(): void {
+    if (bench || request.online || request.kind !== 'play') return;
+    const next = profileFor(platform.features.profileHint, Math.max(1, slots.length), null);
+    if (next.id === viewProfileId) return;
+    viewProfileId = next.id;
+    far = Math.min(recipe.match?.viewDistanceM ?? MATCH_DEFAULTS.viewDistanceM, next.maxViewDistanceM);
+    env.viewDistanceM = far;
+    panel.viewDistanceM = far;
+    renderer.setDebrisBudget(qualityKnobs(next, effectiveQuality(host.settings.current.video, next.family)).maxDebris);
+    host.log(`[partida] sofá: ${slots.length} vistas, perfil ${next.id} (visão ${far} m)`);
+  }
   // M2 (fase 4f): o campo de visão dos Ajustes (0 = o padrão da plataforma) e o tremor reduzido.
   const fovFromSettings = (): number => host.settings.current.video.fovDeg || defaultFovFor(platform.features);
   let fovDeg = fovFromSettings();
@@ -2978,6 +3050,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     for (let k = 1; k <= extras.length; k++) {
       const c = seatCtrl[k]!;
       slots[k]!.controller = c;
+      // M13 (Q2): a cor e o símbolo da vista são os do número do jogador (o P3 com o P2 vago continua P3).
+      slots[k]!.seat = seatNum[k]!;
       const eh = entityIndex(sim.controllerEntity(c));
       extras[k - 1]!.setAngles(v.yaw[eh]!, 0);
       extras[k - 1]!.setWeapon(v.weapon[eh]!);
@@ -3690,9 +3764,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       if (i < MAX_GAMEPADS) {
         const p = raw.gamepads[i];
         held = p !== undefined && p.connected && (p.buttons[joinButton] ?? 0) >= 0.5 && !seated('gamepad', i);
+        // M13 (Q2): o Joy-Con sozinho não entra (decisão #32): o aviso central, uma vez por aperto.
+        if (held && p!.kind === 'joyConSingle') {
+          if (joinHold[i] === 0) hf.showNotice(matchFeel, joyConText, countdownNow());
+          joinHold[i] = -1;
+          continue;
+        }
       } else held = raw.keys[KEY_ENTER] === 1 && !seated('keyboardMouse', -1);
-      const t = joinHold[i]!;
-      joinHold[i] = !held ? 0 : t < 0 ? t : t + dt;
+      const was = joinHold[i]!;
+      joinHold[i] = !held ? 0 : was < 0 ? was : was + dt;
       if (joinHold[i]! >= JOIN_HOLD_S) {
         joinHold[i] = -1;
         joinMidMatch(i < MAX_GAMEPADS ? pads[i]! : keyboard);
@@ -3700,8 +3780,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
   }
 
-  /** O jogador novo assume um bot do time com menos humanos locais (no FFA, qualquer um) e ganha uma vista. */
-  function joinMidMatch(d: DeviceBinding): void {
+  /**
+   * O bot que um jogador do sofá assume: do time com menos humanos locais (no FFA, qualquer um), de preferência vivo.
+   * M13 (Q2): `onlyTeam` ≥ 0 = só bots desse time (o "Trocar de time" da pausa). -1 = nenhum.
+   */
+  function pickSeatBot(onlyTeam = -1): number {
     const v = sim.view();
     const humansIn = [0, 0, 0, 0];
     for (let k = 0; k < seatCtrl.length; k++) {
@@ -3712,6 +3795,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     let best = Number.POSITIVE_INFINITY;
     for (const s of recipeSlots) {
       if (s.bot === null || seatOf(s.controller) >= 0 || !seatableBot(s.team)) continue;
+      const be0 = entityIndex(sim.controllerEntity(s.controller));
+      if (onlyTeam >= 0 && (be0 >= 0 ? v.team[be0]! : s.team) !== onlyTeam) continue;
       // M9 (fase 3): de preferência um bot vivo; na eliminação do Sandbox, só vivo (quem morreu não volta).
       const be = entityIndex(sim.controllerEntity(s.controller));
       const dead = be < 0 || (v.flags[be]! & ENTITY_FLAG.dead) !== 0;
@@ -3725,12 +3810,83 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         pick = s.controller;
       }
     }
+    return pick;
+  }
+
+  /**
+   * M13 (Q2): o nome do bot no lugar de quem o jogador assumiu (o feed diz "P3" enquanto ele joga; volta ao do bot
+   * quando ele sai ou troca de time).
+   */
+  const seatBotNames = new Map<number, string>();
+  function takeBotName(c: number, num: number): string {
+    const bot = names[c] ?? '?';
+    if (!seatBotNames.has(c)) seatBotNames.set(c, bot);
+    names[c] = seatName(num);
+    return seatBotNames.get(c)!;
+  }
+  function giveBackBotName(c: number): void {
+    const bot = seatBotNames.get(c);
+    if (bot === undefined) return;
+    names[c] = bot;
+    seatBotNames.delete(c);
+  }
+  /** M13 (Q2, revisão): o boneco com que cada número de jogador começou (quem sai ou troca de time pode voltar a ele). */
+  const homeCtrl = new Map<number, number>();
+  if (couch && !request.online) {
+    // Revisão: o boneco de um P2–P4 que sai (ou troca de time) fica com o cérebro de reserva (nível Normal): ganha um
+    // nome de bot que ninguém tem, senão o "P2" de antes e o P2 de agora apareciam os dois no feed.
+    const base = t('bot.name.normal-bob' as StringKey);
+    const taken = new Set<string>();
+    for (const n of names) if (n !== undefined) taken.add(n);
+    let next = 1;
+    for (let k = 1; k < seatCtrl.length; k++) {
+      const c = seatCtrl[k]!;
+      homeCtrl.set(seatNum[k]!, c);
+      let name = base;
+      while (taken.has(name)) name = `${base} ${++next}`;
+      taken.add(name);
+      seatBotNames.set(c, name);
+    }
+  }
+  /** O time do controlador `c` na receita (o lado escolhido, não o de agora: na Infection o time muda), ou -1. */
+  function recipeTeamOf(c: number): number {
+    for (const s of recipeSlots) if (s.controller === c) return s.team;
+    return -1;
+  }
+  /**
+   * O boneco que o jogador `num` assume (entrando no meio ou trocando para o time `team`; -1 = qualquer): o dele mesmo
+   * do começo da partida, se está livre (e no time, e vivo na eliminação), senão um bot (`pickSeatBot`).
+   */
+  function seatPick(num: number, team: number): number {
+    const home = homeCtrl.get(num);
+    if (home !== undefined && seatOf(home) < 0 && (team < 0 || recipeTeamOf(home) === team)) {
+      const v = sim.view();
+      const e = entityIndex(sim.controllerEntity(home));
+      const dead = e < 0 || (v.flags[e]! & ENTITY_FLAG.dead) !== 0;
+      if (!(dead && sandboxElimination)) return home;
+    }
+    return pickSeatBot(team);
+  }
+  const joyConText = t('couch.joyConSingle' as StringKey);
+  /** A contagem está na tela (o aviso central espera ela sair). */
+  function countdownNow(): boolean {
+    const mv = sim.view().match;
+    return mv.phase === 'warmup' && mv.countdownTicks > 0;
+  }
+
+  /** O jogador novo assume um bot do time com menos humanos locais (no FFA, qualquer um) e ganha uma vista. */
+  function joinMidMatch(d: DeviceBinding): void {
+    const v = sim.view();
+    const num = freeSeatNumber(seatNum);
+    if (num < 0) return;
+    // Revisão: o P2 que saiu e volta pega o boneco dele de novo (se está livre).
+    const pick = seatPick(num, -1);
     if (pick < 0) {
       if (sandboxElimination) host.log('[partida] sofá: sem bot vivo para entrar (eliminação); entra na próxima');
       return;
     }
-    let num = 0;
-    while (seatNum.includes(num)) num++;
+    // O 1º boneco de quem entrou no meio também é o "dele" (trocando de time e voltando, ele volta a este).
+    if (!homeCtrl.has(num)) homeCtrl.set(num, pick);
     const m = createInputMapper(d, seatProfile(num, d.kind));
     const e = entityIndex(sim.controllerEntity(pick));
     if (e >= 0) {
@@ -3750,9 +3906,75 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     layout = null;
     driver.setHumanControlled(pick, true);
     everHuman.add(pick);
-    const name = names[pick] ?? '?';
+    // M13 (Q2): o boneco passa a se chamar "P3" e todo mundo vê quem entrou no lugar de quem; a visão e os detritos
+    // seguem o perfil do número novo de vistas.
+    const name = takeBotName(pick, num);
+    hf.showNotice(matchFeel, t('couch.joinedNotice' as StringKey, { n: num + 1, name }), countdownNow());
+    refitViewProfile();
     const label = d.kind === 'gamepad' ? `controle ${d.index + 1}` : 'teclado';
     host.log(`[partida] sofá: P${num + 1} entrou no meio (${label}) no lugar de ${name}`);
+  }
+
+  /**
+   * M13 (Q2): no Trocar de time da pausa, a partida tem times para trocar (some no FFA, no Zombies e afins). Revisão: no
+   * BoboStrike, só na fase de compra (quem morreu na rodada voltaria a jogar nela pelo boneco vivo do outro time).
+   */
+  function teamSwitchAllowed(): boolean {
+    return (
+      couch &&
+      !ffa &&
+      !zombiesMode &&
+      !royaleMode &&
+      !juggernaut &&
+      !sandboxElimination &&
+      recipe.infection === undefined &&
+      recipe.mode !== 'training' &&
+      recipe.teams.length >= 2 &&
+      (!strikeMode || sim.view().rounds?.data[ROUND.phase] === ROUND_PHASE.buy)
+    );
+  }
+  /** O time seguinte (dando a volta) com um boneco livre para o assento `k`, ou -1. */
+  function switchTarget(k: number): number {
+    const v = sim.view();
+    const e = entityIndex(sim.controllerEntity(seatCtrl[k] ?? -1));
+    const from = e >= 0 ? v.team[e]! : 0;
+    const n = recipe.teams.length;
+    const num = seatNum[k] ?? -1;
+    for (let step = 1; step < n; step++) {
+      const team = (from + step) % n;
+      if (seatPick(num, team) >= 0) return team;
+    }
+    return -1;
+  }
+  /**
+   * M13 (Q2): o assento `k` (P2–P4) troca de time pelo caminho de entrar no meio: o bot de antes volta a jogar sozinho
+   * e ele assume um bot do outro time (a vista, o controle e o número ficam).
+   */
+  function switchSeatTeam(k: number): void {
+    if (k <= 0 || k >= seatCtrl.length || !teamSwitchAllowed()) return;
+    const team = switchTarget(k);
+    // Revisão: voltando ao time de antes, o boneco dele mesmo (o cérebro de reserva devolve).
+    const pick = team >= 0 ? seatPick(seatNum[k]!, team) : -1;
+    if (pick < 0) return;
+    const v = sim.view();
+    const old = seatCtrl[k]!;
+    driver.setHumanControlled(old, false);
+    giveBackBotName(old);
+    seatCtrl[k] = pick;
+    const slot = slots[k];
+    if (slot) slot.controller = pick;
+    driver.setHumanControlled(pick, true);
+    everHuman.add(pick);
+    const num = seatNum[k]!;
+    const bot = takeBotName(pick, num);
+    const e = entityIndex(sim.controllerEntity(pick));
+    const m = extras[k - 1];
+    if (m && e >= 0) {
+      m.setAngles(v.yaw[e]!, 0);
+      m.setWeapon(v.slot[e]!);
+    }
+    hf.showNotice(matchFeel, t('couch.switchedNotice' as StringKey, { n: num + 1, team: teamName(recipe, team) }));
+    host.log(`[partida] sofá: P${num + 1} trocou para o time ${team} no lugar de ${bot}`);
   }
 
   /** M3 (fase 1c): o assento `k` (P2–P4) sai do sofá: um bot assume o lugar e a vista dele some. */
@@ -3760,6 +3982,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (k <= 0 || k >= seatCtrl.length) return;
     const num = seatNum[k]!;
     driver.setHumanControlled(seatCtrl[k]!, false);
+    // M13 (Q2): o bot volta com o nome dele; a visão volta ao perfil de menos vistas.
+    giveBackBotName(seatCtrl[k]!);
     seatCtrl.splice(k, 1);
     seatNum.splice(k, 1);
     seatPadId.splice(k, 1);
@@ -3772,6 +3996,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     layout = null;
     if (lostSeat === k) lostSeat = -1;
     else if (lostSeat > k) lostSeat--;
+    refitViewProfile();
     host.log(`[partida] sofá: P${num + 1} saiu; um bot assume`);
   }
 
@@ -4004,6 +4229,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     tipKey = sources.length > 0 ? bindingLabel(sources[0]!) : '';
     const src = sources[0];
     tipGlyph = src !== undefined && src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
+    // M13 (Q2): no Switch, a letra da Nintendo na tecla no lugar da cruz genérica.
+    if (tipGlyph >= 0 && platform.id === 'switch' && src !== undefined && src.device === 'padButton') {
+      tipKey = switchFaceLetter(src.button);
+      tipGlyph = -1;
+    }
     tipText = t(TIPS[id].textKey);
   }
   function updateTips(dt: number): void {
@@ -4063,6 +4293,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     matchSound.silence();
     // M2 (fase 5f): refeita ao abrir (calibrando, o item é "Pular calibração").
     if (pausePage === 'main') pauseMain();
+    // M13 (Q2, revisão): a pausa do P2–P4 abre no Continuar (o foco lembrado do Trocar de time trocava de novo sem querer).
+    if (pausedBy > 0) pauseMenu.focus(PAUSE_ACTION.resume);
     // M9 (fase 5): pausar com uma ferramenta do dono armada desarma e abre a página dela (para escolher outra).
     if (ownerTools !== null && ownerTools.armed !== OWNER_NO_TOOL && pausedBy === 0) {
       ownerTools.cancel();
@@ -4092,17 +4324,56 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // Só o aviso do host conta os 10 s do PvP: o silêncio sozinho pode ser a minha conexão caindo (aí a sala tenta
     // voltar, e a partida não deve acabar antes).
     const coop = waitsForHost(recipe.mode) || !driver.hostAwayNotified;
-    const left = coop ? -1 : Math.max(0, Math.ceil(HOST_AWAY_END_S - absent));
+    // M13 (Q2): sem o aviso do host é só silêncio (a conexão, a minha ou a dele): "Sem sinal do host", e não "saiu".
+    const silent = !driver.hostAwayNotified;
+    const left = silent ? -3 : coop ? -1 : Math.max(0, Math.ceil(HOST_AWAY_END_S - absent));
     if (left !== hostAwayShown) {
-      if (hostAwayShown === -2) host.log(`[partida] host ausente (${coop ? 'espera' : 'PvP: 10 s'})`);
+      if (hostAwayShown === -2)
+        host.log(`[partida] host ausente (${silent ? 'sem sinal' : coop ? 'espera' : 'PvP: 10 s'})`);
       hostAwayShown = left;
-      hostAwayText = coop ? t('match.hostAway') : t('match.hostAwayEnds', { s: left });
+      hostAwayText = silent ? t('match.hostSilent') : coop ? t('match.hostAway') : t('match.hostAwayEnds', { s: left });
     }
     if (!coop && absent >= HOST_AWAY_END_S && humans > 0) {
       host.log('[partida] o host não voltou em 10 s: resultado do último snapshot');
       hostAwayText = '';
       showResult(true);
     }
+  }
+
+  // --- M13 (Q2): a espera do loading (online) e o ping do amigo ---
+  /** O que a plaquinha diz enquanto a partida espera: -2 = nada, -1 = o host, ≥ 0 = o controlador que carrega. */
+  let netWaitKey = -2;
+  let netWaitText = '';
+  function refreshNetWait(): void {
+    const c = driver.waitingFor;
+    const key = c >= 0 ? c : driver.waitingHost ? -1 : -2;
+    if (key === netWaitKey) return;
+    netWaitKey = key;
+    netWaitText =
+      key >= 0
+        ? t('match.waitLoad' as StringKey, { name: names[key] ?? '?' })
+        : key === -1
+          ? t('match.waitHost' as StringKey)
+          : '';
+    if (key >= 0) host.log(`[partida] esperando ${names[key] ?? '?'} carregar`);
+    else if (key === -1) host.log('[partida] esperando o host');
+  }
+  /** O ping do amigo online (ms; -1 no host, fora do online ou antes da 1ª medida). */
+  function pingMs(): number {
+    return request.online?.role === 'client' ? (driver.net?.pingMs ?? -1) : -1;
+  }
+  let pingShown = -1;
+  let pingText = '';
+  /** "Ping 80 ms" (de 10 em 10 ms; refeita só quando o número muda), ou `''`. */
+  function pingLine(): string {
+    const raw = pingMs();
+    if (raw < 0) return '';
+    const ms = Math.round(raw / 10) * 10;
+    if (ms !== pingShown) {
+      pingShown = ms;
+      pingText = t('pause.ping' as StringKey, { n: ms });
+    }
+    return pingText;
   }
 
   // --- M4 (fase 3): a bateria (Switch; P5: o nível na pausa e um aviso só abaixo de 20%, sem carregar) ---
@@ -4167,8 +4438,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       calibrating: calibration !== null,
       player: seatNum[pausedBy] ?? 0,
       lost: lostSeat >= 0 ? (seatNum[lostSeat] ?? -1) : -1,
-      // O item Jogadores é da LOCAL EDITION (na web, a página abre sozinha quando um controle cai).
-      players: couch && host.localEdition === true,
+      // O item Jogadores é da LOCAL EDITION (na web, a página abre sozinha quando um controle cai). M13 (Q2): na web
+      // também, com o P1 fora do toque (quem joga no celular não tem controle para sentar ninguém).
+      players: couch && (host.localEdition === true || device !== 'touch'),
+      // M13 (Q2): o P2–P4 troca de time daqui; o amigo online vê o ping.
+      switchTeam: pausedBy > 0 && teamSwitchAllowed() && switchTarget(pausedBy) >= 0,
+      ping: pingLine(),
       battery: batteryLine(),
       director: directorPauseLine(),
       // M9 (fase 5): as Ferramentas do Dono (o Sandbox), no alto da pausa do P1.
@@ -4399,6 +4674,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         const k = pausedBy;
         resume();
         leaveSeat(k);
+      } else if (a === PAUSE_ACTION.switchTeam) {
+        const k = pausedBy;
+        resume();
+        switchSeatTeam(k);
       } else if (a === PAUSE_ACTION.players) {
         openPlayers();
         return 'none';
@@ -4533,7 +4812,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
    * pulo e o agachar que vinham da partida acionavam o "De novo"); nos primeiros 0,4 s os 3 números contando de 0.
    */
   /** Revisão: a chave da última tela montada (trava e os 3 números): só refaz a árvore quando algo dela muda. */
-  const resultBuilt = new Int32Array(4).fill(-1);
+  const resultBuilt = new Int32Array(5).fill(-1);
+  /** M13 (Q2): o amigo online volta sozinho para a sala depois disto no resultado (o host pode começar a próxima). */
+  // Revisão: 12 s (menos que os 15 s que o host espera um amigo carregar); e a sala que volta ao lobby traz ele na hora.
+  const ONLINE_RETURN_S = 12;
+  /** Os segundos que faltam para o amigo voltar à sala (-1 = não volta sozinho: o host, o sofá, o solo). */
+  function onlineReturnLeft(): number {
+    return request.online?.role === 'client' && resultAge >= 0
+      ? Math.max(0, Math.ceil(ONLINE_RETURN_S - resultAge))
+      : -1;
+  }
   function rebuildResult(): void {
     const locked = resultAge >= 0 && resultAge < hf.HUD_FEEL.resultLockS;
     const p = resultData !== null ? hf.resultCount(resultAge, reduceFx()) : 1;
@@ -4541,22 +4829,33 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const kills = d !== null ? Math.round(d.kills * p) : 0;
     const streak = d !== null ? Math.round(d.bestStreak * p) : 0;
     const accuracy = resultAccuracy >= 0 ? Math.round(resultAccuracy * p) : -1;
+    const back = onlineReturnLeft();
     const k = resultBuilt;
-    if (k[0] === (locked ? 1 : 0) && k[1] === kills && k[2] === streak && k[3] === accuracy) return;
+    if (k[0] === (locked ? 1 : 0) && k[1] === kills && k[2] === streak && k[3] === accuracy && k[4] === back) return;
     k[0] = locked ? 1 : 0;
     k[1] = kills;
     k[2] = streak;
     k[3] = accuracy;
+    k[4] = back;
+    // M13 (Q2): "Voltando à sala em 20 s" embaixo do Voltar à sala (o amigo online).
+    const ret = back >= 0 ? { onlineReturn: t('result.backToRoomIn', { s: back }) } : {};
     if (d !== null) {
       resultMenu.setRoot(
         resultScreen.build(
           p >= 1 && !locked
-            ? d
-            : { ...d, locked, kills, bestStreak: streak, accuracy: accuracy >= 0 ? `${accuracy}%` : d.accuracy },
+            ? { ...d, ...ret }
+            : {
+                ...d,
+                ...ret,
+                locked,
+                kills,
+                bestStreak: streak,
+                accuracy: accuracy >= 0 ? `${accuracy}%` : d.accuracy,
+              },
         ),
       );
     } else if (zombiesData !== null) {
-      resultMenu.setRoot(zombiesResultScreen.build(locked ? { ...zombiesData, locked } : zombiesData));
+      resultMenu.setRoot(zombiesResultScreen.build({ ...zombiesData, ...ret, ...(locked ? { locked } : {}) }));
     }
   }
   /** O relógio do resultado: refaz a tela só quando um número que conta ou a trava mudam. */
@@ -4564,7 +4863,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (resultAge < 0) return;
     const before = resultAge;
     resultAge += dt;
-    if (before < hf.HUD_FEEL.resultLockS || (resultData !== null && before < hf.HUD_FEEL.resultCountS)) {
+    if (
+      before < hf.HUD_FEEL.resultLockS ||
+      (resultData !== null && before < hf.HUD_FEEL.resultCountS) ||
+      onlineReturnLeft() !== resultBuilt[4]
+    ) {
       rebuildResult();
     }
   }
@@ -4695,12 +4998,17 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     minimapLocals.length = 0;
     minimapColors.length = 0;
+    minimapIcons.length = 0;
     let team = -2;
     for (let s = 0; s < slots.length; s++) {
       const c = slots[s]!.controller;
       const i = entityIndex(sim.controllerEntity(c));
       minimapLocals.push(i);
-      minimapColors.push(PLAYER_COLORS[Math.max(0, seatOf(c))] ?? COLORS.texto);
+      // M13 (Q2): a cor e o símbolo do número do jogador da vista (antes: a posição do assento, que muda quando alguém
+      // sai do meio).
+      const seat = slots[s]!.seat;
+      minimapColors.push(PLAYER_COLORS[Math.max(0, seat)] ?? COLORS.texto);
+      minimapIcons.push(Math.max(0, seat));
       const t = i < v.count ? v.team[i]! : -1;
       team = team === -2 || team === t ? t : -1;
     }
@@ -4718,6 +5026,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       allyTeam: ffa ? -1 : team,
       zombies: zombiesMode,
       hordeTeam: hordeArmed ? 1 : -1,
+      // M13 (Q2): os símbolos ▲ ● ■ ◆, os pontos do Domination, os sítios da Boom Box e a zona do Royale.
+      localIcons: minimapIcons,
+      teamColors,
+      font: host.fonts?.hud ?? null,
+      letters: minimapLetters,
     });
   }
 
@@ -7383,6 +7696,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       m.tipKey = '!';
       m.tipText = hostAwayText;
       m.tipGlyph = -1;
+    } else if (s === 0 && netWaitText !== '') {
+      // M13 (Q2): a partida online espera todos carregarem ("Esperando Bia carregar…", "Esperando o host…").
+      m.tipAlpha = 1;
+      m.tipKey = '!';
+      m.tipText = netWaitText;
+      m.tipGlyph = -1;
     } else if (s === 0 && batteryNoticeS > 0) {
       m.tipAlpha = Math.min(1, batteryNoticeS);
       m.tipKey = '!';
@@ -8074,6 +8393,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     pause: systemPause,
     trainingReport,
     nemesisBot,
+    couchSeats,
     frame(dt, raw, menu, ui, list, rawFrameMs): SceneSignal {
       if (disposed) return 'none';
       frameMenu = menu;
@@ -8089,8 +8409,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       // --- entrada e sim ---
       let signal: SceneSignal = 'none';
       // M5: a sala acabou (o host saiu, fui expulso, a conexão caiu): de volta ao menu.
-      if (driver.closed && !resultShown) signal = 'quit';
+      // M13 (Q2, revisão): no resultado, o amigo volta na hora em que o host reabre a sala (a partida dele fecha).
+      if (driver.closed && (!resultShown || request.online?.role === 'client')) signal = 'quit';
       checkHostAway();
+      refreshNetWait();
+      // Revisão: a linha do ping acompanha com a pausa aberta (refeita só quando o número de 10 em 10 ms muda).
+      if (paused && pausePage === 'main' && request.online?.role === 'client') {
+        const before = pingShown;
+        pingLine();
+        if (pingShown !== before) pauseMain();
+      }
       if (humans > 0 || aquarium) {
         const last = menu.lastDevice;
         if (last !== null && !couch) useDevice(last, last === 'gamepad' ? Math.max(0, menu.lastGamepad) : padIndex);
@@ -8101,7 +8429,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           const nav = resultMenu.update(menu, raw, ui);
           if (nav.back) resultMenu.focus('quit');
           const a = nav.activated;
-          if (a === RESULT_ACTION.again) signal = 'again';
+          // M13 (Q2): o amigo online volta sozinho para a sala (o host não espera ele sair do resultado).
+          if (onlineReturnLeft() === 0) signal = 'quit';
+          else if (a === RESULT_ACTION.again) signal = 'again';
           else if (a === RESULT_ACTION.easier) signal = 'easier';
           else if (a === RESULT_ACTION.harder) signal = 'harder';
           else if (a === RESULT_ACTION.quit) signal = 'quit';
@@ -8375,6 +8705,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           const minText = ui.options.minTextPx ?? 0;
           // M12 (fase 2): o kill feed (com o lugar dele em cada layout), a contagem, o "VALENDO!" e o aviso central.
           const countShown = drawMatchOverlay(list, fonts, ui.width, ui.height, hs, minText, lay, mv);
+          // M13 (Q2): "P3 entrando…" enquanto alguém segura A num controle livre; o sinal fraco do amigo online.
+          if (couch && !paused && !resultShown && extras.length < 3) {
+            const hold = joinHoldProgress(joinHold);
+            if (hold > 0)
+              drawJoinHold(list, fonts?.hud ?? null, freeSeatNumber(seatNum), hold, ui.width, ui.height, minText);
+          }
+          if (!paused && pingMs() > WEAK_PING_MS) drawWeakSignal(list, fonts?.hud ?? null, lay.views[0]!);
           let wantsScoreboard = (humans > 0 && player.isDown('scoreboard')) || (aquarium && pilot < 0 && aqList);
           for (let k = 0; k < extras.length; k++) if (extras[k]!.isDown('scoreboard')) wantsScoreboard = true;
           if (!paused && wantsScoreboard) {

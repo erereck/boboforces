@@ -91,7 +91,7 @@ import {
 import { loadGameAssets } from './assets.ts';
 import type { BenchConfig, GameDebugApi, TestItem, TestRunner } from './bench/types.ts';
 import type { SceneDriver } from './scene/scene-driver.ts';
-import type { LocalSeat } from './scene/seats.ts';
+import type { EndSeat, LocalSeat } from './scene/seats.ts';
 import { createMenuController, followTab, setMenuSoundSink, type UiFrame } from './menu.ts';
 import { createMenuEntry } from './menu-entry.ts';
 import { createCustomDraft, startButtonHeld } from './menu-memory.ts';
@@ -515,6 +515,8 @@ export function startGame(deps: GameDeps): GameHandle {
   let shareReturn: GameScreen = 'title';
   /** M8 (fase 1, revisão): o link da carga, esperando o jogador estar no título (aberto, vira `undefined`). */
   let pendingShareLink = deps.shareLink;
+  /** M13 (Q2): um link de sala que chegou com o jogo aberto (abre quando o jogador estiver no título ou no Online). */
+  let pendingRoomLink: string | undefined;
   function openShare(from: GameScreen, open: (flow: ShareFlow) => void): void {
     withEditors(() => {
       // O pedaço chegou depois: só abre se o jogador ainda está onde pediu.
@@ -935,6 +937,11 @@ export function startGame(deps: GameDeps): GameHandle {
           seed: () => onlineRng.nextU32(),
           lastDevice: () => menuInput.lastDevice,
           createKeyboard: (options) => editors?.createOnscreenKeyboard(options) ?? null,
+          // M13 (Q2): quem entra na sala soa no tom do lugar dele (como no sofá); quem sai, o voltar.
+          sound: (kind, slot) => {
+            if (kind === 'join') playUiSound(mixer, UI_EXTRA_SOUNDS.join, 1, UI_JOIN_RATES[slot] ?? 1);
+            else playUiSound(mixer, MENU_SOUNDS.back);
+          },
         });
         // Só abre se o jogador ainda está no título (pode ter ido a outra tela enquanto o pedaço chegava).
         if (screen === 'title') openOnline();
@@ -1160,6 +1167,8 @@ export function startGame(deps: GameDeps): GameHandle {
   let couchPreset = 0;
   /** Assinatura do que a tela mostra (refaz a árvore só quando muda). */
   let couchSig = -1;
+  /** M13 (Q2): até quando (ms da plataforma) a linha de cima avisa do Joy-Con sozinho. */
+  let couchNoteUntil = 0;
   let couchStartPrev = false;
   const couchMenu = createMenuController();
   const KEYBOARD_DEVICE: DeviceBinding = { kind: 'keyboardMouse' };
@@ -1194,9 +1203,28 @@ export function startGame(deps: GameDeps): GameHandle {
     const out: LocalSeat[] = [];
     for (const s of locals.slots) {
       if (s.device === null) continue;
-      out.push({ device: s.device, side: s.index > 0 ? couchSides[s.index]! % n : 0 });
+      // M13 (Q2): o número do jogador vai junto (o P3 com o P2 vago continua P3 na partida).
+      out.push({ device: s.device, side: s.index > 0 ? couchSides[s.index]! % n : 0, player: s.index });
     }
     return out;
+  }
+
+  /**
+   * M13 (Q2): o sofá lembra quem jogou: os assentos como a partida terminou (quem entrou no meio, saiu, trocou de
+   * controle ou de time) voltam para o lobby, e o "De novo" sai com eles.
+   */
+  function rememberCouch(seats: readonly EndSeat[] | null): void {
+    if (!couchActive || seats === null || seats.length === 0) return;
+    locals.clear();
+    couchSides.fill(0);
+    for (const s of seats) {
+      if (!locals.place(s.player, s.device, s.padId)) continue;
+      couchSides[s.player] = s.side;
+    }
+    const p1 = locals.slots[0]!.device;
+    if (p1 !== null) menuInput.setOwner(p1);
+    couchSig = -1;
+    log(`[game] sofá: ${seats.length} jogador(es) lembrados da partida`);
   }
 
   /** M3 (fase 1e): muda e guarda o ajuste do jogador `k` (1 = P2) e refaz a tela. */
@@ -1226,6 +1254,8 @@ export function startGame(deps: GameDeps): GameHandle {
     }
     if (locals.slotOf(KEYBOARD_DEVICE) >= 0) sig |= 1 << 24;
     if (quitArmed) sig |= 1 << 25;
+    const note = platform.now() < couchNoteUntil;
+    if (note) sig |= 1 << 26;
     if (sig === couchSig) return;
     couchSig = sig;
     const n = couchSideCount();
@@ -1249,6 +1279,7 @@ export function startGame(deps: GameDeps): GameHandle {
         match: preset ? presetSummary(preset) : '',
         keyboardFree: locals.slotOf(KEYBOARD_DEVICE) < 0,
         ...(localEdition ? { home: { tests: extraItems.length > 0, quitArmed } } : {}),
+        ...(note ? { note: true } : {}),
       }),
     );
   }
@@ -1313,6 +1344,12 @@ export function startGame(deps: GameDeps): GameHandle {
   /** Um frame da tela: entradas e saídas de cada dispositivo, o lado de cada um e os botões do P1. */
   function couchFrame(raw: Readonly<RawInputState>, u: UiFrame): void {
     const joined = locals.update(raw, true);
+    // M13 (Q2): o Joy-Con sozinho não senta: a linha de cima avisa por 3 s, com o som de erro.
+    if (locals.refusedPad >= 0) {
+      log(`[game] sofá: Joy-Con sozinho no controle ${locals.refusedPad + 1}: junte o par`);
+      playUiSound(mixer, UI_EXTRA_SOUNDS.error);
+      couchNoteUntil = platform.now() + 3000;
+    }
     if (joined >= 0) {
       log(`[game] sofá: P${joined + 1} entrou (${couchDeviceLabel(locals.slots[joined]!.device!)})`);
       // M12 (fase 3): cada jogador que entra soa um tom acima do anterior (P1 a P4).
@@ -1525,6 +1562,8 @@ export function startGame(deps: GameDeps): GameHandle {
   function leaveScene(left = false): void {
     // M2 (fase 5e): o Testar do Laboratório volta para o editor, com os números do treino.
     const report = labTesting ? (scene?.trainingReport() ?? null) : null;
+    // M13 (Q2): antes de soltar a cena, os assentos de agora vão para o lobby do sofá.
+    if (!playingOnline) rememberCouch(scene?.couchSeats?.() ?? null);
     scene?.dispose();
     scene = null;
     pendingScene = null;
@@ -1740,6 +1779,11 @@ export function startGame(deps: GameDeps): GameHandle {
 
     // M4 (fase 1): na LOCAL EDITION não há título; quem volta para ele cai no lobby (no mesmo quadro).
     if (screen === 'title' && localEdition) enterLobby(raw);
+    if (pendingRoomLink !== undefined && (screen === 'title' || screen === 'online')) {
+      const link = pendingRoomLink;
+      pendingRoomLink = undefined;
+      openOnline(link);
+    }
     switch (screen) {
       case 'loading':
       case 'error':
@@ -2218,6 +2262,12 @@ export function startGame(deps: GameDeps): GameHandle {
       return onlineFlow?.room ?? null;
     },
     receiveLink(hash: string): void {
+      // M13 (Q2): o link de uma sala (`#sala=`) com o jogo aberto abre o Entrar com o código (no título ou no Online).
+      if (/(^#|&)sala=/i.test(hash)) {
+        if (deps.loadOnline) pendingRoomLink = hash;
+        else log('[online] link de sala com o Online desligado nesta página');
+        return;
+      }
       pendingShareLink = hash;
     },
     get audio() {

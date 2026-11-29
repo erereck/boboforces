@@ -53,6 +53,11 @@ export interface CouchState {
   readonly keyboardFree: boolean;
   /** M4 (fase 1): a casa da LOCAL EDITION; ausente = a tela "Jogar no sofá" do M3. */
   readonly home?: CouchHome;
+  /**
+   * M13 (Q2): um Joy-Con sozinho apertou A agora: a linha de apresentação vira o aviso "junte o par" (em vermelho),
+   * por uns segundos. Ausente = a linha de sempre.
+   */
+  readonly note?: boolean;
 }
 
 /** M4 (fase 1): largura da coluna dos botões do lobby da casa (a dos 4 cartões). */
@@ -188,7 +193,14 @@ export const couchScreen: Screen<CouchState> = {
           gap: 12,
           children: [
             { kind: 'text', id: 'heading', text: { key: 'couch.title' }, style: 'title', color: COLORS.texto },
-            { kind: 'text', id: 'pitch', text: { key: 'couch.pitch' }, style: 'body', color: COLORS.textoBaixo },
+            // M13 (Q2): o aviso do Joy-Con sozinho troca a linha de apresentação (sem empurrar os cartões).
+            {
+              kind: 'text',
+              id: 'pitch',
+              text: { key: state.note === true ? 'couch.joyConSingle' : 'couch.pitch' },
+              style: 'body',
+              color: state.note === true ? COLORS.perigo : COLORS.textoBaixo,
+            },
             { kind: 'box', height: 6 },
             {
               kind: 'row',
@@ -266,9 +278,12 @@ function homeScreen(state: CouchState, home: CouchHome): UiNode {
           {
             kind: 'text',
             id: 'pitch',
-            text: { key: home.quitArmed ? 'lobby.quitArmed' : 'lobby.pitch' },
+            // M13 (Q2): o aviso do Joy-Con sozinho também vai nesta linha (sem empurrar os cartões).
+            text: {
+              key: home.quitArmed ? 'lobby.quitArmed' : state.note === true ? 'couch.joyConSingle' : 'lobby.pitch',
+            },
             style: 'body',
-            color: home.quitArmed ? COLORS.perigo : COLORS.textoBaixo,
+            color: home.quitArmed || state.note === true ? COLORS.perigo : COLORS.textoBaixo,
           },
           {
             kind: 'row',

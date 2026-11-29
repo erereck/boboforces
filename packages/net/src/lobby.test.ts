@@ -100,6 +100,41 @@ function pump(net: Loopback, frames: number, step: () => void): void {
   }
 }
 
+describe('a sala jogando (M13 Q2, revisão)', () => {
+  it('o retry pede de novo pela mesma conexão: "jogando" enquanto joga, e entra quando a sala volta ao lobby', () => {
+    const net = createLoopback({ seed: 4, latencyMs: 30, jitterMs: 5 });
+    const [hostEp] = createEndpointMux(net.endpoint(0), isLobbyMessage);
+    const host = createLobbyHost({
+      endpoint: hostEp,
+      code: 'ABCDE',
+      host: choice('Erick', 0, true),
+      hz: 60,
+      snapshotHz: 30,
+    });
+    host.start({ recipe: { format: 'boboforces/match@1' }, seed: 1, members: [] });
+    const [lateEp] = createEndpointMux(net.endpoint(1), isLobbyMessage);
+    const late = createLobbyClient({ endpoint: lateEp, choice: choice('Davi', -1) });
+    expect(late.retry()).toBe(false);
+    late.addPeer(0);
+    const step = (): void => {
+      host.update();
+      late.update();
+    };
+    pump(net, 20, step);
+    expect([late.status, late.rejection]).toEqual(['rejected', 'playing']);
+    expect(late.retry()).toBe(true);
+    expect([late.status, late.rejection]).toEqual(['connecting', null]);
+    pump(net, 20, step);
+    expect([late.status, late.rejection]).toEqual(['rejected', 'playing']);
+    host.reopen();
+    pump(net, 5, step);
+    late.retry();
+    pump(net, 20, step);
+    expect(late.status).toBe('in');
+    expect(host.state.members.map((m) => m.name)).toEqual(['Erick', 'Davi']);
+  });
+});
+
 describe('lobby pela rede de mentira (M5 fase 4a)', () => {
   it('entram 3, o 4º é recusado (cheia), versão diferente é recusada, travar e expulsar, e o começo chega igual', () => {
     const net = createLoopback({ seed: 2, latencyMs: 40, jitterMs: 10, loss: 0.05 });
@@ -182,6 +217,12 @@ describe('lobby pela rede de mentira (M5 fase 4a)', () => {
       expect(c.start).toEqual(start);
       expect(c.state!.playing).toBe(true);
     }
+    // M13 (Q2): destrancada e jogando, quem chega ouve "jogando" (e tenta de novo quando ela acabar), não "trancada".
+    host.setLocked(false);
+    const during = join(6);
+    pump(net, 20, step);
+    expect([during.status, during.rejection]).toEqual(['rejected', 'playing']);
+    host.setLocked(true);
     // M5 (fase 4c): o que um amigo escolhe durante a partida não vale; a partida acaba e a sala volta ao lobby: os
     // dois voltam a "in", a escolha deles vai de novo, e dá para começar outra.
     bySlot(1).setChoice(choice('Caio', 0, true));

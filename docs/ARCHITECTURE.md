@@ -6121,3 +6121,50 @@ de chegada.
   (o hub não acompanhava partidas de fora, nomes longos estourando, testes lentos, o treino indo para os recentes pela
   Personalizada, o teto de bots no sofá) e 8 baixos, corrigidos antes da junção.
 - **Custo:** o pedaço `editors` +9,4 KB (a primeira partida conta com ele). Nenhum golden mudou.
+
+### 24.7 O jogo junto: sofá, Online e Switch (29/11/2026)
+
+- **Onde:** `game/src/scene/couch-seats.ts` (puro, com teste): `seatName`, `nameSeats`, `seatNumbers`, `endSeats`,
+  `freeSeatNumber`, `joinHoldProgress`, `drawJoinHold`, `drawSeatBadge`, `drawWeakSignal`, `switchFaceLetter`; no
+  `match.ts`, a cola.
+- **Nomes pelo assento:** o `controllerNames` numera pelo controlador, que segue o time (`placeHumans`), e o P2 "Contra"
+  virava "P3"; agora `names[seatCtrl[k]] = P{seatNum[k]+1}`. Quem entra no meio ou troca de time vira "P{n}"; o boneco
+  de um P2–P4 que sai ou troca ganha um nome de bot livre ("Normal Bob 2"…), resolvido no começo, e cada número lembra o
+  boneco com que começou (`homeCtrl`): voltar ou trocar de volta o devolve.
+- **O sofá lembra:** `LocalSeat.player` leva o número (o P1 é sempre o 0). `Scene.couchSeats()` entrega `EndSeat`
+  (dispositivo, número, `padId` e o lado pelo time do boneco na receita, `recipeTeamOf`, não pelo time vivo: o
+  infectado não muda de lado). O `leaveScene` grava com `LocalPlayers.place`: o lobby e o "De novo" saem com quem
+  terminou a partida.
+- **Entrar no meio que se vê:** a barrinha "P3 entrando…" depois de 0,12 s segurando A (enche em 1 s); o aviso central
+  "P3 entrou no lugar de Chill Bob 2"; a página Jogadores também na pausa da web (com o P1 fora do toque), com o símbolo
+  em cada linha. **Trocar de time** (P2–P4, na pausa; no BoboStrike só na compra; some no FFA, Zombies, Royale, Jugg,
+  Infection, Treino e na eliminação do Sandbox). A pausa do P2–P4 abre no Continuar.
+- **O perfil das vistas** (`refitViewProfile`): entrar ou sair muda a distância de visão e o teto de detritos para o
+  perfil do número novo de vistas.
+- **A contagem e o minimapa:** na tela dividida, cada vista mostra o símbolo e "P{n}" na contagem; o minimapa do 3P
+  desenha os símbolos por número de jogador, os pontos do Domination, os sítios da Boom Box e as zonas do Royale (sem os
+  pontinhos fora da planta).
+- **Switch:** `registerStringOverrides` (`ui/text.ts`) passa na frente de todas as tabelas; a casca registra
+  `STRINGS_SWITCH_BUTTONS_PT_BR` ("L/R: mira · X: inverte o Y", "B: sai", `bind.pad.*`). A plaquinha da HUD mostra a
+  letra no lugar da cruz. O Joy-Con sozinho não senta (`LocalPlayers.refusedPad`) e avisa.
+- **Online, a sala:** "Seu nome" no Entrar e "Nome" na sua linha da sala; sons de quem entra e sai; a linha "Rede: X de
+  Y relays" (olhada 2 vezes por segundo só com a sala na tela; "procurando os relays…" nos primeiros 5 s); o
+  "Compartilhar" pelo `navigator.share` no celular (host e amigo); `#sala=` com o jogo aberto abre o Entrar.
+- **Os relays:** o `net.json` e a cópia embutida ficam com 9 (fora `0x-nostr-relay.fly.dev`, que não abre, e
+  `nostr-pub.wellorder.net`, que responde 503; os 9 conferidos com evento assinado de ida e volta). `idleRelays()` (na
+  estratégia vendorizada) desliga os relays 2 s depois da última sala e o `resumeRelayReconnection()` os acorda na
+  próxima.
+- **Protocolo 16:** `REJECT_REASON.playing`. O amigo que chega com a sala jogando fica `busy` e pede de novo a cada 3 s,
+  até 3 min, pela mesma conexão (`LobbyClient.retry`: só o oi outra vez, sem par WebRTC novo nem eventos nos relays).
+- **Online, a partida:** "Sem sinal do host: esperando a conexão…" quando não veio o aviso do host; `createLoadGate`: o
+  host não roda ticks até a 1ª entrada de cada amigo (teto de 15 s; quem não carregou começa com um bot no lugar e a 1ª
+  entrada devolve a vaga), com "Esperando {nome} carregar…" e "Esperando o host…"; o ping pelo `inputSeq` devolvido
+  (anel próprio de 512, "Ping N ms" na pausa e o sinal fraco abaixo da plaquinha de ABATES acima de 200 ms); o amigo
+  volta sozinho do resultado em 12 s, ou quando o host reabre a sala.
+- **Revisão (Opus):** nenhum achado alto; 5 médios (o retry que reabria a sala inteira a cada 3 s, o lado do infectado,
+  dois "P2" depois de trocar de time, a troca de time no Strike para voltar a jogar morto, o amigo parado 60 s no
+  spawn) e 8 baixos, corrigidos antes da junção.
+- **Contratos:** `LocalSeat.player?`, `EndSeat`, `Scene.couchSeats?()`, `LocalPlayers.place()`/`refusedPad`,
+  `SceneDriver.waitingFor/waitingHost`, `OnlineHostLink.loading?(out)`, `OnlineNetStats.pingMs?`, `LobbyClient.retry()`,
+  `ClientNetStats.pingMs`, `idleRelays()`, `registerStringOverrides`, campos opcionais nas telas. `PROTOCOL_VERSION` 16.
+  Nenhum golden mudou.

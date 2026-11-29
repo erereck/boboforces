@@ -2,7 +2,16 @@
 // retângulos da UI (nenhum caminho novo no render): a planta sai da grade uma vez (paredes a 1–1,5 m do chão, juntadas
 // em retângulos) e das props; por cima, a cada quadro, as portas fechadas, a Caixa Misteriosa, os zumbis, os aliados e
 // os jogadores locais na cor de cada um. Norte para cima (o −z do mundo, para onde a câmera olha com yaw 0), fixo.
-import { COLORS, pushRect, type DrawList } from '@boboforces/ui';
+import {
+  capHeightPx,
+  COLORS,
+  paintIcon,
+  paintText,
+  pushRect,
+  pushShape,
+  type DrawList,
+  type MsdfFont,
+} from '@boboforces/ui';
 import {
   BLOCK_FLAG,
   cellBlock,
@@ -11,7 +20,7 @@ import {
   type StaticColliders,
   type WorldGrid,
 } from '@boboforces/world';
-import { BOX, ENTITY_FLAG, ENTITY_KIND, type SimView } from '@boboforces/sim';
+import { BOX, CIRCLE, ENTITY_FLAG, ENTITY_KIND, type SimView } from '@boboforces/sim';
 
 /** Números do minimapa (revisáveis). */
 export const MINIMAP = {
@@ -169,7 +178,27 @@ export interface MinimapFrame {
   readonly zombies: boolean;
   /** M6 (fase 6b): o time da horda de bots, que aparece como os zumbis (a Horda armada: 1; -1 = nenhum). */
   readonly hordeTeam?: number;
+  /**
+   * M13 (Q2): o símbolo de cada local (0 ▲, 1 ●, 2 ■, 3 ◆: o número do jogador, o mesmo da vista e da HUD), na ordem de
+   * `locals`; ausente = o ponto quadrado de antes.
+   */
+  readonly localIcons?: readonly number[];
+  /** M13 (Q2): a cor de cada time (os pontos do Domination com dono); ausente = sem os pontos. */
+  readonly teamColors?: readonly number[];
+  /** M13 (Q2): as letras dos pontos e dos sítios ("A", "B"…); `null` = só os quadrados. */
+  readonly font?: MsdfFont | null;
+  readonly letters?: readonly string[];
 }
+
+/** M13 (Q2): as cores do que é objetivo no minimapa (o neutro, os sítios da Boom Box e as duas zonas do Royale). */
+const OBJECTIVE = {
+  neutral: 0xc9d3e0ff,
+  site: 0xf2b134ff,
+  zone: 0xe9eef5ff,
+  nextZone: 0xf2b134ff,
+  /** Os pontos de cada círculo da zona. */
+  zoneDots: 48,
+} as const;
 
 /** Desenha o minimapa centrado na área (sem alocar: os pontos saem direto da vista). */
 export function drawMinimap(list: DrawList, plan: MinimapPlan, v: SimView, f: MinimapFrame): void {
@@ -213,6 +242,7 @@ export function drawMinimap(list: DrawList, plan: MinimapPlan, v: SimView, f: Mi
     }
   }
   const s = f.scale;
+  drawObjectives(list, plan, v, f, ox, oy, k, s);
   for (let i = 0; i < v.count; i++) {
     if (v.alive[i] !== 1 || v.flags[i]! & ENTITY_FLAG.dead) continue;
     const kind = v.kind[i];
@@ -231,10 +261,128 @@ export function drawMinimap(list: DrawList, plan: MinimapPlan, v: SimView, f: Mi
     const px = ox + v.position[i * 3]! * k;
     const pz = oy + v.position[i * 3 + 2]! * k;
     const size = MINIMAP.playerPx * s;
-    dot(list, px, pz, size + 2 * s, C.outline);
-    dot(list, px, pz, size, f.localColors[p] ?? COLORS.texto);
+    const color = f.localColors[p] ?? COLORS.texto;
+    const icon = f.localIcons?.[p] ?? -1;
+    if (icon >= 0) {
+      // M13 (Q2): o símbolo do jogador (▲ ● ■ ◆), maior que o ponto, com o contorno escuro por trás.
+      const big = Math.max(5, Math.round(size * 1.6));
+      paintIcon(list, icon, Math.round(px - big / 2) - 1, Math.round(pz - big / 2) - 1, big + 2, C.outline);
+      paintIcon(list, icon, Math.round(px - big / 2), Math.round(pz - big / 2), big, color);
+    } else {
+      dot(list, px, pz, size + 2 * s, C.outline);
+      dot(list, px, pz, size, color);
+    }
     const yaw = v.yaw[i]!;
-    dot(list, px - Math.sin(yaw) * size, pz - Math.cos(yaw) * size, size * 0.45, f.localColors[p] ?? COLORS.texto);
+    const reach = icon >= 0 ? size * 1.3 : size;
+    dot(list, px - Math.sin(yaw) * reach, pz - Math.cos(yaw) * reach, size * 0.45, color);
+  }
+}
+
+/**
+ * M13 (Q2): o que é objetivo, por baixo dos bonecos: os pontos do Domination (o quadrado na cor do dono, com a letra),
+ * os sítios da Boom Box (âmbar, com a letra) e a zona do Royale (o círculo de agora e, em âmbar, o próximo).
+ */
+function drawObjectives(
+  list: DrawList,
+  plan: MinimapPlan,
+  v: SimView,
+  f: MinimapFrame,
+  ox: number,
+  oy: number,
+  k: number,
+  s: number,
+): void {
+  const ring = Math.max(1, Math.round(1.5 * s));
+  // `?? null`: a vista falsa dos testes não tem os campos dos modos.
+  const cp = v.controlPoints ?? null;
+  if (cp !== null && f.teamColors !== undefined) {
+    for (let i = 0; i < cp.count; i++) {
+      const owner = cp.owner[i]!;
+      const color = owner >= 0 ? (f.teamColors[owner] ?? OBJECTIVE.neutral) : OBJECTIVE.neutral;
+      const size = Math.max(8 * s, cp.radius[i]! * 2 * k);
+      const x = ox + cp.x[i]! * k;
+      const y = oy + cp.z[i]! * k;
+      pushShape(
+        list,
+        Math.round(x - size / 2),
+        Math.round(y - size / 2),
+        Math.round(size),
+        Math.round(size),
+        color,
+        0,
+        ring,
+      );
+      objectiveLabel(list, f.font ?? null, f.letters?.[i] ?? '', x, y, size, color);
+    }
+  }
+  const strike = v.strike ?? null;
+  if (strike !== null) {
+    for (let i = 0; i < strike.sites.length; i++) {
+      const site = strike.sites[i]!;
+      const size = Math.max(8 * s, site.radius * 2 * k);
+      const x = ox + site.x * k;
+      const y = oy + site.z * k;
+      pushShape(
+        list,
+        Math.round(x - size / 2),
+        Math.round(y - size / 2),
+        Math.round(size),
+        Math.round(size),
+        OBJECTIVE.site,
+        0,
+        ring,
+      );
+      objectiveLabel(list, f.font ?? null, f.letters?.[i] ?? '', x, y, size, OBJECTIVE.site);
+    }
+  }
+  const royale = v.royale ?? null;
+  if (royale !== null) {
+    const c = royale.circle;
+    zoneRing(list, plan, ox, oy, k, c[CIRCLE.toCx]!, c[CIRCLE.toCz]!, c[CIRCLE.toR]!, s, OBJECTIVE.nextZone);
+    zoneRing(list, plan, ox, oy, k, c[CIRCLE.cx]!, c[CIRCLE.cz]!, c[CIRCLE.r]!, s, OBJECTIVE.zone);
+  }
+}
+
+/** A letra de um ponto ou sítio no meio do quadrado (sem fonte, nada). */
+function objectiveLabel(
+  list: DrawList,
+  font: MsdfFont | null,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  color: number,
+): void {
+  if (font === null || text === '') return;
+  const px = Math.max(8, size * 0.55);
+  paintText(list, font, text, Math.round(x), Math.round(y - capHeightPx(font, px) / 2), px, color, 0, 0.5);
+}
+
+/**
+ * Um círculo da zona em pontinhos (só retângulos: nenhum caminho novo no render), em metros (centro e raio). Revisão:
+ * o que cai fora da planta não entra (a zona começa maior que o mapa e vazava para fora do quadrante).
+ */
+function zoneRing(
+  list: DrawList,
+  plan: MinimapPlan,
+  ox: number,
+  oy: number,
+  k: number,
+  cx: number,
+  cz: number,
+  r: number,
+  s: number,
+  color: number,
+): void {
+  if (!(r * k > 1)) return;
+  const n = OBJECTIVE.zoneDots;
+  const size = Math.max(1, Math.round(1.5 * s));
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const x = cx + Math.cos(a) * r;
+    const z = cz + Math.sin(a) * r;
+    if (x < plan.minX || x > plan.maxX || z < plan.minZ || z > plan.maxZ) continue;
+    dot(list, ox + x * k, oy + z * k, size, color);
   }
 }
 

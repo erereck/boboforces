@@ -16,6 +16,13 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   Sobrevivência, Criar e treinar, Prontos), com uma vitrine do card em foco e um briefing por modo com mapa, nível, bots
   e duração, e os botões Voltar, Personalizar, Assistir e Começar; o nível dos bots escolhido vale para todos os modos.
   (O hub entra no menu na fase de integração.)
+- **O jogo junto (fase 6):** no sofá cada um é chamado pelo próprio número (o P2 "Contra" não vira mais "P3"), o
+  lobby lembra quem entrou no meio, saiu ou trocou de controle, segurar A mostra "P3 entrando…" e avisa no lugar de quem
+  ele entrou, o P2 a P4 trocam de time na pausa, cada vista se apresenta na contagem e o minimapa do 3P mostra os
+  símbolos, os pontos, os sítios e a zona; no Online, dá para mudar o nome na sala, quem entra e sai faz som, a sala
+  mostra a rede, o celular compartilha o link, quem chega com a sala jogando entra quando a partida acaba, o amigo volta
+  sozinho do resultado, vê o ping, e ninguém começa antes de todos carregarem (protocolo 16; dois relays fora do ar
+  saíram da lista); no Switch, as dicas usam as letras dos Joy-Con e o Joy-Con sozinho avisa para juntar o par.
 
 ### M12: o refino (fechado em 28/11/2026)
 

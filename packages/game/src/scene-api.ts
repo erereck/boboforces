@@ -19,7 +19,7 @@ import type { Renderer, TextureMode, VertexAttributeMode } from '@boboforces/ren
 import type { Disposable } from '@boboforces/shared';
 import type { DrawList, UiAtlasImage, UiFonts } from '@boboforces/ui';
 import type { BenchConfig, GameDebugApi } from './bench/types.ts';
-import type { LocalSeat } from './scene/seats.ts';
+import type { EndSeat, LocalSeat } from './scene/seats.ts';
 import type { OnlineSession } from './online-api.ts';
 import type { SceneDriver } from './scene/scene-driver.ts';
 import type { UiFrame } from './menu.ts';
@@ -214,6 +214,12 @@ export interface Scene extends Disposable {
   trainingReport(): TrainingReport | null;
   /** M2 (fase 5e): o bot Nêmesis do resultado (quem mais te matou), para salvar na Oficina; `null` se não há. */
   nemesisBot(): BotDocument | null;
+  /**
+   * M13 (Q2): os assentos do sofá como a partida está agora (quem entrou no meio, quem saiu, quem trocou de controle ou
+   * de time), por número de jogador: o núcleo grava nos assentos do lobby ao sair da cena (o "De novo" e a volta ao
+   * lobby usam os mesmos). `null` fora de uma partida do sofá. Opcional: a cena de antes não tinha.
+   */
+  couchSeats?(): readonly EndSeat[] | null;
   /**
    * 1x por frame, depois do poll e do `menu.update`: loading (uma fatia), ou sim + render + HUD. Desenha a UI em
    * `list` (já zerada) e chama `drawUi`. `quit` = voltar ao título.

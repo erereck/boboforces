@@ -2,9 +2,17 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DataPayload, JoinRoom, MessageContext, Room } from '@trystero-p2p/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { clockOffsetFromDate, DEFAULT_NET_CONFIG, parseNetConfig } from '../net-config.ts';
-import { passesReplayGate, settleOverdueGates, type ReplayGate } from './nostr-strategy.ts';
+import {
+  idleRelays,
+  makeRelaySocket,
+  passesReplayGate,
+  resetRelaysForTests,
+  resumeRelayReconnection,
+  settleOverdueGates,
+  type ReplayGate,
+} from './nostr-strategy.ts';
 import { joinNetRoom, UNRELIABLE_CHANNEL, UNRELIABLE_TIMEOUT_MS } from './room.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -137,6 +145,64 @@ function fakeTrystero(): {
     deliver: (peerId, data) => onMessage?.(data, { peerId }),
   };
 }
+
+describe('M13 (Q2): sem sala, os relays param de discar', () => {
+  /** Um WebSocket de mentira: abre na hora que o teste manda, fecha quando pedem. */
+  class FakeSocket {
+    static all: FakeSocket[] = [];
+    readyState = 0;
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    readonly url: string;
+    constructor(url: string) {
+      this.url = url;
+      FakeSocket.all.push(this);
+    }
+    send(): void {}
+    open(): void {
+      this.readyState = 1;
+      this.onopen?.();
+    }
+    close(): void {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  }
+
+  it('idleRelays larga o aberto e o que esperava o backoff; o resume da próxima sala disca de novo', () => {
+    vi.useFakeTimers();
+    const before = (globalThis as { WebSocket?: unknown }).WebSocket;
+    (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
+    try {
+      FakeSocket.all.length = 0;
+      const a = makeRelaySocket('wss://a.example', () => undefined);
+      const b = makeRelaySocket('wss://b.example', () => undefined);
+      FakeSocket.all[0]!.open();
+      // O b cai e fica esperando o backoff para discar de novo.
+      FakeSocket.all[1]!.close();
+      expect(FakeSocket.all).toHaveLength(2);
+      idleRelays();
+      expect(FakeSocket.all[0]!.readyState).toBe(3);
+      // Nada disca na pausa, nem depois do backoff inteiro.
+      vi.advanceTimersByTime(120_000);
+      expect(FakeSocket.all).toHaveLength(2);
+      resumeRelayReconnection();
+      expect(
+        FakeSocket.all
+          .slice(2)
+          .map((s) => s.url)
+          .sort(),
+      ).toEqual(['wss://a.example', 'wss://b.example']);
+      expect([a.isClosed, b.isClosed]).toEqual([false, false]);
+    } finally {
+      resetRelaysForTests();
+      (globalThis as { WebSocket?: unknown }).WebSocket = before;
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('a sala sobre o Trystero (M5 fase 3)', () => {
   it('numera os amigos, manda nos dois canais e cai no confiável quando o outro não abre', () => {

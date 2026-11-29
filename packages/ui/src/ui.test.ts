@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createDrawList, DRAW_FLOATS_PER_COMMAND, DRAW_OP, pushGlyph, pushRect, resetDrawList } from './draw-list.ts';
 import { STRINGS_EXTRA_PT_BR } from './strings-extra.pt-BR.ts';
 import { STRINGS_ONLINE_PT_BR } from './strings-online.pt-BR.ts';
-import { STRINGS_SWITCH_PT_BR } from './strings-switch.pt-BR.ts';
+import { STRINGS_SWITCH_BUTTONS_PT_BR, STRINGS_SWITCH_PT_BR } from './strings-switch.pt-BR.ts';
 import { STRINGS_PT_BR } from './strings.pt-BR.ts';
-import { formatDecimal, formatInt, hasString, pad2, t } from './text.ts';
+import { formatDecimal, formatInt, hasString, pad2, registerStringOverrides, t } from './text.ts';
 import { COLORS, rgba, uiScale } from './tokens.ts';
 
 describe('textos', () => {
@@ -28,6 +28,18 @@ describe('textos', () => {
     expect(hasString('settings.tab.video')).toBe(true);
     expect(hasString('test.line.pressA')).toBe(true);
     expect(hasString('nao.existe')).toBe(false);
+  });
+
+  it('M13 (Q2): as trocas do Switch passam na frente da tabela do menu (as letras da Nintendo)', () => {
+    const before = t('couch.hint.tune');
+    registerStringOverrides({ 'couch.hint.tune': STRINGS_SWITCH_BUTTONS_PT_BR['couch.hint.tune'] });
+    expect(t('couch.hint.tune')).toBe('L/R: mira · X: inverte o Y');
+    // Toda troca é de uma chave que existe (senão ela não troca nada).
+    for (const key of Object.keys(STRINGS_SWITCH_BUTTONS_PT_BR)) {
+      expect(key in STRINGS_PT_BR || key in STRINGS_EXTRA_PT_BR, key).toBe(true);
+    }
+    registerStringOverrides({ 'couch.hint.tune': before });
+    expect(t('couch.hint.tune')).toBe(before);
   });
 
   it('formatação própria (sem Intl)', () => {

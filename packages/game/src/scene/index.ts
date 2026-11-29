@@ -249,6 +249,9 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
     nemesisBot() {
       return match?.nemesisBot() ?? null;
     },
+    couchSeats() {
+      return match?.couchSeats() ?? null;
+    },
     pause(): void {
       if (match) match.pause();
       else pausedBeforeLoad = true;

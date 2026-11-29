@@ -104,6 +104,17 @@ export const STRINGS_ONLINE_PT_BR = {
   // M5 (fase 6b): o host no celular e o menor teto da sala (tecnico.md §13.4; GDD §2).
   'online.room.phoneHost': 'Você é o host: não troque de app durante a partida.',
   'online.room.capped': 'Com celular na sala, a partida vai com até {n} bots.',
+  // M13 (Q2): a sala jogando (o amigo espera), compartilhar pelo celular, a linha da conexão e quem entra e sai.
+  'online.status.playing': 'A sala {code} está jogando: você entra quando acabar…',
+  'online.end.busy': 'A partida da sala não acabou em 3 minutos. Tente de novo daqui a pouco.',
+  'online.room.share': 'Compartilhar',
+  'online.room.rename': 'Nome',
+  'online.room.shared': 'Link enviado: é só esperar os amigos.',
+  'online.room.net': 'Rede: {open} de {total} relays',
+  'online.room.netOpening': 'Rede: procurando os relays…',
+  'online.room.netDown': 'Sem relay: confira a internet.',
+  'online.room.joined': '{name} entrou na sala.',
+  'online.room.left': '{name} saiu da sala.',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type OnlineStringKey = keyof typeof STRINGS_ONLINE_PT_BR;

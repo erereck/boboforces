@@ -2276,7 +2276,10 @@ describe('sofá (M3, fase 1b)', () => {
     platform.pump(2);
     const joinedLine = platform.logLines.find((l) => l.includes('[partida] sofá: P3 entrou no meio (controle 3)'));
     expect(joinedLine).toBeDefined();
-    // O Start do P3 pausa: a pausa é dele (Continuar e Sair do sofá); baixo e A saem, e um bot assume.
+    // M13 (Q2): o boneco dele passa a se chamar P3 (o aviso central diz no lugar de quem ele entrou).
+    expect(joinedLine).toMatch(/no lugar de /);
+    // O Start do P3 pausa: a pausa é dele (Continuar, Trocar de time e Sair do sofá). M13 (Q2): baixo e A trocam de
+    // time (no lugar de um bot de lá).
     const tap3 = (button: number): void => {
       pad3.buttons[button] = 1;
       platform.pump(1);
@@ -2285,6 +2288,22 @@ describe('sofá (M3, fase 1b)', () => {
     };
     tap3(PAD_BUTTON.start);
     expect(game.scene?.paused).toBe(true);
+    tap3(PAD_BUTTON.dpadDown);
+    tap3(PAD_BUTTON.faceDown);
+    expect(platform.logLines.some((l) => l.includes('[partida] sofá: P3 trocou para o time'))).toBe(true);
+    expect(game.scene?.paused).toBe(false);
+    // Revisão: trocando de volta, ele volta ao boneco em que entrou (o bot dele recupera o nome; nada de dois "P3").
+    const original = joinedLine!.split('no lugar de ')[1]!;
+    tap3(PAD_BUTTON.start);
+    tap3(PAD_BUTTON.dpadDown);
+    tap3(PAD_BUTTON.faceDown);
+    const back = platform.logLines.filter((l) => l.includes('[partida] sofá: P3 trocou para o time'));
+    expect(back).toHaveLength(2);
+    expect(back[1]!.endsWith(`no lugar de ${original}`)).toBe(true);
+    // De novo: baixo, baixo e A saem, e um bot assume.
+    tap3(PAD_BUTTON.start);
+    expect(game.scene?.paused).toBe(true);
+    tap3(PAD_BUTTON.dpadDown);
     tap3(PAD_BUTTON.dpadDown);
     tap3(PAD_BUTTON.faceDown);
     expect(platform.logLines.some((l) => l.includes('[partida] sofá: P3 saiu; um bot assume'))).toBe(true);
@@ -2298,12 +2317,14 @@ describe('sofá (M3, fase 1b)', () => {
     platform.pump(2);
     platform.tap('Enter');
     expect(game.scene?.paused).toBe(false);
-    // Sai pela pausa (P, 4 × baixo, Sair): volta para o sofá, com os mesmos jogadores; o Esc do P1 fecha.
+    // Sai pela pausa (P, 5 × baixo, Sair; M13: com o item Jogadores na web): volta para o sofá, com os mesmos
+    // jogadores (M13 Q2: os da partida: o P2 com o controle 2); o Esc do P1 fecha.
     platform.tap('KeyP');
-    for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
+    for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
     platform.tap('Enter'); // M12 (fase 3): o Sair pede dois apertos.
     expect(game.screen).toBe('couch');
+    expect(platform.logLines.some((l) => l.includes('[game] sofá: 2 jogador(es) lembrados da partida'))).toBe(true);
     platform.tap('Escape');
     expect(game.screen).toBe('title');
     game.dispose();
@@ -2820,10 +2841,10 @@ describe('o Online pelo título (M5 fase 4c)', () => {
     room.match = { recipe: DEBUT_PRESET, seed: 7, session: fake.session };
     platform.pump(1);
     await untilRunning(platform, game);
-    // Só silêncio (pode ser a minha conexão): a faixa, sem contagem e sem fim.
+    // Só silêncio (pode ser a minha conexão): a faixa, sem contagem e sem fim. M13 (Q2): "Sem sinal do host".
     fake.absent.s = 12;
     platform.pump(2);
-    expect(platform.logLines.some((l) => l.includes('[partida] host ausente (espera)'))).toBe(true);
+    expect(platform.logLines.some((l) => l.includes('[partida] host ausente (sem sinal)'))).toBe(true);
     expect(platform.logLines.some((l) => l.includes('o host não voltou em 10 s'))).toBe(false);
     fake.absent.s = 0;
     platform.pump(1);

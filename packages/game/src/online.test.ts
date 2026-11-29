@@ -10,7 +10,7 @@ import { expandRecipe, type Sim, type SimEvent } from '@boboforces/sim';
 import { buildSyntheticConstruto } from '@boboforces/sim/testing';
 import { describe, expect, it } from 'vitest';
 import type { OnlineClientLink, OnlineHostLink, OnlineSession } from './online-api.ts';
-import { ONLINE_CONTROL, onlineRecipe } from './online-api.ts';
+import { createLoadGate, ONLINE_CONTROL, ONLINE_LOAD_WAIT_S, onlineRecipe } from './online-api.ts';
 import { recipeTeamCount, stepTeam } from './online-screens.ts';
 import { sceneRecipe } from './scene/match.ts';
 import { createSceneDriver } from './scene/scene-driver.ts';
@@ -343,5 +343,23 @@ describe('as ausências na cena (M5 fase 5a)', () => {
     expect(local.hostAbsentS).toBe(0);
     local.setHidden(true, 0);
     local.dispose();
+  });
+});
+
+describe('a espera do loading (M13 Q2)', () => {
+  it('fecha enquanto alguém carrega, abre quando todos chegam ou no teto, e não fecha de novo', () => {
+    const gate = createLoadGate();
+    expect(gate.step(1 / 60, 3)).toBe(false);
+    expect(gate.waiting).toBe(3);
+    // Um quadro longo (a aba voltou) conta no máximo 0,1 s da espera.
+    expect(gate.step(30, 3)).toBe(false);
+    expect(gate.step(1 / 60, -1)).toBe(true);
+    expect([gate.open, gate.waiting]).toEqual([true, -1]);
+    // Um amigo que cai e volta depois não para a partida.
+    expect(gate.step(1 / 60, 3)).toBe(true);
+    const slow = createLoadGate();
+    let frames = 0;
+    while (!slow.step(0.1, 2)) frames++;
+    expect(Math.abs(frames - ONLINE_LOAD_WAIT_S / 0.1)).toBeLessThanOrEqual(1);
   });
 });

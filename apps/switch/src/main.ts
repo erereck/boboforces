@@ -17,7 +17,13 @@ import {
 import { SCENE_MODULE } from '@boboforces/game/scene';
 import { createMsdfUiPass, createRenderer, type Renderer } from '@boboforces/render';
 import type { GraphicsSurface } from '@boboforces/platform-api';
-import { registerStrings, STRINGS_SWITCH_PT_BR, t } from '@boboforces/ui';
+import {
+  registerStringOverrides,
+  registerStrings,
+  STRINGS_SWITCH_BUTTONS_PT_BR,
+  STRINGS_SWITCH_PT_BR,
+  t,
+} from '@boboforces/ui';
 import { createBatteryReader } from './platform/battery.ts';
 import { readWorkshopFiles } from './platform/files.ts';
 import { createSwitchShell, describeBuild, describeError, SD_DIR, type SwitchShell } from './platform/index.ts';
@@ -34,6 +40,8 @@ declare const __ONLINE__: boolean;
 // pelo próprio WebGL2, numa fonte bitmap mínima (o canvas já é WebGL2 e não aceita um contexto 2D). M9 (fase 0): eles e
 // as telas de teste estão na tabela do Switch, registrada antes de tudo (o `t0/strings.ts` também registra, no topo).
 registerStrings(STRINGS_SWITCH_PT_BR);
+// M13 (Q2): as letras da Nintendo nas dicas e nos nomes dos botões, por cima de qualquer tabela.
+registerStringOverrides(STRINGS_SWITCH_BUTTONS_PT_BR);
 const NOTICE_NO_GPU = [t('switch.needApplicationMode'), t('switch.pressPlusToExit')];
 const NOTICE_BOOT_FAILED = [t('switch.bootFailed'), t('switch.bootFailedHint')];
 
