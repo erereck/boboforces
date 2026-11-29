@@ -20,7 +20,8 @@ import {
 } from '@boboforces/format';
 import { describe, expect, it } from 'vitest';
 import { createFrameViews, type FrameContext } from '../shared/passes.ts';
-import { createActorBuffer, createRenderDebug, type ActorBuffer } from '../types.ts';
+import { ACTOR_KIND, ACTOR_POSE, createActorBuffer, createRenderDebug, type ActorBuffer } from '../types.ts';
+import { createFigureRig } from './anim/rig.ts';
 import { buildFigureCubeGeometry, figureVertexLocal } from './figure-cube.ts';
 import { clipHairBox, createFigureFrame } from './figure-frame.ts';
 import { FIGURE_HAIR_CEILING, createRestFigureRig } from './figure-rest-rig.ts';
@@ -152,6 +153,33 @@ describe('quadro dos bonecos (rig de repouso)', () => {
     b.entity[0] = 0x00020001;
     frame.update(frameCtx(), b, 2);
     expect(inst.recArmed[inst.actorRecord[0]!]).toBe(0);
+  });
+
+  it('R37: o boneco parado de tipo bobo com entidade própria anima (o nascer assenta); o manequim fica no 1º quadro', () => {
+    // O Meu Bobo: sem girar, a chave do manequim não muda e o quadro não o posa de novo; como bobo, o rig anda.
+    const templates = createFigureTemplateSet([FIGURE_LOOK_DEFAULT]);
+    const headY = (kind: number): number[] => {
+      const frame = createFigureFrame(createFigureRig(4));
+      frame.setFigures(templates, gameTable());
+      const a = oneActor(0);
+      a.entity[0] = 0xfffb0001;
+      a.kind[0] = kind;
+      a.light.fill(1);
+      const ys: number[] = [];
+      for (let f = 1; f <= 40; f++) {
+        // O nascer: o bit ligado nos primeiros 0,4 s (24 quadros), como o `createWardrobePuppet`.
+        a.pose[0] = f <= 24 ? ACTOR_POSE.spawning : 0;
+        frame.update(frameCtx(), a, f);
+        const inst = frame.instances;
+        ys.push(inst.matrices[(inst.recStart[inst.actorRecord[0]!]! + FIGURE_BONE.head) * MAT4 + 13]!);
+      }
+      return ys;
+    };
+    const bobo = headY(ACTOR_KIND.bobo);
+    const mannequin = headY(ACTOR_KIND.mannequin);
+    // No 1º quadro as partes estão no alto (o nascer); o bobo assenta (a cabeça desce mais de 0,5 m), o manequim não.
+    expect(bobo[0]! - bobo[39]!).toBeGreaterThan(0.5);
+    expect(mannequin[39]).toBeCloseTo(mannequin[0]!, 6);
   });
 
   it('M6 (fase 4b): o Cabeção escala o osso da cabeça em dobro (do pescoço) e volta ao normal quando desliga', () => {

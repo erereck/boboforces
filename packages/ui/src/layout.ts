@@ -381,13 +381,22 @@ function scrollOffset(node: StackNode, inner: Rect, gap: number, ctx: Ctx, clip:
   let offset = ctx.scrollState?.get(key) ?? 0;
   const fid = ctx.focusedId;
   if (fid !== null) {
-    const margin = (OPTION.scrollMargin + BUTTON.focusGap + BUTTON.focusStroke) * s;
+    // R37: com os filhos da mesma altura (as linhas das abas), o foco rola de linha em linha: a janela para com uma
+    // linha inteira na borda (com a folga, as de cima e de baixo ficavam cortadas); o anel do foco cabe no recorte.
+    const h0 = node.children.length > 0 ? (ctx.sizes.get(node.children[0]!) as Size).h : 0;
+    let uniform = node.children.length > 1;
+    for (const child of node.children) if ((ctx.sizes.get(child) as Size).h !== h0) uniform = false;
+    const margin = uniform ? 0 : (OPTION.scrollMargin + BUTTON.focusGap + BUTTON.focusStroke) * s;
     let y = 0;
     for (const child of node.children) {
       const ch = (ctx.sizes.get(child) as Size).h;
       if (containsId(child, fid)) {
         if (y - margin < offset) offset = y - margin;
-        if (y + ch + margin > offset + inner.h) offset = y + ch + margin - inner.h;
+        if (y + ch + margin > offset + inner.h) {
+          offset = y + ch + margin - inner.h;
+          // A janela do `fill` tem linhas inteiras, arredondadas para baixo no px: 2 px de folga (senão pula 2 linhas).
+          if (uniform) offset = Math.ceil((offset - 2) / (h0 + gap)) * (h0 + gap);
+        }
         break;
       }
       y += ch + gap;

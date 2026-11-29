@@ -238,6 +238,111 @@ describe('M13 (Q3b): as telas de abas', () => {
   });
 });
 
+describe('R37: a rolagem pelo foco para em linha inteira', () => {
+  it('descendo e subindo pelas linhas das abas, nenhuma linha fica cortada na janela', () => {
+    for (const [w, h, minText] of [
+      [1280, 720, 0],
+      [640, 360, 13],
+    ] as const) {
+      const vp = { x: 0, y: 0, w, h };
+      const rows = Array.from({ length: 14 }, (_, i) => ({
+        kind: 'option' as const,
+        id: `r${i}`,
+        labelKey: 'menu.settings' as const,
+        value: 'x',
+      }));
+      const tree = buildTabbed({
+        titleKey: 'menu.settings',
+        tabs: ['menu.settings', 'menu.settings'],
+        tab: 0,
+        rows,
+        summary: '',
+        note: '',
+        help: '',
+        buttons: [{ id: 'back', labelKey: 'menu.back', variant: 'secondary' }],
+      });
+      const scrollState = new Map<string, number>();
+      const order = [...rows.keys(), ...[...rows.keys()].reverse()];
+      for (const i of order) {
+        const l = layoutTree(tree, vp, 1, { scrollState, minTextPx: minText, focusedId: `row:r${i}` });
+        const win = l.scrolls[0]!.rect;
+        for (const row of rows) {
+          const r = l.rects.get(l.byId.get(`row:${row.id}`)!)!;
+          const inside = r.y >= win.y - 1 && r.y + r.h <= win.y + win.h + 1;
+          const outside = r.y + r.h <= win.y + 1 || r.y >= win.y + win.h - 1;
+          expect(inside || outside, `${w}×${h}: foco r${i}, linha ${row.id} cortada`).toBe(true);
+        }
+        // E a linha com o foco à vista, inteira.
+        const f = l.rects.get(l.byId.get(`row:r${i}`)!)!;
+        expect(f.y >= win.y - 1 && f.y + f.h <= win.y + win.h + 1, `${w}×${h}: r${i}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('R37: subir e descer pelas linhas roladas', () => {
+  it('da aba, ↓ até o fim e ↑ de volta passam por todas as linhas, uma por vez (o ↑ não pula para a aba no meio)', () => {
+    for (const scale of [1, 1.15]) {
+      const rows = Array.from({ length: 12 }, (_, i) => ({
+        kind: 'option' as const,
+        id: `r${i}`,
+        labelKey: 'menu.settings' as const,
+        value: 'x',
+      }));
+      const tree = buildTabbed({
+        titleKey: 'menu.settings',
+        // A aba estreita à esquerda (a faixa dela não pode ficar nas linhas largas).
+        tabs: ['menu.back', 'menu.settings'],
+        tab: 0,
+        rows,
+        summary: '',
+        note: '',
+        help: '',
+        buttons: [{ id: 'back', labelKey: 'menu.back', variant: 'secondary' }],
+      });
+      const scrollState = new Map<string, number>();
+      const memory = createFocusMemory();
+      let at = 'tab:0';
+      const path: string[] = [];
+      for (let k = 0; k < 24; k++) {
+        const l = layoutTree(tree, viewport, scale, { scrollState, focusedId: at });
+        at = moveFocus(l, at, k < 12 ? 'down' : 'up', memory) ?? at;
+        path.push(at);
+      }
+      const ids = rows.map((r) => `row:${r.id}`);
+      expect(path, `×${scale}`).toEqual([...ids, ...ids.slice(0, 11).reverse(), 'tab:0']);
+    }
+  });
+});
+
+describe('R37: a Personalizada', () => {
+  it('do COMEÇAR (embaixo da ficha, fora da faixa das linhas), ↑ vai à última linha da aba, e ↓ volta', () => {
+    for (const vp of [viewport, { x: 0, y: 0, w: 640, h: 360 }]) {
+      const opts = { minTextPx: vp.w < 900 ? 13 : 0, scrollState: new Map<string, number>() };
+      const tree = customMatchScreen.build({
+        tabs: ['menu.settings', 'menu.settings', 'menu.settings'],
+        tab: 0,
+        rows: ['mode', 'map', 'level', 'time', 'score'].map((id) => ({ id, labelKey: 'menu.settings', value: 'x' })),
+        summary: '',
+        note: '',
+        help: '',
+        reset: true,
+        share: true,
+        side: { label: 'MAPA', sprite: 'map:port', name: 'Porto', lines: ['88 × 72 m · até 41 bobos'] },
+      });
+      const start = defaultFocus(layoutTree(tree, vp, 1, opts));
+      expect(start).toBe('start');
+      const memory = createFocusMemory();
+      const l = layoutTree(tree, vp, 1, { ...opts, focusedId: start });
+      const up = moveFocus(l, start, 'up', memory);
+      expect(up, `${vp.w}×${vp.h}`).toBe('row:share');
+      // Na tela refeita com o foco lá (a lista rolou até ela), ↓ volta ao COMEÇAR.
+      const l2 = layoutTree(tree, vp, 1, { ...opts, focusedId: up });
+      expect(moveFocus(l2, up, 'down', memory)).toBe('start');
+    }
+  });
+});
+
 describe('M13 (Q3b): o briefing', () => {
   it('descer da última linha vai ao COMEÇAR (não ao ASSISTIR do lado)', () => {
     const metrics = briefingMetrics({ width: 1280, height: 720, userScale: 1, options: {} }, 4, 3);

@@ -1,5 +1,6 @@
 import type { FigureLook, MapCamera, MapDocument } from '@boboforces/format';
 import type { MenuInput, RawInputState } from '@boboforces/input';
+import { ACTOR_KIND } from '@boboforces/render/data';
 import { createRng } from '@boboforces/shared';
 import { buildTabbed, hitTest, t, TABBED_ROW_PREFIX, TABBED_TAB_PREFIX, type DrawList } from '@boboforces/ui';
 import {
@@ -36,10 +37,13 @@ export const WARDROBE = {
   /** A câmera, 3,3 m na frente e 1,6 m à direita, olhando reto (o bobo fica à esquerda da tela, longe do painel). */
   camera3: { x: 25.6, y: 2.7, z: 27.3, lookY: 2.35, fovYDeg: 52, dist: 3.3 },
   /**
-   * M13 (Q3a): a câmera da cabeça (as abas Rosto, Cabelo e Acessórios): 1,3 m na frente, na altura dos olhos (o topo a
-   * 1,5 m + o olho a 1,55 m), mais fechada.
+   * M13 (Q3a): a câmera da cabeça (as abas Rosto, Cabelo e Acessórios): na frente, na altura dos olhos (o topo a 1,5 m +
+   * o olho a 1,55 m), mais fechada. R37: a distância sai do espaço à esquerda do painel: a cabeça (`headM` de largura, a
+   * frente a `frontM` do centro dela) fica com `fill` desse espaço, entre `minDist` e `maxDist` (1,8 m no 16:9 de
+   * 1280×720, ~2,1 no 640×360, ~1,3 no celular). Era 1,3 m fixo, acertado com o bobo congelado no alto pelo nascer:
+   * com ele no chão, a cabeça passava da borda esquerda.
    */
-  cameraHead: { y: 3.05, lookY: 2.98, fovYDeg: 40, dist: 1.3 },
+  cameraHead: { y: 3.05, lookY: 2.98, fovYDeg: 40, headM: 0.56, frontM: 0.28, fill: 0.75, minDist: 1.2, maxDist: 3 },
   /**
    * M12 (fase 5): o Meu Bobo vivo. O manequim do vestiário tem entidade PRÓPRIA (a 0 é a dos manequins congelados dos
    * prints e dos testes): o rig respira, pisca e dá o passinho no giro. A cada troca de peça ele nasce de novo (as
@@ -47,6 +51,13 @@ export const WARDROBE = {
    */
   entity: 0xfffb0001,
   respawnS: 0.4,
+  /**
+   * R37: o tipo do boneco no `ActorBuffer`: bobo, não manequim. O quadro dos bonecos (`figure-frame.ts`) só posa um
+   * manequim quando a chave dele muda (posição, giro, roupa…); no M12 o bobo girava sozinho e a chave mudava todo
+   * quadro, mas desde o giro à mão (M13, Q3a) ela fica parada e o boneco congelava no 1º quadro do nascer (as partes no
+   * alto, "pulando", com a sombra no chão lá embaixo). Como o boneco do clipe dos prints: entidade própria e tipo bobo.
+   */
+  actorKind: ACTOR_KIND.bobo,
 } as const;
 
 /**
@@ -171,9 +182,13 @@ export function wardrobeCameraPose(
 ): WardrobeCameraPose {
   const W = WARDROBE;
   const c = close ? W.cameraHead : W.camera3;
-  const dist = c.dist;
   const half = Math.tan(((c.fovYDeg / 2) * Math.PI) / 180) * Math.max(0.5, aspect);
   const f = Math.max(0.1, Math.min(0.5, center));
+  // R37: de perto, a distância em que a cabeça ocupa `fill` do espaço livre (2 × `f` da largura).
+  const H = W.cameraHead;
+  const dist = close
+    ? Math.max(H.minDist, Math.min(H.maxDist, H.frontM + H.headM / (H.fill * 4 * f * half)))
+    : W.camera3.dist;
   out.x = W.x + dist * (0.5 - f) * 2 * half;
   out.y = c.y;
   out.z = W.z + dist;

@@ -142,7 +142,13 @@ void main() {
     // em ângulo, a parte do disco que passava do plano da parede vazava para dentro do cômodo. Dos dois lados, pC = 0.
     float sided = step(0.5, length(pC.xyz));
     float facing = mix(1.0, dot(normalize(pC.xyz + vec3(1e-6)), dir), sided);
-    vec3 p = pA.xyz + dir * min(pB.x * clamp(facing * 3.0, 0.0, 1.0), dc * 0.5);
+    float pull = min(pB.x * clamp(facing * 3.0, 0.0, 1.0), dc * 0.5);
+    vec3 p = pA.xyz + dir * pull;
+    // R37: visto de lado, o disco de um lado só encolhe para não entrar na parede de onde a luz sai (a borda reta onde
+    // ele a cruzava): o raio vai até onde o plano dela fica a 1,6× (a queda do disco ali já é fraca), pela distância do
+    // centro puxado à parede e pelo seno do ângulo. De frente, nada muda.
+    float slant = sqrt(max(0.0, 1.0 - facing * facing));
+    size = mix(size, min(size, 3.2 * (0.025 + pull * max(facing, 0.0)) / max(slant, 1e-3)), sided);
     vNormal = dir;
     vColor.a *= night * smoothstep(0.8, 2.2, dc) * smoothstep(0.05, 0.35, facing);
     world = p + (camRight * c.x + camUp * c.y) * size;

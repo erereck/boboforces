@@ -21,6 +21,7 @@ import { fortressName, moreModePreset } from './more-modes.ts';
 import { roomPreset } from './online-presets.ts';
 import { presetSummary, zombieWaves } from './presets-ui.ts';
 import { factoryPresets, QUICK_MINUTES, quickToPreset, scoreFor } from './quick-match.ts';
+import { homeSummary } from './title-home.ts';
 import { trainingPreset } from './training.ts';
 
 /**
@@ -616,8 +617,8 @@ function cardOwnName(name: string, def: ModeDef | null): boolean {
 
 /**
  * Uma entrada de receita (um recente, um favorito ou um pronto): o nome do card (ou o da receita, quando ela tem um
- * nome dado: um pronto, um favorito), a frase com o resumo, a miniatura do modo (ou a do mapa, fora do mapa de série) e
- * as linhas que valem sem mudar a partida: o mapa (só os que cabem os bobos dela) e o nível (com bots de nível).
+ * nome dado: um pronto, um favorito), a frase com o resumo, a miniatura do modo (R37: em qualquer mapa; a do mapa só sem
+ * card) e as linhas que valem sem mudar a partida: o mapa (só os que cabem os bobos dela) e o nível (com bots de nível).
  */
 function recipeEntry(id: string, category: HubCategory, r: MatchRecipe, named: boolean, room = false): HubEntry {
   const card = cardForRecipe(r);
@@ -637,8 +638,10 @@ function recipeEntry(id: string, category: HubCategory, r: MatchRecipe, named: b
     kind: 'recipe',
     card,
     name,
-    line: presetSummary(r),
-    sprite: def !== null && def.maps[0] === r.map ? `mode:${def.id}` : `map:${r.map}`,
+    // R37: o resumo da casa e do loading ("Bobo Royale · Normal…", com o nome do card), não o curto do preset.
+    line: homeSummary(r),
+    // R37: a miniatura do modo em qualquer mapa, como a vitrine da casa (`homeRecent`): a do mapa só sem card.
+    sprite: def !== null ? `mode:${def.id}` : `map:${r.map}`,
     maps,
     rows,
     couch: room || soloViewMode(r.mode) || r.mode === 'training' ? 1 : 4,

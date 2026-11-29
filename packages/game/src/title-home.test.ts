@@ -18,7 +18,6 @@ import {
   homeCategory,
   homeName,
   homeRecent,
-  MAP_FACTS,
   mapFactsLine,
 } from './title-home.ts';
 import { trainingPreset } from './training.ts';
@@ -92,7 +91,7 @@ describe('M13 (D): o que cada receita mostra', () => {
 
 describe('M13 (D): a ficha do loading', () => {
   it('todo mapa do menu tem tamanho e resumo; a Fazenda é à noite', () => {
-    expect(Object.keys(MAP_FACTS).sort()).toEqual([...MENU_MAPS].sort());
+    // R37: a tabela é a do `map-facts.ts` (conferida com o .bfmap no `map-card.test.ts`).
     for (const map of MENU_MAPS) {
       expect(mapFactsLine(map), map).toMatch(/^\d+ × \d+ m/);
       expect(`map.about.${map}` in STRINGS_EXTRA_PT_BR, map).toBe(true);

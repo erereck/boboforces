@@ -234,9 +234,9 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     // O Grande de um backup do PC some no celular.
     const phone = buildHub({ family: 'mobile', recent: [gun, grande], favorites: [] });
     expect(phone[0]!.entries.map((e) => e.name)).toEqual(['Gun Game']);
-    // A miniatura do modo no mapa de série; a do mapa fora dele.
+    // R37: a miniatura do modo em qualquer mapa (como a vitrine da casa).
     expect(cont[0]!.sprite).toBe('mode:gunGame');
-    expect(cont[2]!.sprite).toBe('map:port');
+    expect(cont[2]!.sprite).toBe('mode:warfare.tdm');
     // 6 contra 6 não cabe no Ringue (4 contra 4): o mapa não entra na tira.
     expect(cont[2]!.maps).not.toContain('ringue');
     expect(cont[2]!.rows).toEqual(['map', 'level']);

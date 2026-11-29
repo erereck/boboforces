@@ -1,5 +1,6 @@
 import { DEFAULT_BOBO, type BoboDocument } from '@boboforces/format';
 import { createRawInputState, type MenuInput } from '@boboforces/input';
+import { ACTOR_KIND } from '@boboforces/render/data';
 import { TABBED_ROW_PREFIX, TABBED_TAB_PREFIX } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import type { UiFrame } from '../menu.ts';
@@ -16,6 +17,8 @@ import {
 describe('M12 (fase 5): o Meu Bobo vivo', () => {
   it('entidade própria, fora da 0 dos manequins congelados', () => {
     expect(WARDROBE.entity).not.toBe(0);
+    // R37: e tipo bobo (o quadro dos bonecos só posa um manequim quando a chave dele muda: parado, congelava no nascer).
+    expect(WARDROBE.actorKind).toBe(ACTOR_KIND.bobo);
   });
 
   it('cada troca liga o nascer por 0,4 s; troca no meio desliga 1 quadro antes (borda nova)', () => {
@@ -46,7 +49,20 @@ describe('M13 (Q3a): o Meu Bobo com Desfazer, a câmera da cabeça e o giro à m
     expect(far.x - WARDROBE.x).toBeGreaterThan(1);
     expect(far.x - WARDROBE.x).toBeLessThan(1.7);
     const head = wardrobeCameraPose(true, 16 / 9, 0.27, pose());
-    expect(head.z - WARDROBE.z).toBeLessThan(1.5);
+    expect(head.z - WARDROBE.z).toBeLessThan(far.z - WARDROBE.z);
+    // R37: a cabeça (~0,56 m de largura, a frente a 0,28 m do centro) cabe no espaço à esquerda do painel (2 × centro da
+    // largura) com folga: no 1280×720, no 640×360 (o painel toma mais da tela) e no celular.
+    for (const [aspect, center] of [
+      [16 / 9, 0.19],
+      [16 / 9, 0.154],
+      [844 / 390, 0.231],
+    ] as const) {
+      const p = wardrobeCameraPose(true, aspect, center, pose());
+      const viewW = 2 * Math.tan((p.fovYDeg / 2) * (Math.PI / 180)) * aspect * (p.z - WARDROBE.z - 0.28);
+      expect(0.56 / viewW, `${aspect} ${center}`).toBeLessThanOrEqual(2 * center * 0.76);
+      expect(0.56 / viewW, `${aspect} ${center}`).toBeGreaterThan(2 * center * 0.5);
+    }
+    expect(wardrobeCameraPose(true, 16 / 9, 0.19, pose()).z - WARDROBE.z).toBeCloseTo(1.8, 1);
     expect(head.fovYDeg).toBeLessThan(far.fovYDeg);
     expect(head.y).toBeGreaterThan(far.y);
     // O bobo projeta no centro pedido: tan(ângulo) / tan(meio campo horizontal) = 1 − 2 × centro.

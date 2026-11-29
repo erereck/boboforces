@@ -122,6 +122,9 @@ Segunda onda (depois das telas novas):
      largada dos humanos sem aliado na cara, o corrimão das rampas da Lua e o halo das luzes à noite.
 13. **Fechamento:** o portão, a rodada de prints 37, os consertos que ela achar, o `CHANGELOG`, a `ARCHITECTURE` (§24) e
     o `PERF`.
+   - **consertos dos prints (29/11)** (ARCHITECTURE §24.13): o Meu Bobo em pé, a contagem da tela dividida, o ↑ da
+     Personalizada, o halo sem quadros retos, uma tabela do tamanho dos mapas, as abas a ×1,3, a pausa, a loja, a
+     etiqueta do Tab, os textos e o brilho do protegido.
 
 ## Perguntas para o Erick (sigo no padrão enquanto ele não responde)
 

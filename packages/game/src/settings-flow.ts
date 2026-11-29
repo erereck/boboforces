@@ -37,6 +37,7 @@ import {
   type SettingsContext,
 } from './settings-menu.ts';
 import { statsLines } from './stats-lines.ts';
+import { createTabsFit } from './tabs-fit.ts';
 import { TIP_IDS } from './scene/tips.ts';
 import { resetTips } from './stats.ts';
 
@@ -81,6 +82,7 @@ function withBefore(rows: TabbedRow[], row: TabbedRow): TabbedRow[] {
 export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
   const { platform, save } = deps;
   const menu = createMenuController();
+  const tabsFit = createTabsFit(SETTINGS_TABS.map((s) => SETTINGS_TAB_LABELS[s]));
   let tab = 0;
   /** M13 (Q4): só os dispositivos que existem (Switch: Controle e Teclado; PC sem toque: sem Toque). */
   const devices = controlDevices(platform);
@@ -287,10 +289,12 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
       rebuild();
     },
     frame(input, raw, ui, list) {
+      // R37: no Tamanho da interface que a fileira das 7 abas aguenta (no ×1,3 ela passava da tela).
+      const fit = tabsFit.frame(ui);
       // Capturando um botão (e esperando soltar tudo depois): o menu não anda.
       if (capture.active) {
         finishCapture(capture.update(raw));
-        menu.draw(list, ui);
+        menu.draw(list, fit);
         return 'open';
       }
       // M13 (Q4): digitando o nome (o teclado do jogo desenha a tela inteira; o do sistema, por cima dos Ajustes).
@@ -298,13 +302,13 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
         const r = nameEntry.frame(input, raw, ui, list);
         if (r === 'own') return 'open';
         if (r === 'system') {
-          menu.draw(list, ui);
+          menu.draw(list, fit);
           return 'open';
         }
         nameEntry = null;
         rebuild();
       }
-      const nav = menu.update(input, raw, ui);
+      const nav = menu.update(input, raw, fit);
       const a = nav.activated;
       let outcome: SettingsOutcome = 'open';
       if (nav.tab !== 0) {
@@ -365,7 +369,7 @@ export function createSettingsFlow(deps: SettingsDeps): SettingsFlow {
       // Refino R3c: a frase de ajuda segue o foco.
       if (outcome === 'open' && menu.focusedId !== helpFocus) rebuild();
       // Como antes: o frame que sai ainda desenha os Ajustes (a próxima tela desenha no frame seguinte).
-      menu.draw(list, ui);
+      menu.draw(list, fit);
       return outcome;
     },
   };

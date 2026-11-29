@@ -72,6 +72,13 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   do 1º andar em pleno dia; no Porto, ninguém nasce mais trancado na guarita, e o FFA começa espalhado pelo mapa todo;
   na largada, ninguém nasce olhando a nuca de um aliado nem com um bot dentro da câmera; as rampas do deque da antena da
   Lua ganharam corrimão; e à noite, luminárias, neon e janelas acesas brilham de verdade.
+- **Os consertos dos prints da rodada 37:** o Meu Bobo volta a ficar em pé no meio da tela, com o rosto inteiro na aba
+  da cabeça; na tela dividida, a contagem fica na emenda sem cobrir o "P1"; o ↑ do Começar da Personalizada sobe às
+  linhas, e as listas rolam de linha inteira em linha inteira; as luzes da Lua não fazem mais quadros retos nos pilares;
+  o loading e a ficha dão o mesmo tamanho de mapa; os Ajustes cabem no tamanho ×1,3; a pausa não esconde mais o kill
+  feed nem a linha do Treino; a loja mostra em vermelho o preço do item escolhido sem dinheiro e não passa por baixo dos
+  botões no celular; todo bot de nome sorteado mostra o tipo no Tab; a "bomba" virou "Boom Box" em todo lugar; e o
+  brilho de quem acabou de nascer ficou mais visível.
 
 ### M12: o refino (fechado em 28/11/2026)
 

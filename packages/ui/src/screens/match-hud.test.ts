@@ -104,6 +104,29 @@ describe('placar do Tab', () => {
     expect(text).toContain('P1');
   });
 
+  it('R37: a etiqueta do tipo sai em todo bot de nome sorteado, também nos nomes compridos, dentro da tela', () => {
+    for (const [w, h, min] of [
+      [1280, 720, MIN_TEXT.phone],
+      [1280, 720, MIN_TEXT.tv],
+      [667, 375, MIN_TEXT.phone],
+      [640, 360, MIN_TEXT.switchSplit],
+    ] as const) {
+      const m = sample(2);
+      const names = ['Captain Nugget', 'Agent Waffle', 'Private Nugget', 'Captain Noodle', 'Doctor Toast'];
+      for (let r = 1; r <= names.length; r++) {
+        m.name[r] = names[r - 1]!;
+        m.tag![r] = '· Normal Bob';
+      }
+      m.rowCount = 6;
+      const list = createDrawList();
+      drawScoreboard(list, fonts, m, w, h, min);
+      within(list, w, h);
+      const text = syntheticGlyphText(list);
+      // Uma etiqueta por bot sorteado (5), nenhuma a menos.
+      expect(text.split('·NormalBob').length - 1, `${w}×${h}×${min}`).toBe(names.length);
+    }
+  });
+
   it('as regras dos bots (GDD §6.5) ficam embaixo da tabela do time delas, dentro da tela', () => {
     for (const [w, h, min] of [
       [1280, 720, MIN_TEXT.tv],

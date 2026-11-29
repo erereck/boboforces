@@ -44,6 +44,7 @@ import { customNameEntry, type NameEntry } from './name-entry.ts';
 import { presetShortcut, presetSummary } from './presets-ui.ts';
 import type { SaveStore } from './save-store.ts';
 import { shareAvailable, type ShareFlow } from './share.ts';
+import { createTabsFit } from './tabs-fit.ts';
 
 /**
  * M13 (Q3a): a Personalizada inteira no pedaço dos editores (antes, o controlador morava no `game.ts`, no menu da web):
@@ -170,6 +171,13 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
   let baseMemory: MatchRecipe | null = null;
   /** M13 (Q3a, revisão): a ficha na largura que cabe (o "Tamanho da interface" maior que ×1 aperta a tela). */
   let sideWidth: number = CUSTOM_SIDE.width;
+  /**
+   * R37: o Tamanho da interface que as abas e os botões do canto aguentam (no ×1,3 o Voltar saía pela esquerda), pelos
+   * rótulos da última montagem.
+   */
+  const tabsFit = createTabsFit([]);
+  let tabLabels: StringKey[] = [];
+  let buttonLabels: StringKey[] = [];
   /** Os tetos de agora (na sala do Online, a linha Modo só com os modos de antes e o Royale). */
   const lim = (): CustomLimits => (room ? { ...limits, room: true } : limits);
 
@@ -182,9 +190,17 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
     const mods = customModsOn(recipe);
     const summary =
       customSummaryFirst(recipe, presetSummary(recipe), sep) + (mods.length > 0 ? sep + modsLine(mods) : '');
+    tabLabels = tabs.map((id) => CUSTOM_TAB_LABELS[id]);
+    // R37: os botões do canto como a tela os monta (o Salvar mais comprido, o Assistir fora da sala).
+    buttonLabels = [
+      'menu.back',
+      'custom.saveScenario',
+      ...(room ? [] : (['custom.watch'] as const)),
+      room ? 'custom.useInRoom' : 'quick.start',
+    ];
     menu.setRoot(
       customMatchScreen.build({
-        tabs: tabs.map((id) => CUSTOM_TAB_LABELS[id]),
+        tabs: tabLabels,
         tab,
         rows: customRowViews(tabId, recipe, lim(), { team }),
         // M9 (fase 3): no Sandbox, o preset é um Cenário.
@@ -337,7 +353,9 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
       rebuild();
     },
     act,
-    frame(input, raw, ui, list, start) {
+    frame(input, raw, game, list, start) {
+      // R37: no Tamanho da interface que as abas e os botões do canto aguentam.
+      const ui = tabsFit.frame(game, tabLabels, buttonLabels);
       // Revisão: a ficha na largura que sobra à direita das linhas (sai se não couber).
       const width = customSideWidth(ui.width / Math.max(1e-6, ui.scale));
       if (width !== sideWidth) {

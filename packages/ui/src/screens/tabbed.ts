@@ -1,4 +1,5 @@
 import { enableLayoutFill } from '../layout-fill.ts';
+import { layoutTree, type LayoutOptions } from '../layout.ts';
 import type { StringKey } from '../strings.pt-BR.ts';
 import type { TextParams } from '../text.ts';
 import { COLORS } from '../tokens.ts';
@@ -44,6 +45,11 @@ export interface TabbedButton {
   readonly labelKey: StringKey;
   readonly variant: ButtonVariant;
   readonly autofocus?: boolean;
+  /**
+   * R37: "cima" vai à última linha da aba (rolando até ela), não à de baixo à vista: o Começar da Personalizada, que fica
+   * embaixo da ficha à direita, fora da faixa das linhas.
+   */
+  readonly upToLastRow?: boolean;
 }
 
 export interface TabbedState {
@@ -128,11 +134,64 @@ function rowNode(row: TabbedRow, width: number, valueWidth: number | null): UiNo
 // M13 (Q3b): as linhas usam a altura que sobra (`fill`): o cálculo liga uma vez, quando o pedaço destas telas carrega.
 enableLayoutFill();
 
+/** R37: o passo com que o Tamanho da interface desce até a fileira de abas caber (`tabbedUserScale`). */
+const TABS_FIT_STEP = 0.05;
+
+/**
+ * R37: o Tamanho da interface que a fileira de abas aguenta nesta tela: o pedido (`userScale`) ou o maior abaixo dele,
+ * de 0,05 em 0,05, em que as abas e a fileira de botões do canto (`buttons`, os rótulos) cabem inteiras na área útil
+ * (com as 7 abas dos Ajustes, o ×1,3 passava da tela e o "SOBRE" virava "SC"; na Personalizada, o Voltar saía pela
+ * esquerda). Nunca abaixo de 1 (no ×1 elas cabem em todo alvo; o celular de 640×360 foi o molde) nem acima do pedido.
+ * Mede as fileiras como o `buildTabbed` as monta (a mesma fonte, o piso do texto e a safe area).
+ */
+export function tabbedUserScale(
+  tabs: readonly StringKey[],
+  width: number,
+  height: number,
+  userScale: number,
+  options: LayoutOptions,
+  buttons: readonly StringKey[] = [],
+): number {
+  const button = (id: string, key: StringKey, extra: Partial<UiNode>): UiNode =>
+    ({ kind: 'button', id, text: { key }, action: id, variant: 'secondary', ...extra }) as UiNode;
+  const rows: UiNode = {
+    kind: 'box',
+    children: [
+      {
+        kind: 'row',
+        id: 'tabs',
+        anchor: 'topLeft',
+        gap: 6,
+        children: tabs.map((key, i) => button(`${TABBED_TAB_PREFIX}${i}`, key, { variant: 'tab', compact: true })),
+      },
+      {
+        kind: 'row',
+        id: 'buttons',
+        anchor: 'bottomRight',
+        gap: 14,
+        children: buttons.map((k, i) => button(`b${i}`, k, {})),
+      },
+    ],
+  };
+  const viewport = { x: 0, y: 0, w: width, h: height };
+  let s = userScale;
+  for (;;) {
+    const l = layoutTree(rows, viewport, s, options);
+    const t = l.rects.get(l.byId.get('tabs')!)!;
+    const b = l.rects.get(l.byId.get('buttons')!)!;
+    const fits = t.x + t.w <= l.content.x + l.content.w + 0.5 && b.x >= l.content.x - 0.5;
+    if (fits || s - TABS_FIT_STEP < 1 - 1e-9) return s;
+    s = Math.round((s - TABS_FIT_STEP) * 100) / 100;
+  }
+}
+
 export function buildTabbed(state: TabbedState): UiNode {
   // M2 (fase 5b): de qualquer aba, "baixo" vai para a primeira linha (a fileira de abas pode passar da largura das
   // linhas, e a aba da ponta cairia nos botões do canto). M13 (Q3b): a volta do fim ao começo: "cima" nas abas vai ao
   // último botão do canto (o Voltar dos Ajustes, o Começar da Personalizada) e "baixo" nos botões, à aba escolhida.
   const first = state.rows.find((r) => r.kind !== 'text');
+  let lastRow: TabbedRow | undefined;
+  for (const r of state.rows) if (r.kind !== 'text') lastRow = r;
   const last = state.buttons[state.buttons.length - 1];
   const tabOverride = {
     ...(first ? { down: `${TABBED_ROW_PREFIX}${first.id}` } : {}),
@@ -217,7 +276,7 @@ export function buildTabbed(state: TabbedState): UiNode {
           ...(b.autofocus ? { autofocus: true } : {}),
           // M13 (Q3b): "cima" entra nas linhas pela de baixo à vista (não pula para uma aba alinhada lá em cima).
           focusOverride: {
-            up: 'rows',
+            up: b.upToLastRow === true && lastRow !== undefined ? `${TABBED_ROW_PREFIX}${lastRow.id}` : 'rows',
             ...(state.tabs.length > 0 ? { down: `${TABBED_TAB_PREFIX}${state.tab}` } : {}),
           },
         })),

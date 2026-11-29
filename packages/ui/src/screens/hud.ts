@@ -499,11 +499,40 @@ export function createHudModel(): HudModel {
 
 /** M13 (Q1a): as cores do nome e da linha de baixo (o preço) da opção `i`, pelo `primaryState` (não escolhida). */
 function optionColors(model: Readonly<HudModel>, i: number, out: Uint32Array): void {
-  const st = i < (model.primaryStateCount ?? 0) ? (model.primaryState?.[i] ?? HUD_OPTION.ok) : HUD_OPTION.ok;
+  const st = optionState(model, i);
   out[0] = st === HUD_OPTION.ok ? COLORS.texto : COLORS.textoBaixo;
   out[1] = st === HUD_OPTION.poor ? COLORS.perigo : COLORS.textoBaixo;
 }
 const optionInk = new Uint32Array(2);
+
+function optionState(model: Readonly<HudModel>, i: number): number {
+  return i < (model.primaryStateCount ?? 0) ? (model.primaryState?.[i] ?? HUD_OPTION.ok) : HUD_OPTION.ok;
+}
+
+/**
+ * R37: o fundo da opção escolhida do anel ou da fileira: âmbar cheio; a da loja sem dinheiro fica com a plaquinha de
+ * sempre e o contorno âmbar (no cheio, o preço vermelho virava escuro e o "sem dinheiro" sumia do item com o foco).
+ * Devolve `true` quando o texto vai nas cores de não escolhida (`optionColors`).
+ */
+function chosenPlate(
+  out: DrawList,
+  model: Readonly<HudModel>,
+  i: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  s: number,
+): boolean {
+  const chamfer = Math.round(5 * s);
+  if (optionState(model, i) !== HUD_OPTION.poor) {
+    pushShape(out, x, y, w, h, COLORS.acao, chamfer);
+    return false;
+  }
+  pushShape(out, x, y, w, h, COLORS.hudFundo, chamfer);
+  pushShape(out, x, y, w, h, COLORS.acao, chamfer, Math.max(2, Math.round(2 * s)));
+  return true;
+}
 
 /** Retângulo da vista em px da superfície, escala e piso de texto (arte-ux.md §6.8). */
 export interface HudViewport {
@@ -1833,12 +1862,17 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     // fileira em linhas com o preço embaixo do nome e, sem espaço nem para ela, a linha "« item preço »": todo item da
     // loja aparece em todo formato (o `game` anda passo a passo fora do anel). Até 8 opções (a roda das ordens), o anel
     // redondo ou nada, como antes.
-    const rx = r > 0 ? ringHalfWidth(model, view, hud, r, labelPx, pad, gap, s) : 0;
+    // R37: no toque, o anel fica no espaço livre ao lado da coluna dos botões (o largo passava por baixo dela: o Sniper
+    // e o Colete embaixo da RECARGA); o centro dele vai para o meio desse espaço.
+    const shopReserve = touch !== HUD_TOUCH_SIDE.none ? Math.max(0, model.touchReserve ?? 0) : 0;
+    const ringView = shopReserve > 0 ? freeViewOf(view, touch, shopReserve) : view;
+    const ringCx = shopReserve > 0 ? ringView.x + ringView.width / 2 : cx;
+    const rx = r > 0 ? ringHalfWidth(model, ringView, hud, r, labelPx, pad, gap, s) : 0;
     const hit = model.primaryHit;
     hit.layout = PRIMARY_LAYOUT.none;
     hit.count = 0;
     hit.wide = false;
-    if (rx > 0) drawPrimaryRing(out, hud, model, tx, cx, cy, r, rx, n, labelPx, pad, gap, s, model.buyTitle);
+    if (rx > 0) drawPrimaryRing(out, hud, model, tx, ringCx, cy, r, rx, n, labelPx, pad, gap, s, model.buyTitle);
     else if (n > RING_ROUND_MAX) {
       const smallPx = labelPx * 0.8;
       const capS = capHeightPx(hud, smallPx);
@@ -1848,11 +1882,12 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
       const titleY = Math.round(view.y + view.height * 0.26);
       const top = titleY + titleH + gap;
       const reserve = capN + pad * 2 + gap;
-      if (!compact) drawPrimaryRow(out, hud, model, view, cx, top, labelPx, pad, gap, s, true, reserve);
-      if (hit.layout === PRIMARY_LAYOUT.none) drawPrimaryLine(out, hud, model, tx, cx, top, labelPx, pad, s, true);
+      const freeW = shopReserve > 0 ? ringView.width : -1;
+      if (!compact) drawPrimaryRow(out, hud, model, view, ringCx, top, labelPx, pad, gap, s, true, reserve, freeW);
+      if (hit.layout === PRIMARY_LAYOUT.none) drawPrimaryLine(out, hud, model, tx, ringCx, top, labelPx, pad, s, true);
       const lw = textWidth(hud, model.buyTitle, smallPx, 0.08);
-      plate(out, cx - lw / 2 - pad, titleY, lw + pad * 2, titleH, s);
-      paintText(out, hud, model.buyTitle, cx, titleY + pad, smallPx, COLORS.textoBaixo, 0.08, 0.5);
+      plate(out, ringCx - lw / 2 - pad, titleY, lw + pad * 2, titleH, s);
+      paintText(out, hud, model.buyTitle, ringCx, titleY + pad, smallPx, COLORS.textoBaixo, 0.08, 0.5);
     }
   }
   // M7 (fase 4): plantando ou desarmando, no meio (o rótulo e os segundos que faltam). M12: embaixo do que já empilhou
@@ -2052,6 +2087,32 @@ function ringRadius(
   // As opções dos lados ficam r/2 acima e abaixo do centro: precisam passar da contagem com meio vão de folga.
   const minR = centerH + itemH + gap;
   return r >= minR ? Math.round(r) : 0;
+}
+
+/** R37: rascunho da vista sem a coluna dos botões de toque (o anel da loja no toque; sem alocar por quadro). */
+const freeView: { -readonly [K in keyof HudViewport]: HudViewport[K] } = {
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+  scale: 1,
+  minTextPx: 0,
+  insetTop: 0,
+  insetRight: 0,
+  insetBottom: 0,
+  insetLeft: 0,
+  viewCount: 1,
+};
+
+/** R37: a vista sem a coluna de `reserve` px do lado dos botões de toque (destro: à direita; canhoto: à esquerda). */
+function freeViewOf(view: HudViewport, touch: number, reserve: number): HudViewport {
+  Object.assign(freeView, view);
+  const right = touch === HUD_TOUCH_SIDE.rightHanded;
+  freeView.width = Math.max(1, view.width - reserve);
+  freeView.x = right ? view.x : view.x + reserve;
+  if (right) freeView.insetRight = 0;
+  else freeView.insetLeft = 0;
+  return freeView;
 }
 
 /** M10: rascunho das larguras das opções (o anel largo e a fileira em linhas; sem alocar por quadro). */
@@ -2339,9 +2400,10 @@ function drawPrimaryRing(
     const w = Math.max(textWidth(hud, name, labelPx, HUD_METRICS.labelTracking), textWidth(hud, cat, smallPx));
     const px = Math.round(ix - w / 2 - pad);
     const py = Math.round(iy - h / 2);
-    const chosen = i === model.primarySelected;
-    if (chosen) pushShape(out, px, py, Math.round(w + pad * 2), h, COLORS.acao, Math.round(5 * s));
-    else plate(out, px, py, w + pad * 2, h, s);
+    // R37: a escolhida sem dinheiro fica com o contorno âmbar e as cores de não escolhida (o preço em vermelho).
+    const selected = i === model.primarySelected;
+    const chosen = selected && !chosenPlate(out, model, i, px, py, Math.round(w + pad * 2), h, s);
+    if (!selected) plate(out, px, py, w + pad * 2, h, s);
     noteOption(model, i, px, py, w + pad * 2, h);
     // M13 (Q1a): na loja, o que já tem e o que não dá para pagar ficam apagados (o preço sem dinheiro em vermelho).
     optionColors(model, i, optionInk);
@@ -2436,9 +2498,10 @@ function drawPrimaryRow(
     for (let i = first; i < last; i++) {
       const name = model.primaryNames[i]!;
       const w = optionW[i]!;
-      const chosen = i === model.primarySelected;
-      if (chosen) pushShape(out, Math.round(x), y, Math.round(w), h, COLORS.acao, Math.round(5 * s));
-      else plate(out, x, y, w, h, s);
+      // R37: a escolhida sem dinheiro fica com o contorno âmbar e as cores de não escolhida (o preço em vermelho).
+      const selected = i === model.primarySelected;
+      const chosen = selected && !chosenPlate(out, model, i, Math.round(x), y, Math.round(w), h, s);
+      if (!selected) plate(out, x, y, w, h, s);
       noteOption(model, i, Math.round(x), y, Math.round(w), h);
       optionColors(model, i, optionInk);
       paintText(out, hud, name, x + pad, y + pad, labelPx, chosen ? COLORS.textoSobreAcao : optionInk[0]!);

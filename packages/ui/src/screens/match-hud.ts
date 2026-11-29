@@ -277,6 +277,34 @@ function scoreboardTexts(): ScoreboardTexts {
   return scoreTexts;
 }
 
+/** R37: o nome cortado de cada linha do placar e de onde ele saiu (refeito só quando o nome ou a largura mudam). */
+const cutText: string[] = [];
+const cutSource: string[] = [];
+const cutRoom: number[] = [];
+const cutPx: number[] = [];
+
+/**
+ * R37: o maior começo do nome da linha `r` que cabe em `room` (px) com "…" (busca binária pela largura medida, como o
+ * `fitWidth` do layout). Guardado por linha: o placar aberto não aloca por quadro.
+ */
+function cutScoreName(font: MsdfFont | null, r: number, name: string, px: number, room: number): string {
+  if (cutSource[r] === name && cutRoom[r] === room && cutPx[r] === px) return cutText[r]!;
+  const chars = Array.from(name);
+  const cut = (n: number): string => `${chars.slice(0, n).join('').trimEnd()}…`;
+  let lo = 0;
+  let hi = chars.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (textWidth(font, cut(mid), px) <= room) lo = mid;
+    else hi = mid - 1;
+  }
+  cutSource[r] = name;
+  cutRoom[r] = room;
+  cutPx[r] = px;
+  cutText[r] = cut(lo);
+  return cutText[r];
+}
+
 /**
  * Placar do Tab (ou Select) por cima de tudo, centrado na superfície: o título e, no TDM, uma tabela por time com a
  * cor e os pontos do time (lado a lado se couber, senão uma embaixo da outra); no FFA, uma tabela só. Colunas: nome,
@@ -313,11 +341,23 @@ export function drawScoreboard(
     textWidth(font, tx.deaths, px * 0.85, 0.08),
     textWidth(font, tx.assists, px * 0.85, 0.08),
   );
-  const nameW = Math.round(Math.max(textWidth(font, tx.player, px * 0.85), px * 9));
-  const tableW = nameW + numW * 3 + gap * 4 + pad * 2;
   const teamTables = m.teamCount > 0 ? m.teamCount : 1;
   // Legenda das regras: a maior entre os times (lado a lado) ou a de cada um (empilhados).
   const rulePx = px * 0.8;
+  // R37: a etiqueta do tipo ("· Normal Bob") em todo bot de nome sorteado: a coluna dos nomes cresce até o nome mais
+  // largo com a etiqueta, sem passar de onde as tabelas ainda cabem lado a lado (2 por fileira no Sandbox de 3–4); só
+  // sem espaço nem assim a etiqueta encolhe até o piso e o nome é cortado com "…". Antes ela sumia nos nomes mais
+  // compridos ("Captain Nugget"), e uns bots pareciam de outro tipo.
+  const name0 = Math.round(Math.max(textWidth(font, tx.player, px * 0.85), px * 9));
+  let tagged = 0;
+  for (let r = 0; r < m.rowCount; r++) {
+    const tag = m.tag?.[r] ?? '';
+    if (tag !== '') tagged = Math.max(tagged, textWidth(font, m.name[r]!, px) + gap + textWidth(font, tag, rulePx));
+  }
+  const perRow = Math.min(teamTables, 2);
+  const nameRoom = Math.floor((width - pad * 4 - gap * 2 * (perRow - 1)) / perRow - (numW * 3 + gap * 4 + pad * 2));
+  const nameW = Math.max(name0, Math.min(Math.ceil(tagged), nameRoom));
+  const tableW = nameW + numW * 3 + gap * 4 + pad * 2;
   const ruleCap = capHeightPx(font, rulePx);
   const ruleH = Math.round(ruleCap + gap);
   // A placa da legenda: o respiro da tabela (`pad`) em cima e embaixo das linhas.
@@ -456,24 +496,32 @@ export function drawScoreboard(
       if (merged)
         pushRect(out, tx0 + 2, ry, Math.max(2, Math.round(2 * s)), cap, m.teamColors[m.team[r]!] ?? COLORS.texto);
       const fg = m.dead[r] === 1 ? COLORS.textoBaixo : m.local[r] === 1 ? COLORS.acao : COLORS.texto;
-      const nw = paintText(out, font, m.name[r]!, tx0 + pad, ry, px, fg);
       // M13 (Q4): o tipo do bot de nome sorteado (o `game` manda já com o ponto: "· Chill Bob"), no tamanho das regras
-      // (80%, `rulePx`) e apagado, no que sobra da coluna dos nomes; sem caber, fica de fora (não encolhe mais).
+      // (80%, `rulePx`) e apagado, no que sobra da coluna dos nomes. R37: a coluna cresce para ela (acima); sem caber
+      // nem assim, a etiqueta encolhe até o piso do texto e o nome é cortado com "…" (a etiqueta sai em todos).
       const tag = m.tag?.[r] ?? '';
+      let name = m.name[r]!;
+      let tagPx = rulePx;
+      let tagW = 0;
       if (tag !== '') {
-        const room = nameW - nw - gap;
-        const tagPx = rulePx;
-        if (textWidth(font, tag, tagPx) <= room) {
-          paintText(
-            out,
-            font,
-            tag,
-            tx0 + pad + nw + gap,
-            ry + cap - capHeightPx(font, tagPx),
-            tagPx,
-            COLORS.textoBaixo,
-          );
-        }
+        const full = textWidth(font, name, px);
+        tagPx = fitTextPx(
+          font,
+          tag,
+          rulePx,
+          0,
+          nameW - full - gap,
+          Math.min(rulePx, Math.max(minTextPx, rulePx * 0.8)),
+        );
+        tagW = textWidth(font, tag, tagPx);
+        const room = nameW - gap - tagW;
+        // O nome guarda pelo menos umas 4 letras; sem isso (a coluna estreita demais), fica sem a etiqueta.
+        if (room < px * 2) tagW = 0;
+        else if (full > room) name = cutScoreName(font, r, name, px, room);
+      }
+      const nw = paintText(out, font, name, tx0 + pad, ry, px, fg);
+      if (tagW > 0) {
+        paintText(out, font, tag, tx0 + pad + nw + gap, ry + cap - capHeightPx(font, tagPx), tagPx, COLORS.textoBaixo);
       }
       paintNumber(out, font, m.kills[r]!, 0, colX(0), ry, px, fg, 1);
       paintNumber(out, font, m.deaths[r]!, 0, colX(1), ry, px, COLORS.textoBaixo, 1);
@@ -538,8 +586,16 @@ export function drawMatchCountdown(
    * desce para cinza) e do `extra`; `''` = nenhuma (o Sandbox, a onda do Zombies).
    */
   objective = '',
+  /**
+   * R37: na tela dividida, o lugar e a escala da plaquinha (`OverlayPlace.count*` do `placeOverlay`: no meio da emenda
+   * ou no quadrante livre, na escala da vista); `null` ou escala 0 = a de sempre (o meio da tela, na escala dela).
+   */
+  place: Readonly<CountdownPlace> | null = null,
 ): void {
-  const s = Math.min(width / 640, height / 360);
+  const split = place !== null && place.countScale > 0;
+  const s = split ? place.countScale : Math.min(width / 640, height / 360);
+  const cx = split ? place.countX : width / 2;
+  const room = split ? place.countMaxW : width;
   const display: MsdfFont | null = fonts?.display ?? null;
   const hud: MsdfFont | null = fonts?.hud ?? null;
   const bigPx = Math.max(hudNumberPx(s, minTextPx) * 3, minTextPx);
@@ -552,7 +608,7 @@ export function drawMatchCountdown(
     extra !== '' ? textWidth(hud, extra, px0) : 0,
     objective !== '' ? textWidth(hud, objective, px0) : 0,
   );
-  const px = widest > width - pad * 8 ? Math.max(minTextPx, (px0 * (width - pad * 8)) / widest) : px0;
+  const px = widest > room - pad * 8 ? Math.max(minTextPx, (px0 * (room - pad * 8)) / widest) : px0;
   const capBig = capHeightPx(display, bigPx);
   const cap = capHeightPx(hud, px);
   const n = Math.max(1, Math.ceil(seconds));
@@ -566,31 +622,36 @@ export function drawMatchCountdown(
     (lineW > 0 ? gap * 2 + cap : 0) +
     (extraW > 0 ? gap * 2 + cap : 0) +
     pad * 4;
-  const x = Math.round((width - w) / 2);
-  const y = Math.round(height * centerFrac - h / 2);
+  const x = Math.round(cx - w / 2);
+  const y = Math.round((split ? place.countY : height * centerFrac) - h / 2);
   pushShape(out, x, y, Math.round(w), Math.round(h), COUNTDOWN_BOX, Math.round(6 * s));
   // M12 (fase 2): cada segundo entra com escala 1,2 → 1 em 150 ms (o tempo dentro do segundo sai de `seconds`).
   const n0 = out.count;
-  paintNumber(out, display, n, 0, width / 2, y + pad * 2, bigPx, COLORS.acao, 0.5);
+  paintNumber(out, display, n, 0, cx, y + pad * 2, bigPx, COLORS.acao, 0.5);
   const into = Math.max(0, n - seconds) * 1000;
-  scaleCommands(
-    out,
-    n0,
-    width / 2,
-    y + pad * 2 + capBig / 2,
-    1 + 0.2 * (1 - enterProgress(into, MOTION.enterMs, reduce)),
-  );
+  scaleCommands(out, n0, cx, y + pad * 2 + capBig / 2, 1 + 0.2 * (1 - enterProgress(into, MOTION.enterMs, reduce)));
   let ty = y + pad * 2 + capBig + gap * 2;
   if (objW > 0) {
-    paintText(out, hud, objective, width / 2, ty, px, COLORS.texto, 0, 0.5);
+    paintText(out, hud, objective, cx, ty, px, COLORS.texto, 0, 0.5);
     ty += cap + gap * 2;
   }
   if (lineW > 0) {
     // M13 (Q1a): com o objetivo em cima, o "Hoje: …" vira a linha de apoio, em cinza.
-    paintText(out, hud, line, width / 2, ty, px, objW > 0 ? COLORS.textoBaixo : COLORS.texto, 0, 0.5);
+    paintText(out, hud, line, cx, ty, px, objW > 0 ? COLORS.textoBaixo : COLORS.texto, 0, 0.5);
     ty += cap + gap * 2;
   }
-  if (extraW > 0) paintText(out, hud, extra, width / 2, ty, px, COLORS.acao, 0, 0.5);
+  if (extraW > 0) paintText(out, hud, extra, cx, ty, px, COLORS.acao, 0, 0.5);
+}
+
+/**
+ * R37: o lugar da plaquinha da contagem e do "VALENDO!" (`placeOverlay`): o centro (px), a escala (0 = a de sempre: o
+ * meio da tela, na escala dela) e a largura máxima do texto.
+ */
+export interface CountdownPlace {
+  countX: number;
+  countY: number;
+  countScale: number;
+  countMaxW: number;
 }
 
 /**
@@ -620,9 +681,13 @@ export function drawMatchGo(
   minTextPx: number,
   reduce = false,
   centerFrac = COUNTDOWN_CENTER,
+  /** R37: na tela dividida, o mesmo lugar da contagem (`drawMatchCountdown`). */
+  place: Readonly<CountdownPlace> | null = null,
 ): void {
   if (text === '' || ageS < 0 || ageS >= GO_SHOW_S) return;
-  const s = Math.min(width / 640, height / 360);
+  const split = place !== null && place.countScale > 0;
+  const s = split ? place.countScale : Math.min(width / 640, height / 360);
+  const cx = split ? place.countX : width / 2;
   const display: MsdfFont | null = fonts?.display ?? null;
   const pad = Math.max(3, Math.round(HUD_METRICS.pad * s));
   const px = fitTextPx(
@@ -630,18 +695,18 @@ export function drawMatchGo(
     text,
     Math.max(hudNumberPx(s, minTextPx) * 2, minTextPx),
     0.02,
-    width - pad * 8,
+    (split ? place.countMaxW : width) - pad * 8,
     minTextPx,
   );
   const cap = capHeightPx(display, px);
   const w = textWidth(display, text, px, 0.02) + pad * 4;
   const h = cap + pad * 4;
-  const x = Math.round((width - w) / 2);
-  const y = Math.round(height * centerFrac - h / 2);
+  const x = Math.round(cx - w / 2);
+  const y = Math.round((split ? place.countY : height * centerFrac) - h / 2);
   const n0 = out.count;
   pushShape(out, x, y, Math.round(w), Math.round(h), COUNTDOWN_BOX, Math.round(6 * s));
-  paintText(out, display, text, width / 2, y + pad * 2, px, COLORS.acao, 0.02, 0.5);
-  scaleCommands(out, n0, width / 2, y + h / 2, 1 + 0.2 * (1 - enterProgress(ageS * 1000, MOTION.enterMs, reduce)));
+  paintText(out, display, text, cx, y + pad * 2, px, COLORS.acao, 0.02, 0.5);
+  scaleCommands(out, n0, cx, y + h / 2, 1 + 0.2 * (1 - enterProgress(ageS * 1000, MOTION.enterMs, reduce)));
 }
 
 /**
@@ -695,8 +760,11 @@ export function drawCenterNotice(
   return h;
 }
 
-/** M12 (fase 2, revisão): onde vão o kill feed e o aviso central neste quadro (o `game` desenha com estes números). */
-export interface OverlayPlace {
+/**
+ * M12 (fase 2, revisão): onde vão o kill feed e o aviso central neste quadro (o `game` desenha com estes números). R37:
+ * e a plaquinha da contagem (`CountdownPlace`).
+ */
+export interface OverlayPlace extends CountdownPlace {
   feedX: number;
   feedTop: number;
   feedLines: number;
@@ -729,6 +797,10 @@ export function createOverlayPlace(): OverlayPlace {
     noticeSmall: false,
     noticeScale: 1,
     noticeMinX: 0,
+    countX: 0,
+    countY: 0,
+    countScale: 0,
+    countMaxW: 0,
   };
 }
 
@@ -781,8 +853,18 @@ export function placeOverlay(
   const plateRight = plate[0]! + plate[2]!;
   const blockBottom = Math.max(plate[1]! + plate[3]!, plate.length > 4 ? plate[4]! : 0);
   out.noticeMinX = HUD_METRICS.marginX * (views >= 2 ? vs : hs);
+  // R37: a contagem da tela dividida na escala da vista, fora do símbolo e do "P{n}" de cada vista (`drawSeatBadge`,
+  // empurrados para longe do meio): no 2P e no 4P, no meio da emenda (por cima do placar do cruzamento, que na contagem
+  // ainda não anda); no 3P, no quadrante livre, embaixo do placar. No 1P, a de sempre (escala 0).
+  out.countScale = views >= 2 ? vs : 0;
+  out.countX = width / 2;
+  out.countY = height / 2;
+  out.countMaxW = width * 0.6;
   if (area.mode === 'spare') {
     const gap = Math.max(3, Math.round(HUD_METRICS.gap * vs));
+    out.countX = area.x + area.width / 2;
+    out.countY = area.y + spareTop + (area.height - spareTop) / 2;
+    out.countMaxW = area.width - gap * 2;
     out.feedScale = vs;
     out.feedAlign = 1;
     out.feedLines = 2;

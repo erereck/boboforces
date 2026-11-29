@@ -9,11 +9,14 @@ import { ENTITY_FLAG, type SimView } from '@boboforces/sim';
  * `ActorBuffer.damageFlash`, bem abaixo do limiar que faz o boneco se encolher: sem programa de shader novo).
  */
 export const SPAWN_GUARD = {
-  /** O brilho: entre `glowLow` e `glowHigh`, pulsando a `glowHz` (≤ 3 clarões por segundo); parado com Reduzir efeitos. */
+  /**
+   * O brilho: entre `glowLow` e `glowHigh`, pulsando a `glowHz` (≤ 3 clarões por segundo); parado com Reduzir efeitos
+   * (no meio do pulso). R37: o pico de 0,22 para 0,28 (quase não se via; abaixo dos 0,3 que encolhem o boneco).
+   */
   glowLow: 0.1,
-  glowHigh: 0.22,
+  glowHigh: 0.28,
   glowHz: 2,
-  glowReduced: 0.16,
+  glowReduced: 0.19,
 } as const;
 
 export interface SpawnGuard {

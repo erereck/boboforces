@@ -1,16 +1,18 @@
 import { builtinBotRef, DEBUT_PRESET, presetBotCounts, type MatchRecipe } from '@boboforces/format';
 import type { Platform, Storage } from '@boboforces/platform-api';
-import { createDrawList, CUSTOM_ACTION, TABBED_ROW_PREFIX, TABBED_TAB_PREFIX } from '@boboforces/ui';
+import { createDrawList, CUSTOM_ACTION, TABBED_ROW_PREFIX, TABBED_TAB_PREFIX, tabbedUserScale } from '@boboforces/ui';
 import { createRawInputState, type MenuInput } from '@boboforces/input';
 import { describe, expect, it } from 'vitest';
 import { createCustomFlow, customSideWidth } from './custom-flow.ts';
 import {
+  CUSTOM_TAB_LABELS,
   customCanReset,
   customCard,
   customModsOn,
   customReset,
   customRows,
   customSide,
+  customTabs,
   recipeLevels,
   stepCustom,
   versusRecipe,
@@ -295,7 +297,8 @@ describe('M13 (Q3a, revisão): os achados do Opus', () => {
     flow.open({ recipe: DEBUT_PRESET });
     for (let i = 0; i < 20 && customCard(flow.recipe) !== 'royaleGrande'; i++) flow.act(row('mode'), 1);
     expect(presetBotCounts(flow.recipe)).toEqual([47]);
-    expect(customSide(flow.recipe, null, GRANDE).lines[0]).toBe('400 × 400 m · até 48 bobos');
+    // R37: a área jogável do Arquipélago (380 × 380 m), a mesma do loading.
+    expect(customSide(flow.recipe, null, GRANDE).lines[0]).toBe('380 × 380 m · até 48 bobos');
     // Os bots andam até os 47 (não os 40 do aparelho).
     expect(presetBotCounts(stepCustom('bots', flow.recipe, 'count0', 1, GRANDE))).toEqual([47]);
     expect(presetBotCounts(stepCustom('bots', flow.recipe, 'count0', -1, GRANDE))).toEqual([46]);
@@ -432,7 +435,20 @@ describe('M13 (Q3a, revisão): os achados do Opus', () => {
       list,
       false,
     );
-    expect(flow.sideWidth).toBe(0);
+    // R37: o ×1,3 pedido desce até onde as abas e os 4 botões do canto cabem (`createTabsFit`; no 1280×720, o ×1: o
+    // Voltar saía pela esquerda), e a ficha volta na largura desse tamanho.
+    const fitted = tabbedUserScale(
+      customTabs(flow.recipe).map((id) => CUSTOM_TAB_LABELS[id]),
+      1280,
+      720,
+      1.3,
+      {},
+      ['menu.back', 'custom.saveScenario', 'custom.watch', 'quick.start'],
+    );
+    expect(fitted).toBeLessThan(1.3);
+    expect(flow.sideWidth).toBe(customSideWidth(1280 / fitted));
+    // Sem caber a ficha (o ×1,3 de verdade), ela sai.
+    expect(customSideWidth(1280 / 1.3)).toBe(0);
     flow.frame(
       idle,
       raw,

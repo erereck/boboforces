@@ -6651,3 +6651,37 @@ de chegada.
   corrigidos antes da junção. **Custo:** primeira partida ~+3 KB.
 - **Contratos:** `RenderMap.lightEmitters?`, `PARTICLE_KIND.halo = 9`, `startYawAwayFromMates`/`FacingMate`,
   `SPAWN_FACING.mateRadiusM`/`mateFloorM`, `startPointSlot`, `block:lamp-ceiling`.
+
+### 24.13 Os consertos dos prints da rodada 37 (29/11/2026)
+
+- **O Meu Bobo em pé de novo** (`scene/wardrobe.ts` `WARDROBE.actorKind`, cola no `match.ts`): o `figure-frame.ts` só
+  posa um manequim quando a chave dele muda. Sem o giro sozinho (fase 7), o boneco congelava no 1º quadro do nascer, com
+  as partes no alto e a sombra no chão. Ele passou a ser do tipo bobo, como o boneco do clipe. A câmera da cabeça sai do
+  espaço à esquerda do painel (`cameraHead.headM`/`fill`: 1,8 m no 16:9, ~2,1 no 640×360, ~1,3 no celular).
+- **A contagem da tela dividida** (`placeOverlay` → `OverlayPlace.count*`, `drawMatchCountdown`/`drawMatchGo(…, place)`):
+  na escala da vista, no meio da emenda (2P/4P) ou no quadrante livre (3P). O símbolo e o "P{n}" de cada vista ficam à
+  mostra.
+- **Navegação:** o ↑ do COMEÇAR da Personalizada vai à última linha da aba (`TabbedButton.upToLastRow`). Ao entrar numa
+  lista vindo de fora, a memória do D-pad fica com a faixa do alvo (`focus.ts`): a faixa da aba ficava nas linhas e o ↑
+  pulava para ela. A rolagem pelo foco para em linha inteira com os filhos da mesma altura (`layout.ts`, folga de 2 px).
+- **O halo das luzes** (`render/fx/light-halos.ts`, `shader.ts`): um halo por lado com faces à mostra, cada um de um lado
+  só (o lado com menos de 34% das faces do mais cheio fica sem; a luz solta, com 5–6 lados, fica com um). O raio vai até
+  o bloco que tapa a vista mais perto na frente da luz (`freeRadius`; abaixo de 0,2 m, sem halo), e o shader encolhe o
+  disco visto de lado para ele não entrar na parede de onde sai: acabaram os quadros retos nos pilares da Lua. Teto 512
+  → 1024: a Lua tem 794 halos, menores, com a mesma área somada e um draw só. Montagem: 8,6 ms na Lua e 10,9 ms na
+  Fazenda (Node).
+- **Uma tabela do tamanho dos mapas** (`game/src/map-facts.ts` `MAP_AREA_M`, `NIGHT_MAPS`, no lugar de `MAP_FACTS` e
+  `MAP_SIZE_M`): a área jogável do `.bfmap` (`playArea`) e a hora dele, no loading e na ficha (o Porto 88 × 72, a Ilha
+  184, o Arquipélago 380; a Lua à noite), com teste nos 12 mapas.
+- **O Tamanho da interface que as abas aguentam** (`ui` `tabbedUserScale`, `game/src/tabs-fit.ts`): nos Ajustes e na
+  Personalizada, desce de 0,05 em 0,05 até as abas e os botões do canto caberem, nunca abaixo de ×1.
+- **A partida:** a pausa sem o kill feed e, no toque, sem o título (`PauseState.compact`); na loja, o item com o foco e
+  sem dinheiro com contorno âmbar e preço vermelho (`chosenPlate`); no toque, o anel da loja no espaço livre ao lado da
+  coluna de botões (`freeViewOf`); no Tab, a etiqueta do tipo em todo bot de nome sorteado (a coluna cresce; sem espaço,
+  o nome é cortado com "…", guardado por linha); o brilho do protegido em 0,10–0,28 (parado em 0,19).
+- **Textos:** a miniatura do modo e o resumo do card (`homeSummary`) também no hub; "Boom Box" em `mode.desc.strike`,
+  `hub.line.strike` e `lab.help.objective` (era "bomba").
+- **Contratos (aditivos):** `drawMatchCountdown(…, place)`, `drawMatchGo(…, place)`, `CountdownPlace`,
+  `OverlayPlace.count*`, `TabbedButton.upToLastRow`, `tabbedUserScale`, `PauseState.compact`, `HALO.capacity`/
+  `radiusTight`/`loneSides`/`sideShare`, `MAP_AREA_M`/`NIGHT_MAPS`.
+- **Custo:** menu 345,5 → 345,6 KB; primeira partida 956,5 → 958,2 KB. Nenhum golden mudou.

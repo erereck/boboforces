@@ -72,6 +72,12 @@ export interface PauseState {
    * do Treino (um 7º item na coluna passava da tela do celular).
    */
   readonly corner?: { readonly id: string; readonly key: StringKey; readonly action: string };
+  /**
+   * R37: a coluna enxuta (o toque: os alvos de 44 px a esticam até o alto da tela): sem o título "PAUSADO" e com o vão
+   * menor, para não cobrir a plaquinha do alto (o placar, a linha de Precisão do Treino). O véu e o Continuar já dizem
+   * que é a pausa.
+   */
+  readonly compact?: boolean;
 }
 
 /** M12 (fase 3): o que o aperto fez com o Sair em dois tempos. */
@@ -166,18 +172,22 @@ export const pauseScreen: Screen<PauseState | null> = {
           anchor: 'center',
           align: 'stretch',
           width: 380,
-          gap: 12,
+          gap: state?.compact === true ? 8 : 12,
           // M13 (Q3b): ↓ no Sair volta ao Continuar; ↑ no Continuar (sem as Ferramentas do Dono em cima) vai ao Sair.
           wrap: true,
           children: [
-            {
-              kind: 'text',
-              id: 'title',
-              text: { key: 'pause.title' },
-              style: 'title',
-              color: COLORS.texto,
-              textAlign: 'center',
-            },
+            ...(state?.compact === true
+              ? []
+              : [
+                  {
+                    kind: 'text',
+                    id: 'title',
+                    text: { key: 'pause.title' },
+                    style: 'title',
+                    color: COLORS.texto,
+                    textAlign: 'center',
+                  } as const,
+                ]),
             ...couchLines(state),
             { kind: 'box', height: 10 },
             button('resume', 'pause.resume', PAUSE_ACTION.resume, { variant: 'primary', autofocus: true }),

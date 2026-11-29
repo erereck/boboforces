@@ -195,6 +195,8 @@ export const customMatchScreen: Screen<CustomMatchState> = {
           labelKey: state.forRoom === true ? 'custom.useInRoom' : 'quick.start',
           variant: 'primary',
           autofocus: true,
+          // R37: embaixo da ficha, fora da faixa das linhas: "cima" vai à última linha da aba.
+          upToLastRow: true,
         },
       ],
     });

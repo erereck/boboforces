@@ -17,6 +17,7 @@ import {
   type StringKey,
   type TitleRecent,
 } from '@boboforces/ui';
+import { mapAreaM, NIGHT_MAPS } from './map-facts.ts';
 import type { UiFrame } from './menu.ts';
 import { presetChips, presetSummary } from './presets-ui.ts';
 
@@ -178,29 +179,13 @@ export function homeSummary(r: MatchRecipe): string {
 }
 
 /**
- * M13 (D): a área jogável de cada mapa em metros (os cabeçalhos de `assets-src/maps/*.ts`) e os que são à noite. O
- * menu não carrega mapa: a tabela é conferida no teste contra a lista dos mapas do menu.
+ * "100 × 100 m, à noite" (tabela extra; `''` antes dela ou num mapa sem ficha). R37: a área jogável e a noite da
+ * tabela única (`map-facts.ts`), as mesmas da ficha da Personalizada.
  */
-export const MAP_FACTS: Readonly<Record<string, readonly [w: number, d: number, night: boolean]>> = {
-  construto: [72, 72, false],
-  ringue: [36, 36, false],
-  posto: [36, 36, false],
-  base: [46, 48, true],
-  airbase: [64, 64, false],
-  island: [200, 200, false],
-  construction: [72, 80, false],
-  port: [88, 74, false],
-  moonbase: [72, 72, true],
-  'paint-hall': [64, 84, false],
-  farm: [100, 100, true],
-  archipelago: [400, 400, false],
-};
-
-/** "100 × 100 m, à noite" (tabela extra; `''` antes dela ou num mapa sem ficha). */
 export function mapFactsLine(map: string): string {
-  const f = MAP_FACTS[map];
-  const key = f?.[2] ? 'map.sizeNight' : 'map.size';
-  return f !== undefined && hasString(key) ? t(key as StringKey, { w: f[0], d: f[1] }) : '';
+  const f = mapAreaM(map);
+  const key = NIGHT_MAPS.has(map) ? 'map.sizeNight' : 'map.size';
+  return f !== null && hasString(key) ? t(key as StringKey, { w: f.w, d: f.d }) : '';
 }
 
 /**

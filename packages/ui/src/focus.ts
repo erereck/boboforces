@@ -277,8 +277,11 @@ export function moveFocus(
     const r = layout.rects.get(target) as Rect;
     const tlo = axis === 'x' ? r.x : r.y;
     const thi = axis === 'x' ? r.x + r.w : r.y + r.h;
-    const ilo = Math.max(lo, tlo);
-    const ihi = Math.min(hi, thi);
+    // R37: de fora para dentro vale a do alvo também quando as duas se cruzam: a faixa estreita da aba (ACESSIBILIDADE,
+    // à esquerda) ficava nas linhas largas, e o ↑ numa linha do meio da janela pulava para a aba em vez da linha de cima.
+    const into = fromClip === undefined && layout.clips.get(target) !== undefined;
+    const ilo = into ? tlo : Math.max(lo, tlo);
+    const ihi = into ? thi : Math.min(hi, thi);
     const keep = fromClip !== undefined && layout.clips.get(target) === fromClip;
     memory.axis = axis;
     memory.lo = ilo < ihi ? ilo : keep ? lo : tlo;

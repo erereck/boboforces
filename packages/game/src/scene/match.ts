@@ -1926,7 +1926,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       p.feedTop,
       p.feedScale,
       minText,
-      p.feedLines,
+      // R37: com a pausa aberta, sem o feed (o "Trocar arma" e as Ferramentas do Dono ficam no canto dele).
+      paused ? 0 : p.feedLines,
       p.feedMaxW,
       reduce,
       p.feedAlign,
@@ -1943,11 +1944,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     if (countdown) {
       const n = mv.countdownTicks / sim.hz;
-      drawMatchCountdown(list, fonts, n, todayLine, w, h, minText, nemesisLine, reduce, undefined, objectiveLine);
+      drawMatchCountdown(list, fonts, n, todayLine, w, h, minText, nemesisLine, reduce, undefined, objectiveLine, p);
     } else if (rest) {
-      drawMatchCountdown(list, fonts, mv.zombieRestTicks / sim.hz, '', w, h, minText, '', reduce);
+      drawMatchCountdown(list, fonts, mv.zombieRestTicks / sim.hz, '', w, h, minText, '', reduce, undefined, '', p);
     } else if (matchFeel.goAge >= 0) {
-      drawMatchGo(list, fonts, momentTx.go, matchFeel.goAge, w, h, minText, reduce);
+      drawMatchGo(list, fonts, momentTx.go, matchFeel.goAge, w, h, minText, reduce, undefined, p);
     } else if (matchFeel.noticeAge >= 0 && matchFeel.endAge < 0) {
       // 1P: no meio, a 32% da altura; 2P e 4P: à esquerda da plaquinha do cruzamento, menor; 3P: no quadrante livre.
       drawCenterNotice(
@@ -4610,6 +4611,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       director: directorPauseLine(),
       // M9 (fase 5): as Ferramentas do Dono (o Sandbox), no alto da pausa do P1.
       owner: ownerTools !== null,
+      // R37: no toque (os alvos de 44 px esticam a coluna), sem o título: ele cobria a linha do placar ou do Treino.
+      compact: device === 'touch',
       quitArmed: quitGuard.armed,
       // M7 (fase 9): os itens do Aquário (a velocidade, assumir e voltar a assistir).
       ...(aquarium
@@ -5669,6 +5672,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         // M12 (fase 5): o Meu Bobo vivo (entidade própria: respira, pisca, passinho no giro; nasce a cada troca).
         if (m === wardrobeMq) {
           actors.entity[n] = WARDROBE.entity;
+          actors.kind[n] = WARDROBE.actorKind;
           if (wardrobePuppet.take(dt)) actors.pose[n] = mqPose[m]! | ACTOR_POSE.spawning;
         }
       }

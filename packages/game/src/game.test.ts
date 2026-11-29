@@ -91,6 +91,7 @@ import { createConstrutoLoader } from './scene/load.ts';
 import { SCENE_MODULE } from './scene/index.ts';
 import { aquariumPauseItems } from './scene/aquarium.ts';
 import { CURTAIN } from './scene/curtain.ts';
+import { trainingPauseItems } from './scene/mode-brief.ts';
 import {
   createSceneFigures,
   FIGURE_DEFAULT_LOOK,
@@ -1259,6 +1260,25 @@ describe('textos do game com o atlas real (#54)', () => {
         expect(moveFocus(layout, order[i + 1]!, 'up'), t.name).toBe(order[i]);
       }
     }
+  });
+
+  it('R37: a pausa enxuta do toque (celular 844×390, o Treino com 6 itens) começa abaixo da plaquinha do alto', () => {
+    const items = trainingPauseItems(false, false);
+    const top = (compact: boolean): number => {
+      const layout = layoutTree(
+        pauseScreen.build({ challenge: true, help: t_('pause.help.resume'), compact, items }),
+        { x: 0, y: 0, w: 844, h: 390 },
+        1,
+        { fonts, minTextPx: MIN_TEXT.phone, minTarget: MIN_TOUCH_TARGET },
+      );
+      expect(layout.byId.has('title')).toBe(!compact);
+      const first = layout.byId.get(compact ? 'resume' : 'title')!;
+      return layout.rects.get(first)!.y;
+    };
+    // A plaquinha do alto (o placar, a linha do Treino) vai até ~36 px no 844×390; sem o título, a coluna desce.
+    expect(top(true)).toBeGreaterThan(36);
+    expect(top(true)).toBeGreaterThan(top(false));
+    expect(items.length).toBe(5);
   });
 
   /** M8 (fase 3): a tela do Surpreenda-me com o sorteio mais comprido (o modo, as estrelas e 3 modificadores). */
