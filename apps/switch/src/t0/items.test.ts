@@ -7,6 +7,7 @@ import {
   parseFontPack,
   STRINGS_PT_BR,
   BUTTON,
+  BUTTON_COMPACT,
   TITLE_ACTION_TEST_PREFIX,
   testListScreen,
   titleScreen,
@@ -126,12 +127,15 @@ describe('título e tela Testes do Switch com os 9 itens (atlas real)', () => {
   for (const { w, h, minTextPx } of cases) {
     it(`${w}×${h}: sem sobreposição, rótulos dentro do botão e foco por D-pad em todos`, () => {
       const titleLayout = layoutTree(title, { x: 0, y: 0, w, h }, 1, { fonts, minTextPx });
+      // M13 (fase 4): a casa nova (o JOGAR, os cards MODOS e SURPREENDA-ME, SOFÁ · OFICINA, o canto MEU BOBO ·
+      // AJUSTES e a 2ª linha da casca).
       expect(titleLayout.focusable.map((b) => b.id ?? '')).toEqual([
         'play',
         'modes',
+        'surprise',
         'couch',
-        'bobo',
         'lab',
+        'bobo',
         'settings',
         'tests',
         'quit',
@@ -145,11 +149,14 @@ describe('título e tela Testes do Switch com os 9 itens (atlas real)', () => {
         for (const button of layout.focusable) {
           const rect = layout.rects.get(button)!;
           expect(inside(rect, layout.content), `${button.id} fora da área útil`).toBe(true);
-          const text = layout.texts.get(button)!;
-          expect(
-            text.width + 2 * BUTTON.padX * layout.scale,
-            `rótulo "${text.text}" (${text.width.toFixed(1)} px) não cabe no botão ${button.id} (${rect.w} px)`,
-          ).toBeLessThanOrEqual(rect.w + 0.5);
+          // M13 (fase 4): os cards da casa (MODOS, SURPREENDA-ME) são botões sem rótulo, com o conteúdo por cima.
+          const text = layout.texts.get(button);
+          if (text !== undefined)
+            expect(
+              // M13 (fase 4): o canto da casa (MEU BOBO, AJUSTES) usa o botão compacto, com a folga dele.
+              text.width + 2 * (button.compact === true ? BUTTON_COMPACT.padX : BUTTON.padX) * layout.scale,
+              `rótulo "${text.text}" (${text.width.toFixed(1)} px) não cabe no botão ${button.id} (${rect.w} px)`,
+            ).toBeLessThanOrEqual(rect.w + 0.5);
           for (const other of layout.focusable) {
             if (other !== button)
               expect(overlaps(rect, layout.rects.get(other)!), `${button.id} × ${other.id}`).toBe(false);
