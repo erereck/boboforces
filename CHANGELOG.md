@@ -6,7 +6,7 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
 
 ## [Não lançado] — 0.0.1 — Primeiro Bloco
 
-### M13: mais refino e a reforma dos menus
+### M13: mais refino e a reforma dos menus (fechado em 29/11/2026)
 
 - **Plano** em `docs/PLANO_M13.md` (#86): a reforma dos menus (as miniaturas de cada modo e mapa tiradas do próprio
   jogo, o título como casa, o hub de Modos em fileiras por categoria no lugar da Mais modos e da Partida Rápida, o
@@ -79,6 +79,11 @@ incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codin
   feed nem a linha do Treino; a loja mostra em vermelho o preço do item escolhido sem dinheiro e não passa por baixo dos
   botões no celular; todo bot de nome sorteado mostra o tipo no Tab; a "bomba" virou "Boom Box" em todo lugar; e o
   brilho de quem acabou de nascer ficou mais visível.
+- **Fechamento do M13 (fase 13):** o portão verde (3.014 testes), a rodada de prints 37 (a casa, o hub de Modos com as
+  miniaturas, o briefing, o loading, o sofá, os editores, a partida, a primeira hora, a navegação, o toque e a mira, e o
+  mundo, com as perguntas AN1–AN13), os 12 defeitos que ela achou consertados, a 2ª passada das miniaturas e o custo
+  medido (PERF §1v: menu 345,6 KB, primeira partida 958,2 KB com o pedaço dos editores sob demanda). O online foi para
+  o protocolo 16.
 
 ### M12: o refino (fechado em 28/11/2026)
 

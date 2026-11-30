@@ -125,6 +125,9 @@ Segunda onda (depois das telas novas):
    - **consertos dos prints (29/11)** (ARCHITECTURE §24.13): o Meu Bobo em pé, a contagem da tela dividida, o ↑ da
      Personalizada, o halo sem quadros retos, uma tabela do tamanho dos mapas, as abas a ×1,3, a pausa, a loja, a
      etiqueta do Tab, os textos e o brilho do protegido.
+   - **feita em 29/11** (ARCHITECTURE §24.14): o portão verde, a rodada de prints 37 (versão 41 da página, perguntas
+     AN1–AN13), os consertos que ela achou, a 2ª passada das miniaturas, o CHANGELOG, a §24 e o PERF §1v; o NRO do
+     Switch mandado zipado.
 
 ## Perguntas para o Erick (sigo no padrão enquanto ele não responde)
 

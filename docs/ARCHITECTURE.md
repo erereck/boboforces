@@ -6685,3 +6685,38 @@ de chegada.
   `OverlayPlace.count*`, `TabbedButton.upToLastRow`, `tabbedUserScale`, `PauseState.compact`, `HALO.capacity`/
   `radiusTight`/`loneSides`/`sideShare`, `MAP_AREA_M`/`NIGHT_MAPS`.
 - **Custo:** menu 345,5 → 345,6 KB; primeira partida 956,5 → 958,2 KB. Nenhum golden mudou.
+
+### 24.14 Fechamento do M13 (29/11/2026)
+
+- **O que entrou:** a reforma dos menus que o Erick pediu (#86: "com prints de cada modo ao invés de um botão escrito
+  mais modos, tudo organizado da melhor forma possível") e mais uma rodada de refino: os sprites e as miniaturas
+  (§24.1, §24.2), o hub de Modos e o briefing (§24.3), a casa, o loading e o sofá (§24.4), a integração do fluxo, com a
+  Mais modos e a Partida Rápida fora (§24.5), a partida que se explica (§24.6), o jogo junto (§24.7), os editores
+  (§24.8), a primeira hora e a acessibilidade (§24.9), a navegação dos menus (§24.10), o toque e a mira (§24.11), o
+  mundo (§24.12) e os consertos achados nos prints (§24.13).
+- **Como andou:** um levantamento (o desenho dos menus com mockups em `local/m13/menus/`, e ~130 candidatos de refino)
+  virou 8 frentes na 1ª onda e 4 na 2ª, cada uma num agente com o próprio worktree, cada uma com uma revisão do Opus
+  devolvida à própria frente antes da junção. Os achados altos: os ids de miniatura em camelCase recusados (A), os níveis
+  achatados no Continuar (C), a casa estourando no Tamanho ×1,3 (D), o Royale Grande com 41 e não 48 pela linha Modo
+  (Q3a), a caixa acima do olho que escondia o Chonker de pé (Q1a) e o Ringue de cara para o abrigo (Q5). Os choques
+  entre frentes foram resolvidos na junção (a gravação única da Q1a com a média "de antes" da Q4) ou pela própria frente
+  depois de mesclar o main (a E com a Q3b). Duas paradas no limite de 5 h; as frentes retomaram do ponto salvo. A rodada
+  de prints 37 achou 12 defeitos (o Meu Bobo flutuando, a contagem do sofá cobrindo o P1, o halo de borda reta…),
+  consertados antes de publicar (§24.13), e uma 2ª passada refez as miniaturas velhas e as mais fracas (§24.2).
+- **O orçamento:** a primeira partida passou de 1.000 KB no meio do marco (992,4 com as fases 5 e 8, ~1.001 pela regra
+  antiga no fim); a fase 9 tirou da conta o pedaço `editors`, que só é baixado com o menu parado e nenhuma partida
+  carregando (decisão menor revisável, pergunta AN7). No fim: menu da web 345,6 de 350 KB, primeira partida 958,2 de
+  1.000, miniaturas 156,9 de 160 (PERF §1v).
+- **As versões:** `PROTOCOL_VERSION` 16 (`REJECT_REASON.playing`, §24.7); `SNAPSHOT_VERSION` e `PREDICT_STATE_SIZE` sem
+  mudança; `stats@1` ganhou `versus` (opcional, sem migração); o manifesto `boboforces/thumbs@1` é novo.
+- **Os goldens:** Fortress no Posto `f740b00a` (o golpe que não cruza parede, §24.6), armas no mapa `05f17f4c` (o FFA
+  do Porto, §24.12) e o golden novo do Treino `602dd07d` (§24.11); os outros iguais ao M12.
+- **As perguntas da rodada 37** (AN1–AN13, todas no padrão "Assim"): as 7 do plano (a Mais modos e a Rápida que saem, o
+  Assistir, o TESTES, as miniaturas e o pedaço dos editores sob demanda, o JOGAR pelas 5 últimas) e 6 achadas no
+  caminho (a pasta `oficina/` do Switch, o Chonker de perto, o gerador da Fortaleza na Fazenda, o halo, o nível da sala
+  do Online, o Gun Game abrindo a Festa).
+- **Fica para depois:** a plaquinha da contagem na emenda cobre por 3 s o placar do meio (2P) e uma plaquinha da HUD
+  (4P); no FFA do Porto, um bot pode nascer perto do 1º ponto e derrubar quem ficou parado logo depois do VALENDO; os
+  bots ainda passam correndo na frente da câmera logo depois do VALENDO; o pulo da Lua passa por cima do corrimão da
+  rampa; Construto e Canteiro com 6 pontos por time para 8 contra 8; a piscada de dano congelada nas miniaturas; e o
+  teste do Switch real (o `fwidth` do sharp bilinear, o halo e o custo dos 794 halos da Lua no console).
