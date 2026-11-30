@@ -6,7 +6,8 @@ import { FORMAT_VERSIONS, GAME_CODENAME, GAME_VERSION } from './version.ts';
 
 describe('version.json', () => {
   it('vira constantes', () => {
-    expect(GAME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    // #87: as versões lançadas são vN (da v3 em diante).
+    expect(GAME_VERSION).toMatch(/^v\d+$/);
     expect(GAME_CODENAME.length).toBeGreaterThan(0);
     expect(FORMAT_VERSIONS.preset).toBe(1);
     expect(CURRENT_FORMAT_VERSION.settings).toBe(FORMAT_VERSIONS.save);

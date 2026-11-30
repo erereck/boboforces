@@ -1,7 +1,7 @@
 {
-  "version": "0.0.1",
+  "version": "v3",
   "codename": "Primeiro Bloco",
-  "releasedAt": null,
+  "releasedAt": "2026-11-29",
   "formats": {
     "save": 1,
     "preset": 1,

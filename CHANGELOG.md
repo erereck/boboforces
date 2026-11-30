@@ -1,10 +1,12 @@
 # Changelog
 
-Formato das versões lançadas (padrão gamebobo): `## X.Y.Z — Codinome — AAAA-MM-DD`. MAJOR = save ou conceito
-incompatível; MINOR = sistema jogável novo; PATCH = correção. Versão, codinome e versões de formato ficam no
-`version.json`. Pedidos de origem em `docs/PROMPTS.md`.
+Formato das versões lançadas (desde a v3, #87): `## vN — Codinome — AAAA-MM-DD`, e cada versão lançada sobe 1 (a
+próxima é a v4). Versão, codinome e versões de formato ficam no `version.json`. Pedidos de origem em `docs/PROMPTS.md`.
 
-## [Não lançado] — 0.0.1 — Primeiro Bloco
+## v3 — Primeiro Bloco — 2026-11-29
+
+A versão publicada com o M13 é a v3 (pedido do Erick, #87): ela junta tudo do M0 ao M13 abaixo. Até aqui o jogo
+era a 0.0.1 ainda não lançada.
 
 ### M13: mais refino e a reforma dos menus (fechado em 29/11/2026)
 

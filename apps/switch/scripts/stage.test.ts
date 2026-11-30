@@ -19,7 +19,7 @@ describe('NACP do BoboForces', () => {
     expect(pkg.version).toBe('9.8.7');
     expect(pkg.nacp.title).toBe('BoboForces');
     expect(pkg.nacp.id).toMatch(/^[0-9A-F]{16}$/);
-    expect(readVersion().version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(packageBaseName('0.0.1')).toBe('BoboForces-0.0.1');
+    expect(readVersion().version).toMatch(/^v\d+$/); // #87: vN
+    expect(packageBaseName('v3')).toBe('BoboForces-v3');
   });
 });

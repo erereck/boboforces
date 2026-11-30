@@ -147,7 +147,7 @@ describe('telas nas resoluções de referência (regra 17)', () => {
     { name: '2340×1080 (celular largo, DPR 3)', w: 2340, h: 1080, opts: { minTarget: MIN_TOUCH_TARGET * 3 } },
   ];
   const screens = [
-    { id: 'title', tree: titleScreen.build({ version: '0.0.1', codename: 'Primeiro Bloco' }) },
+    { id: 'title', tree: titleScreen.build({ version: 'v3', codename: 'Primeiro Bloco' }) },
     {
       id: 'settings',
       tree: settingsScreen.build({
@@ -204,7 +204,7 @@ describe('telas nas resoluções de referência (regra 17)', () => {
     expect(play.w).toBeGreaterThan(modes.w);
     expect(version.y + version.h).toBe(l.content.y + l.content.h);
     expect(version.x + version.w).toBe(l.content.x + l.content.w);
-    expect(l.texts.get(l.byId.get('version') as UiNode)?.text).toBe('v0.0.1 · Primeiro Bloco');
+    expect(l.texts.get(l.byId.get('version') as UiNode)?.text).toBe('v3 · Primeiro Bloco');
     expect(l.texts.get(l.byId.get('play') as UiNode)?.text).toBe('JOGAR');
     expect(l.texts.get(l.byId.get('settings') as UiNode)?.text).toBe('AJUSTES');
   });

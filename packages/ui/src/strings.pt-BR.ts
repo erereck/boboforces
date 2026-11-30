@@ -17,7 +17,7 @@ export const STRINGS_PT_BR = {
    */
   'title.logo': 'BOBOFORCES',
   'title.credit': 'EriLab™ / Erick Luiz',
-  'title.version': 'v{version} · {codename}',
+  'title.version': '{version} · {codename}',
   /** M1 (integração): item do título na web para andar no Construto sem bots (decisão 7 da integração). */
   'title.vitrine': 'Cena-vitrine',
 
@@ -66,6 +66,7 @@ export const STRINGS_PT_BR = {
   'news.item.3': 'Bobo Sandbox, com as Ferramentas do Dono.',
   'news.item.4': 'Mapas e armas novos; bots que miram como gente.',
   'news.item.5': 'Câmera, mira, som e HUD com mais peso.',
+  'news.item.6': 'Menus novos: a casa, os modos com imagem e o briefing.',
   'title.surprise': 'Surpreenda-me',
   // Resumo de um preset (título, sorteio, Partida Rápida).
   'summary.separator': ' · ',

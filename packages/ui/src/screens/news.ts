@@ -16,6 +16,7 @@ export const NEWS_ITEMS: readonly StringKey[] = [
   'news.item.3',
   'news.item.4',
   'news.item.5',
+  'news.item.6',
 ];
 
 export interface NewsState {
