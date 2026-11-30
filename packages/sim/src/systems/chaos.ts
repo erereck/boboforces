@@ -331,7 +331,7 @@ export function swapPrimary(ctx: SimContext, k: number): void {
     s.adsAmount[k] = 0;
     s.fireCooldownS[k] = 0;
     s.switchTicks[k] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
-    ctx.events.weapon(ctx.tick, s.idOf(k), code, 'switch');
+    ctx.events.weapon(ctx.tick, s.idOf(k), code, 'switch', true);
   }
 }
 

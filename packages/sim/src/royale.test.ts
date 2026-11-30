@@ -1,5 +1,5 @@
 import { builtinBotRef, MATCH_RECIPE_FORMAT, validateMatchRecipe, type MatchRecipe } from '@boboforces/format';
-import { BUTTON, type InputFrame } from '@boboforces/input';
+import { BUTTON, FRAME_HUMAN, type InputFrame } from '@boboforces/input';
 import { BitReader, BitWriter } from '@boboforces/shared';
 import { createTestBlocks, createWorldGrid, fillBox, makeCell, type MapSpawn } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,8 @@ import { WEAPON_NONE } from './context.ts';
 import { ENTITY_FLAG, entityIndex } from './entity.ts';
 import { createInputFrames } from './loop.ts';
 import { createSim, type Sim, type SimMap } from './sim.ts';
-import { CIRCLE, ROYALE, ROYALE_AMMO_BASE, ROYALE_UNDECIDED, ZONE } from './systems/royale.ts';
+import { CIRCLE, ROYALE, ROYALE_AMMO_BASE, ROYALE_UNDECIDED, royaleKillAmmo, ZONE } from './systems/royale.ts';
+import type { SimEvent } from './events.ts';
 import { PICKUP_KIND } from './view.ts';
 
 /**
@@ -134,15 +135,14 @@ describe('Bobo Royale na sim (M7 fase 6)', () => {
     const ro = v.royale!;
     const f = createInputFrames();
     const [a, b, c, d] = [0, 1, 2, 3].map((k) => entity(sim, k)) as [number, number, number, number];
-    // Cada um no seu esquadrão, em cantos diferentes, só com a pistola.
+    // Cada um no seu esquadrão, em cantos diferentes. RF: só com a faca (sem primária nem pistola).
     expect([a, b, c, d].map((e) => v.team[e])).toEqual([0, 1, 2, 3]);
     expect(new Set([a, b, c, d].map((e) => `${v.position[e * 3]},${v.position[e * 3 + 2]}`)).size).toBe(4);
     for (const e of [a, b, c, d]) {
       expect(v.loadout[e * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_NONE);
-      expect(v.weapon[e]).toBe(WEAPON_CODE.pistol);
-      expect(v.slotReserve[e * 4 + WEAPON_SLOT.secondary]).toBe(
-        weaponDef(WEAPON_CODE.pistol)!.clipSize * ROYALE.startPistolClips,
-      );
+      expect(v.loadout[e * 4 + WEAPON_SLOT.secondary]).toBe(WEAPON_NONE);
+      expect(v.weapon[e]).toBe(WEAPON_CODE.knife);
+      expect(v.slot[e]).toBe(WEAPON_SLOT.melee);
     }
     // O loot: um ou dois itens por ponto; a zona esperando a 1ª fase, cobrindo a área.
     expect(v.pickups.count).toBeGreaterThanOrEqual(LOOT.length);
@@ -216,7 +216,7 @@ describe('Bobo Royale na sim (M7 fase 6)', () => {
     steps(sim, f, SIM_HZ);
     expect(hp - v.health[b]!).toBeCloseTo(ROYALE.zone[1]!.dps, 0);
 
-    // Morre o b (sem respawn): deixa a pistola? Não: só a primária, o colete e os kits. A colocação dele é a 4ª.
+    // Morre o b (sem respawn): deixa o que pegou do chão (aqui, nada). A colocação dele é a 4ª.
     finishInZone(sim, f, b);
     expect(v.flags[b]! & DEAD).not.toBe(0);
     sim.step(f);
@@ -340,7 +340,7 @@ describe('Bobo Royale na sim (M7 fase 6)', () => {
     expect(v.loadout[b1 * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_NONE);
     // Solta: a granada sai, e aí ele pega a arma.
     f[2]!.buttons = 0;
-    f[2]!.weapon = WEAPON_SLOT.secondary;
+    f[2]!.weapon = WEAPON_SLOT.melee;
     steps(sim, f, 30);
     expect(v.loadout[b1 * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_CODE.rifle);
     sim.dispose();
@@ -414,6 +414,308 @@ describe('Bobo Royale na sim (M7 fase 6)', () => {
     expect(ro.data[ZONE.winner]).toBe(v.team[b]);
     expect(v.match.winnerTeam).toBe(v.team[b]);
     expect(stages).toBeGreaterThan(0);
+    sim.dispose();
+  });
+
+  it('RF: a pistola é loot do chão (entra com a secundária vazia, nunca é troca) e o caído sem pistola não atira', () => {
+    // A pistola sai no loot (pela semente, em algum dos 6 pontos de algumas partidas).
+    expect(ROYALE.lootWeapons).toContain(WEAPON_CODE.pistol);
+    let pistols = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const s0 = createSim({ recipe: recipe('solo', seed), map: flatMap(), humans: 1 });
+      pistols += count(s0, PICKUP_KIND.weaponBase + WEAPON_CODE.pistol);
+      s0.dispose();
+    }
+    expect(pistols).toBeGreaterThan(0);
+
+    const sim = createSim({ recipe: recipe('solo'), map: flatMap(), humans: 4 });
+    const v = sim.view();
+    const f = createInputFrames();
+    const [a, b] = [entity(sim, 0), entity(sim, 1)];
+    f[0]!.weapon = WEAPON_SLOT.melee;
+    f[1]!.weapon = WEAPON_SLOT.melee;
+    sim.step(f);
+    // De faca na mão, a pistola do chão entra na secundária e vai para a mão (com a munição guardada no item).
+    const pistol = PICKUP_KIND.weaponBase + WEAPON_CODE.pistol;
+    setItem(sim, 0, pistol, 20, 20, 9 + 12 * 1000);
+    put(sim, a, 20, 20);
+    sim.step(f);
+    expect(v.loadout[a * 4 + WEAPON_SLOT.secondary]).toBe(WEAPON_CODE.pistol);
+    expect(v.loadout[a * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_NONE);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.pistol);
+    expect(v.slotClip[a * 4 + WEAPON_SLOT.secondary]).toBe(9);
+    expect(v.slotReserve[a * 4 + WEAPON_SLOT.secondary]).toBe(12);
+    f[0]!.weapon = WEAPON_SLOT.secondary;
+    // A primária do chão vai para a mão.
+    setItem(sim, 1, PICKUP_KIND.weaponBase + WEAPON_CODE.smg, 24, 20, 30 + 30 * 1000);
+    put(sim, a, 24, 20);
+    sim.step(f);
+    expect(v.loadout[a * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_CODE.smg);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.smg);
+    f[0]!.weapon = WEAPON_SLOT.primary;
+    // Com a pistola, outra pistola não entra nem é troca no usar (a primária fica, a pistola fica no chão).
+    setItem(sim, 2, pistol, 28, 20, 12 + 12 * 1000);
+    put(sim, a, 28, 20);
+    steps(sim, f, 2);
+    f[0]!.buttons = BUTTON.use;
+    sim.step(f);
+    f[0]!.buttons = 0;
+    sim.step(f);
+    expect(v.loadout[a * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_CODE.smg);
+    expect(v.slotClip[a * 4 + WEAPON_SLOT.secondary]).toBe(9);
+    expect(count(sim, pistol)).toBeGreaterThanOrEqual(1);
+    // Com a primária na mão e sem pistola, a pistola do chão entra mas a mão fica na primária.
+    v.loadout[b * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    v.slotClip[b * 4 + WEAPON_SLOT.primary] = 30;
+    f[1]!.weapon = WEAPON_SLOT.primary;
+    steps(sim, f, 2);
+    expect(v.weapon[b]).toBe(WEAPON_CODE.rifle);
+    put(sim, b, 28, 20);
+    sim.step(f);
+    expect(v.loadout[b * 4 + WEAPON_SLOT.secondary]).toBe(WEAPON_CODE.pistol);
+    expect(v.weapon[b]).toBe(WEAPON_CODE.rifle);
+    sim.dispose();
+
+    // Duplas: o caído sem pistola fica de faca na mão e não atira (o caído é "só a pistola").
+    const duo = createSim({ recipe: recipe('duo', 5), map: flatMap(), humans: 4 });
+    const dv = duo.view();
+    const df = createInputFrames();
+    const da = entity(duo, 0);
+    duo.step(df);
+    dv.loadout[da * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    dv.slotClip[da * 4 + WEAPON_SLOT.primary] = 30;
+    df[0]!.weapon = WEAPON_SLOT.primary;
+    steps(duo, df, 2);
+    expect(dv.weapon[da]).toBe(WEAPON_CODE.rifle);
+    finishInZone(duo, df, da);
+    expect(dv.flags[da]! & DOWNED).not.toBe(0);
+    put(duo, da, 40, 60);
+    df[0]!.buttons = BUTTON.fire;
+    let shots = 0;
+    const evs: SimEvent[] = [];
+    for (let t = 0; t < SIM_HZ; t++) {
+      duo.step(df);
+      evs.length = 0;
+      duo.drainEvents(evs);
+      for (const ev of evs) if (ev.type === 'shot' && ev.shooter === duo.controllerEntity(0)) shots++;
+    }
+    expect(dv.weapon[da]).toBe(WEAPON_CODE.knife);
+    expect(shots).toBe(0);
+    expect(dv.slotClip[da * 4 + WEAPON_SLOT.primary]).toBe(30);
+    duo.dispose();
+  });
+
+  it('RF: o abate dá umas poucas balas da arma (a da mão; de faca, a primária, senão a pistola; sem arma, nada)', () => {
+    const sim = createSim({ recipe: recipe('solo'), map: flatMap(), humans: 4 });
+    const v = sim.view();
+    const f = createInputFrames();
+    const [a, b, c, d] = [0, 1, 2, 3].map((k) => entity(sim, k)) as [number, number, number, number];
+    for (const fr of f) fr.weapon = WEAPON_SLOT.melee;
+    // Passa a proteção do nascer.
+    steps(sim, f, 2 * SIM_HZ);
+    const ammo: { entity: number; weapon: number; amount: number }[] = [];
+    const evs: SimEvent[] = [];
+    const run = (n: number): void => {
+      for (let t = 0; t < n; t++) {
+        sim.step(f);
+        evs.length = 0;
+        sim.drainEvents(evs);
+        for (const ev of evs)
+          if (ev.type === 'ammo') ammo.push({ entity: ev.entity, weapon: ev.weapon, amount: ev.amount });
+      }
+    };
+    /** O a, de faca na mão, golpeia de frente o `victim` (com 1 de vida) a 1,2 m. */
+    const stab = (victim: number): void => {
+      put(sim, a, 40, 60);
+      put(sim, victim, 40, 58.8);
+      v.health[victim] = 1;
+      f[0]!.buttons = BUTTON.fire;
+      run(1);
+      f[0]!.buttons = 0;
+      run(SIM_HZ);
+      expect(v.flags[victim]! & DEAD).not.toBe(0);
+    };
+    const P = a * 4 + WEAPON_SLOT.primary;
+    const S = a * 4 + WEAPON_SLOT.secondary;
+    // De faca, com o fuzil na primária e a pistola: o fuzil ganha 6 (a pistola não).
+    v.loadout[P] = WEAPON_CODE.rifle;
+    v.slotClip[P] = 30;
+    v.slotReserve[P] = 30;
+    v.loadout[S] = WEAPON_CODE.pistol;
+    v.slotClip[S] = 12;
+    v.slotReserve[S] = 0;
+    stab(b);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.knife);
+    expect(v.slotReserve[P]).toBe(30 + ROYALE.killAmmo.rifle);
+    expect(v.slotReserve[S]).toBe(0);
+    expect(ammo).toEqual([{ entity: sim.controllerEntity(0), weapon: WEAPON_CODE.rifle, amount: 6 }]);
+    // Sem primária: a pistola ganha 4.
+    v.loadout[P] = WEAPON_NONE;
+    v.slotClip[P] = 0;
+    v.slotReserve[P] = 0;
+    stab(c);
+    expect(v.slotReserve[S]).toBe(ROYALE.killAmmo.pistol);
+    expect(ammo[1]).toEqual({ entity: sim.controllerEntity(0), weapon: WEAPON_CODE.pistol, amount: 4 });
+    // Sem arma de fogo: nada.
+    v.loadout[S] = WEAPON_NONE;
+    v.slotClip[S] = 0;
+    v.slotReserve[S] = 0;
+    stab(d);
+    expect(ammo.length).toBe(2);
+    sim.dispose();
+  });
+
+  it('RF: a tabela da munição do abate e a arma deixada só com o pente', () => {
+    expect(royaleKillAmmo(WEAPON_CODE.shotgun)).toBe(2);
+    expect(royaleKillAmmo(WEAPON_CODE.sniper)).toBe(1);
+    expect(royaleKillAmmo(WEAPON_CODE.pistol)).toBe(4);
+    expect(royaleKillAmmo(WEAPON_CODE.smg)).toBe(8);
+    expect(royaleKillAmmo(WEAPON_CODE.rifle)).toBe(6);
+    // A rara e a épica dão o mesmo da comum; a faca e a granada, nada; fora da tabela, 1/4 do pente.
+    expect(royaleKillAmmo(royaleWeaponCode(WEAPON_CODE.smg, 2))).toBe(8);
+    expect(royaleKillAmmo(WEAPON_CODE.knife)).toBe(0);
+    expect(royaleKillAmmo(WEAPON_CODE.grenade)).toBe(0);
+    expect(royaleKillAmmo(WEAPON_CODE.lmg)).toBe(Math.round(weaponDef(WEAPON_CODE.lmg)!.clipSize / 4));
+    // Todas as do loot dão entre 1/5 e 1/3 do pente.
+    for (const code of ROYALE.lootWeapons) {
+      const n = royaleKillAmmo(code);
+      expect(n, String(code)).toBeGreaterThanOrEqual(1);
+      expect(n, String(code)).toBeLessThanOrEqual(Math.ceil(weaponDef(code)!.clipSize / 3));
+    }
+
+    // Quem morre deixa a primária e a pistola com o pente (a reserva some), o colete e os kits.
+    const sim = createSim({ recipe: recipe('solo'), map: flatMap(), humans: 2 });
+    const v = sim.view();
+    const f = createInputFrames();
+    const b = entity(sim, 1);
+    sim.step(f);
+    v.loadout[b * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    v.slotClip[b * 4 + WEAPON_SLOT.primary] = 10;
+    v.slotReserve[b * 4 + WEAPON_SLOT.primary] = 60;
+    v.loadout[b * 4 + WEAPON_SLOT.secondary] = WEAPON_CODE.pistol;
+    v.slotClip[b * 4 + WEAPON_SLOT.secondary] = 5;
+    v.slotReserve[b * 4 + WEAPON_SLOT.secondary] = 24;
+    v.armor[b] = 50;
+    const before = v.pickups.count;
+    finishInZone(sim, f, b);
+    expect(v.flags[b]! & DEAD).not.toBe(0);
+    const p = v.pickups;
+    const ammoOf = (kind: number): number => {
+      for (let i = before; i < p.count; i++) if (p.alive[i] === 1 && p.kind[i] === kind) return p.ticksLeft[i]!;
+      return -1;
+    };
+    expect(ROYALE.deathDropReserveClips).toBe(0);
+    expect(ammoOf(PICKUP_KIND.weaponBase + WEAPON_CODE.rifle)).toBe(ROYALE_AMMO_BASE + 10);
+    expect(ammoOf(PICKUP_KIND.weaponBase + WEAPON_CODE.pistol)).toBe(ROYALE_AMMO_BASE + 5);
+    expect(ammoOf(PICKUP_KIND.armor50)).toBeGreaterThanOrEqual(0);
+    // A faca e a granada vazia não caem.
+    expect(ammoOf(PICKUP_KIND.weaponBase + WEAPON_CODE.knife)).toBe(-1);
+    sim.dispose();
+  });
+
+  it('RF (revisão): o pedido velho do humano não desfaz a arma que a sim pôs na mão; a troca da sim sai forçada', () => {
+    const sim = createSim({ recipe: recipe('solo'), map: flatMap(), humans: 4 });
+    const v = sim.view();
+    const f = createInputFrames();
+    const a = entity(sim, 0);
+    // O humano (quadro com a marca) pede a faca, como o amigo online que ainda não soube da troca.
+    f[0]!.buttons = FRAME_HUMAN;
+    f[0]!.weapon = WEAPON_SLOT.melee;
+    sim.step(f);
+    const switches: { weapon: number; forced: boolean }[] = [];
+    const evs: SimEvent[] = [];
+    const run = (n: number): void => {
+      for (let t = 0; t < n; t++) {
+        sim.step(f);
+        evs.length = 0;
+        sim.drainEvents(evs);
+        for (const ev of evs) {
+          if (ev.type === 'weapon' && ev.action === 'switch' && ev.entity === sim.controllerEntity(0)) {
+            switches.push({ weapon: ev.weapon, forced: ev.forced });
+          }
+        }
+      }
+    };
+    // O fuzil nos pés: vai para a mão (forçada) e fica, com o quadro ainda pedindo a faca por 1 s.
+    setItem(sim, 0, PICKUP_KIND.weaponBase + WEAPON_CODE.rifle, 20, 20, 30 + 30 * 1000);
+    put(sim, a, 20, 20);
+    run(SIM_HZ);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.rifle);
+    expect(switches).toEqual([{ weapon: WEAPON_CODE.rifle, forced: true }]);
+    // O pedido muda (o mapeador seguiu a troca forçada e depois o humano aperta 3): vale, e não é forçada.
+    f[0]!.weapon = WEAPON_SLOT.primary;
+    run(2);
+    f[0]!.weapon = WEAPON_SLOT.melee;
+    run(SIM_HZ);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.knife);
+    expect(switches[1]).toEqual({ weapon: WEAPON_CODE.knife, forced: false });
+    // A última granada sai da mão: a sim escolhe outro slot que não o pedido (forçada).
+    v.slotClip[a * 4 + WEAPON_SLOT.throwable] = 1;
+    f[0]!.weapon = WEAPON_SLOT.throwable;
+    run(30);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.grenade);
+    f[0]!.buttons = FRAME_HUMAN | BUTTON.fire;
+    run(5);
+    f[0]!.buttons = FRAME_HUMAN;
+    run(SIM_HZ);
+    expect(v.slotClip[a * 4 + WEAPON_SLOT.throwable]).toBe(0);
+    expect(v.weapon[a]).toBe(WEAPON_CODE.rifle);
+    expect(switches[switches.length - 1]).toEqual({ weapon: WEAPON_CODE.rifle, forced: true });
+    f[0]!.weapon = WEAPON_SLOT.primary;
+    // Sem a marca de humano (os bots, os testes), o pedido vale em todo tick, como sempre.
+    const b = entity(sim, 1);
+    f[1]!.weapon = WEAPON_SLOT.melee;
+    setItem(sim, 1, PICKUP_KIND.weaponBase + WEAPON_CODE.smg, 30, 30, 30 + 30 * 1000);
+    put(sim, b, 30, 30);
+    run(SIM_HZ);
+    expect(v.loadout[b * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_CODE.smg);
+    expect(v.weapon[b]).toBe(WEAPON_CODE.knife);
+    sim.dispose();
+  });
+
+  it('RF (revisão): arma sem bala não cai nem entra sozinha; a pistola sem reserva troca por uma com mais bala', () => {
+    // 3 bobos: a morte do b não acaba a partida (o usar só vale jogando).
+    const sim = createSim({ recipe: recipe('solo'), map: flatMap(), humans: 3 });
+    const v = sim.view();
+    const f = createInputFrames();
+    const [a, b] = [entity(sim, 0), entity(sim, 1)];
+    sim.step(f);
+    // Morreu recarregando com o pente zerado (e só pente): o fuzil some; a pistola com bala cai.
+    v.loadout[b * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    v.slotClip[b * 4 + WEAPON_SLOT.primary] = 0;
+    v.slotReserve[b * 4 + WEAPON_SLOT.primary] = 60;
+    v.loadout[b * 4 + WEAPON_SLOT.secondary] = WEAPON_CODE.pistol;
+    v.slotClip[b * 4 + WEAPON_SLOT.secondary] = 3;
+    const rifles = count(sim, PICKUP_KIND.weaponBase + WEAPON_CODE.rifle);
+    const pistols = count(sim, PICKUP_KIND.weaponBase + WEAPON_CODE.pistol);
+    finishInZone(sim, f, b);
+    expect(count(sim, PICKUP_KIND.weaponBase + WEAPON_CODE.rifle)).toBe(rifles);
+    expect(count(sim, PICKUP_KIND.weaponBase + WEAPON_CODE.pistol)).toBe(pistols + 1);
+    // A arma do chão sem bala não entra sozinha.
+    setItem(sim, 0, PICKUP_KIND.weaponBase + WEAPON_CODE.smg, 20, 20, 0);
+    put(sim, a, 20, 20);
+    steps(sim, f, 2);
+    expect(v.loadout[a * 4 + WEAPON_SLOT.primary]).toBe(WEAPON_NONE);
+    // A pistola sem reserva (com 2 no pente) troca no usar por uma com mais bala; a velha cai com o pente dela.
+    v.loadout[a * 4 + WEAPON_SLOT.secondary] = WEAPON_CODE.pistol;
+    v.slotClip[a * 4 + WEAPON_SLOT.secondary] = 2;
+    v.slotReserve[a * 4 + WEAPON_SLOT.secondary] = 0;
+    setItem(sim, 1, PICKUP_KIND.weaponBase + WEAPON_CODE.pistol, 24, 20, 12 + 12 * 1000);
+    put(sim, a, 24, 20);
+    steps(sim, f, 2);
+    f[0]!.buttons = BUTTON.use;
+    sim.step(f);
+    f[0]!.buttons = 0;
+    sim.step(f);
+    expect(v.slotClip[a * 4 + WEAPON_SLOT.secondary]).toBe(12);
+    expect(v.slotReserve[a * 4 + WEAPON_SLOT.secondary]).toBe(12);
+    // Com reserva, não troca mais.
+    f[0]!.buttons = BUTTON.use;
+    sim.step(f);
+    f[0]!.buttons = 0;
+    sim.step(f);
+    expect(v.slotReserve[a * 4 + WEAPON_SLOT.secondary]).toBe(12);
+    expect(v.slotClip[a * 4 + WEAPON_SLOT.secondary]).toBe(12);
     sim.dispose();
   });
 

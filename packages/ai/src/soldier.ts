@@ -16,6 +16,7 @@ import {
   chaosScaleOf,
   ENTITY_FLAG,
   ENTITY_KIND,
+  entityIndex,
   MAX_HUMANS,
   STRIKE_DATA,
   viewEyeHeight,
@@ -59,11 +60,14 @@ import { GroupState } from './group.ts';
 import { coverThreat, dropOrder, ORDER_GOAL, orderGoal, orderOwnerAlive, type OrderPoint } from './orders.ts';
 import { STRIKE_ACT, strikeBuy, strikeGoal, strikeObjective, strikeWander } from './strike.ts';
 import {
+  AI_ROYALE,
   ROYALE_ACT,
   royaleChase,
   royaleClaim,
   royaleEngage,
+  royaleFleeSpot,
   royaleGoal,
+  royaleHasGun,
   royaleObjective,
   royaleWander,
   weaponForSwap,
@@ -445,6 +449,8 @@ export class SoldierBrain {
   royaleAct = 0;
   royaleItem = -1;
   royaleBlockUntil = 0;
+  /** RF (revisão): fugindo de faca (sem cobertura, para o ponto do outro lado do atirador) até este tick. */
+  royaleFleeUntil = 0;
   /** O usar da troca de arma alterna (a sim troca na borda do botão). */
   royaleUse = false;
   objX = 0;
@@ -1914,6 +1920,14 @@ function travel(c: AiContext, b: SoldierBrain, e: number, t: SoldierTiming): num
   local.y = -s * wx - co * wz;
   local.x = co * wx - s * wz;
   if (b.wantSlot !== WEAPON_SLOT.primary && !slotEmpty(view, e, WEAPON_SLOT.primary)) b.wantSlot = WEAPON_SLOT.primary;
+  else if (
+    // RF (o Royale de faca): sem a primária, anda com a pistola (depois de uma briga de faca, a faca ficava na mão).
+    c.royaleMode &&
+    b.wantSlot === WEAPON_SLOT.melee &&
+    slotEmpty(view, e, WEAPON_SLOT.primary) &&
+    !slotEmpty(view, e, WEAPON_SLOT.secondary)
+  )
+    b.wantSlot = WEAPON_SLOT.secondary;
   const def = weaponDef(view.weapon[e]!);
   if (def && def.clipSize > 0 && heldClip(view, e) < def.clipSize / 2) buttons |= BUTTON.reload;
   return personaTravel(view, b, e, tick, t, buttons, local);
@@ -2321,7 +2335,37 @@ export function thinkSoldier(c: AiContext, b: SoldierBrain, f: InputFrame, t: So
   const prevRoyale = b.royaleAct;
   const prevItem = b.royaleItem;
   b.royaleAct = ROYALE_ACT.none;
-  if (c.royaleMode && b.reviveTarget < 0) {
+  // RF (revisão): sem arma de fogo e levando tiro de quem ele vê fora do alcance da faca, foge: a cobertura do outro
+  // lado do atirador (fora da linha de tiro) ou, sem ela (campo aberto), um ponto longe do outro lado, antes de voltar ao
+  // loot; fugindo, o loot espera.
+  const unarmedRoyale = c.royaleMode && b.reviveTarget < 0 && !royaleHasGun(view, e);
+  if (
+    unarmedRoyale &&
+    tick < b.alertUntil &&
+    b.coverPhase === COVER_PHASE.none &&
+    tick >= b.coverCooldownUntil &&
+    tick >= b.royaleFleeUntil &&
+    b.targetVisible &&
+    b.target >= 0 &&
+    entityIndex(view.lastAttacker[e]!) === b.target &&
+    targetDistance(view, e, b.target) >= AI_ROYALE.engageKnifeM
+  ) {
+    const t3 = b.target * 3;
+    b.threatX = view.position[t3]!;
+    b.threatY = view.position[t3 + 1]!;
+    b.threatZ = view.position[t3 + 2]!;
+    if (!seekCover(c, b, e, t) && royaleFleeSpot(c, e, b.threatX, b.threatZ)) {
+      b.objX = royaleGoal.x;
+      b.objY = royaleGoal.y;
+      b.objZ = royaleGoal.z;
+      b.objReach = royaleGoal.reach;
+      b.royaleFleeUntil = tick + Math.round(AI_ROYALE.fleeS * c.hz);
+    }
+  }
+  const fleeing = unarmedRoyale && (b.coverPhase === COVER_PHASE.going || tick < b.royaleFleeUntil);
+  // Fugindo para o ponto (sem cobertura): anda até ele como para a zona (chegando, fica).
+  if (fleeing && b.coverPhase !== COVER_PHASE.going) b.royaleAct = ROYALE_ACT.zone;
+  if (c.royaleMode && b.reviveTarget < 0 && !fleeing) {
     if ((prevRoyale === ROYALE_ACT.loot || prevRoyale === ROYALE_ACT.swap) && b.follower.failed) {
       b.royaleBlockUntil = tick + t.wander;
     }

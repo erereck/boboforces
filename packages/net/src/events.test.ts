@@ -70,7 +70,8 @@ const SAMPLES: SimEvent[] = [
   },
   { type: 'spawn', tick: 12, entity: 0x10001 },
   { type: 'move', tick: 12, entity: 0x10001, move: 'land', speed: 7.25 },
-  { type: 'weapon', tick: 12, entity: 0x10001, weapon: 7, action: 'cook' },
+  { type: 'weapon', tick: 12, entity: 0x10001, weapon: 7, action: 'cook', forced: false },
+  { type: 'weapon', tick: 12, entity: 0x10001, weapon: 0, action: 'switch', forced: true },
   { type: 'melee', tick: 13, attacker: 0x10001, target: 0 },
   { type: 'matchPhase', tick: 13, phase: 'suddenDeath' },
   { type: 'wave', tick: 14, wave: 12, action: 'clear' },
@@ -127,6 +128,8 @@ const SAMPLES: SimEvent[] = [
     dirZ: -0.8,
     distance: 12.375,
   },
+  // RF (o Royale de faca): a munição do abate.
+  { type: 'ammo', tick: 18, entity: 0x20003, weapon: 21, amount: 8 },
 ];
 
 /** O evento como o cliente deve ver: reais em f32. */
@@ -171,8 +174,8 @@ describe('eventos pela rede (M5 fase 2a)', () => {
     writer.flush();
     const seen: number[] = [];
     queue.release(12, (list) => seen.push(...list.map((e) => e.tick)));
-    expect(seen).toEqual([10, 10, 11, 11, 12, 12, 12]);
-    expect(queue.waiting).toBe(SAMPLES.length - 7);
+    expect(seen).toEqual([10, 10, 11, 11, 12, 12, 12, 12]);
+    expect(queue.waiting).toBe(SAMPLES.length - 8);
     queue.release(18, (list) => seen.push(...list.map((e) => e.tick)));
     expect(queue.waiting).toBe(0);
   });

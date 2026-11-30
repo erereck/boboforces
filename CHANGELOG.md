@@ -3,6 +3,14 @@
 Formato das versões lançadas (desde a v3, #87): `## vN — Codinome — AAAA-MM-DD`, e cada versão lançada sobe 1 (a
 próxima é a v4). Versão, codinome e versões de formato ficam no `version.json`. Pedidos de origem em `docs/PROMPTS.md`.
 
+## [Não lançado] — v4
+
+- **O Royale de faca:** o Bobo Royale e o Royale Grande agora começam só na faca: as armas, a pistola também, estão
+  espalhadas pelo chão, cada abate dá umas poucas balas para a sua arma de fogo (aparece um "+N" perto da munição),
+  quem cai deixa as armas só com o pente, e os bots correm atrás de uma arma primeiro, dão a facada só de perto e fogem
+  de quem atira neles. No online, pegar uma arma do chão (ou trocar de arma duas vezes rápido) não deixa mais a mão
+  trocando sozinha sem parar, e quem é levantado volta para a arma que estava usando (protocolo 17).
+
 ## v3 — Primeiro Bloco — 2026-11-29
 
 A versão publicada com o M13 é a v3 (pedido do Erick, #87): ela junta tudo do M0 ao M13 abaixo. Até aqui o jogo

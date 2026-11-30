@@ -202,6 +202,39 @@ describe('teclado e mouse', () => {
     expect(frameOf(m).weapon).toBe(1);
   });
 
+  it('RF: com os slots com arma, a roda pula os vazios (a tecla direta ainda pede o slot)', () => {
+    const raw = createRawInputState();
+    const m = kbm();
+    // O Royale de faca: a faca (2) e a pistola (1); sem primária (0) e sem granada (3).
+    m.setUsableSlots(0b0110);
+    m.setWeapon(2);
+    raw.wheel = 1;
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
+    m.update(raw, DT);
+    expect(m.weapon).toBe(2);
+    raw.wheel = -1;
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
+    // Só a faca: fica nela.
+    m.setUsableSlots(0b0100);
+    m.setWeapon(2);
+    raw.wheel = 1;
+    m.update(raw, DT);
+    expect(m.weapon).toBe(2);
+    raw.wheel = 0;
+    // A tecla direta pede o slot (a sim ignora o vazio).
+    press(raw, 'Digit1');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(0);
+    release(raw, 'Digit1');
+    // Sem máscara (todos), como sempre.
+    m.setUsableSlots(0b1111);
+    raw.wheel = 1;
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
+  });
+
   it('alternância de agachar e de mirar', () => {
     const raw = createRawInputState();
     const m = kbm({ ...createKeyboardMouseProfile(), toggleCrouch: true });

@@ -60,8 +60,9 @@ import {
  * M12 (fase 6): 15, o estado de movimento do dono (`priv`) ganhou o agachar guardado do deslize no pouso.
  * M13 (Q2): 16, a recusa ganhou o motivo `playing` (a sala está no meio de uma partida: o amigo tenta de novo até ela
  * acabar, em vez de ouvir "trancada").
+ * RF (o Royale de faca, 29/11/2026): 17, o evento novo `ammo` (a munição do abate no Royale, o "+N" da HUD do amigo).
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /** Teto de uma mensagem (tecnico.md §13.2): um snapshot maior vai em partes, por prioridade de entidade. */
 export const MAX_MESSAGE_BYTES = 1100;

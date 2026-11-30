@@ -2,10 +2,19 @@ import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforce
 import { createSceneDriver, onlineRecipe, type OnlineSession, type SceneDriver } from '@boboforces/game';
 import { moreModePreset } from '@boboforces/game/editors';
 import { roomPreset, type RoomPresetMode } from '@boboforces/game/online';
-import { BUTTON, quantizeAxis, type InputFrame } from '@boboforces/input';
+import { BUTTON, FRAME_HUMAN, quantizeAxis, type InputFrame } from '@boboforces/input';
 import * as net from '@boboforces/net';
 import { yawToU16 } from '@boboforces/shared';
-import { ENTITY_KIND } from '@boboforces/sim';
+import {
+  ENTITY_KIND,
+  entityIndex,
+  PICKUP_KIND,
+  ROYALE_AMMO_BASE,
+  WEAPON_CODE,
+  WEAPON_SLOT,
+  weaponDef,
+  type SimEvent,
+} from '@boboforces/sim';
 import { describe, expect, it } from 'vitest';
 import { loadRealMap } from '../scripts/real-maps.ts';
 import { createOnlineSession } from './online-session.ts';
@@ -36,7 +45,13 @@ interface RoomRun {
 function playRoom(
   recipe: MatchRecipe,
   teams: readonly number[],
-  options: { readonly snapshotHz: number; readonly zombies: number; readonly maxS: number },
+  options: {
+    readonly snapshotHz: number;
+    readonly zombies: number;
+    readonly maxS: number;
+    /** RF (o Royale de faca): os eventos de cada lado (0 = o host; 1.. = os amigos), como a cena recebe. */
+    readonly onEvents?: (who: number, events: readonly SimEvent[]) => void;
+  },
 ): RoomRun {
   const map = loadRealMap(recipe.map);
   const loop = net.createLoopback({ seed: 13, latencyMs: 60, jitterMs: 15, loss: 0.03 });
@@ -57,14 +72,16 @@ function playRoom(
   };
   const common = { net, start, snapshotHz: options.snapshotHz, isClosed: () => false, takeLeftSlots: () => [] };
   /** Como a cena faz: o pool do Bobo Zombies é o da sessão (o host mandou no começo). */
-  const configFor = (session: OnlineSession) => ({
+  const configFor = (session: OnlineSession, who: number) => ({
     recipe: { ...placed.recipe, seed: 77 },
     map,
     humans: teams.length,
     writeHumanFrame: play,
+    ...(options.onEvents ? { onEvents: (events: readonly SimEvent[]) => options.onEvents!(who, events) } : {}),
     ...(session.zombiePool !== undefined && recipe.mode === 'zombies' ? { zombies: session.zombiePool } : {}),
   });
-  const drive = (session: OnlineSession): SceneDriver => createSceneDriver(configFor(session), session);
+  const drive = (session: OnlineSession, who: number): SceneDriver =>
+    createSceneDriver(configFor(session, who), session);
   const host = drive(
     createOnlineSession({
       ...common,
@@ -75,6 +92,7 @@ function playRoom(
       hostPeer: -1,
       welcome: null,
     }),
+    0,
   );
   const clients = teams.slice(1).map((_team, k) =>
     drive(
@@ -87,6 +105,7 @@ function playRoom(
         hostPeer: 0,
         welcome: { slot: k + 1, hz: 60, snapshotHz: options.snapshotHz },
       }),
+      k + 1,
     ),
   );
   let after = 0;
@@ -265,8 +284,21 @@ describe('as partidas da sala pela rede de mentira (M5 fase 6a)', () => {
       royale: { squad: 'duo' },
       teams: [{ humans: 'all', bots: [{ ref: normal, count: 22 }] }],
     };
-    const run = playRoom(r, [0, 0], { snapshotHz: 30, zombies: 0, maxS: 600 });
+    // RF (o Royale de faca): a munição do abate chega ao amigo igual (o "+N" da HUD dele).
+    const ammo: string[][] = [[], []];
+    const run = playRoom(r, [0, 0], {
+      snapshotHz: 30,
+      zombies: 0,
+      maxS: 600,
+      onEvents: (who, events) => {
+        for (const ev of events) {
+          if (ev.type === 'ammo') ammo[who]!.push(`${ev.tick}:${ev.entity}:${ev.weapon}:${ev.amount}`);
+        }
+      },
+    });
     expectSameResult(run);
+    expect(ammo[0]!.length).toBeGreaterThan(0);
+    expect(ammo[1]).toEqual(ammo[0]);
     const h = run.host.sim.view();
     const v = run.clients[0]!.sim.view();
     // O host e o amigo na mesma dupla; o amigo vê a mesma zona e a mesma colocação de cada dupla.
@@ -401,5 +433,172 @@ describe('as partidas da sala pela rede de mentira (M5 fase 6a)', () => {
       `[modos] Zombies: ${run.seconds.toFixed(1)} s, onda ${h.match.zombieWave}, vencedor ${h.match.winnerTeam}, ${points} pontos, host→amigo ${(run.hostBytesPerClient / 1024).toFixed(2)} KB/s`,
     );
     dispose(run);
+  }, 240_000);
+});
+
+/**
+ * RF (revisão): a mão do amigo. O mapeador de verdade só segue as trocas FORÇADAS (as da sim) e o nascer; o host ignora
+ * o pedido velho do humano até ele mudar. Antes: a arma posta pela sim voltava para a de antes no tick seguinte (o amigo
+ * ainda pedia a faca) e a mão ficava trocando para sempre; duas trocas rápidas prendiam o amigo no mesmo vai-e-volta.
+ */
+interface HandRoom {
+  readonly host: SceneDriver;
+  readonly client: SceneDriver;
+  /** O slot que o mapeador de cada humano pede (como a cena: segue as trocas forçadas e o nascer). */
+  readonly req: number[];
+  /** As trocas do boneco do amigo vistas no host (o tick, a arma e se foi forçada). */
+  readonly switches: { tick: number; weapon: number; forced: boolean }[];
+  readonly controllers: readonly number[];
+  readonly loop: ReturnType<typeof net.createLoopback>;
+}
+
+function handRoom(recipe: MatchRecipe, teams: readonly number[], firstSlot: number): HandRoom {
+  const map = loadRealMap(recipe.map);
+  const loop = net.createLoopback({ seed: 13, latencyMs: 60, jitterMs: 15, loss: 0.03 });
+  const placed = onlineRecipe(recipe, teams);
+  const start: net.LobbyStart = {
+    recipe: placed.recipe,
+    seed: 77,
+    members: teams.map((team, i) => ({
+      slot: i,
+      name: `J${i}`,
+      team,
+      bobo: null,
+      ready: true,
+      controller: placed.controllers[i]!,
+    })),
+  };
+  const common = { net, start, snapshotHz: 30, isClosed: () => false, takeLeftSlots: () => [] };
+  const req = teams.map(() => firstSlot);
+  const switches: { tick: number; weapon: number; forced: boolean }[] = [];
+  const drivers: (SceneDriver | null)[] = [null, null];
+  const onEvents = (who: number, events: readonly SimEvent[]): void => {
+    const d = drivers[who];
+    if (d === null || d === undefined) return;
+    const v = d.sim.view();
+    const mine = d.sim.controllerEntity(placed.controllers[who]!);
+    const friend = d.sim.controllerEntity(placed.controllers[1]!);
+    for (const ev of events) {
+      if (who === 0 && ev.type === 'weapon' && ev.action === 'switch' && ev.entity === friend) {
+        switches.push({ tick: ev.tick, weapon: ev.weapon, forced: ev.forced });
+      }
+      if (ev.type === 'weapon' && ev.action === 'switch' && ev.forced && ev.entity === mine) {
+        req[who] = weaponDef(ev.weapon)?.slot ?? v.slot[entityIndex(ev.entity)]!;
+      } else if (ev.type === 'spawn' && ev.entity === mine) req[who] = v.slot[entityIndex(ev.entity)]!;
+    }
+  };
+  const drive = (session: OnlineSession, who: number): SceneDriver =>
+    createSceneDriver(
+      {
+        recipe: { ...placed.recipe, seed: 77 },
+        map,
+        humans: teams.length,
+        writeHumanFrame: (slot, out) => {
+          out.weapon = req[slot]!;
+          out.buttons = FRAME_HUMAN;
+          out.moveX = 0;
+          out.moveY = 0;
+        },
+        onEvents: (events) => onEvents(who, events),
+      },
+      session,
+    );
+  const host = drive(
+    createOnlineSession({
+      ...common,
+      role: 'host',
+      endpoint: loop.endpoint(0),
+      mySlot: 0,
+      peerOfSlot: (slot) => slot,
+      hostPeer: -1,
+      welcome: null,
+    }),
+    0,
+  );
+  const client = drive(
+    createOnlineSession({
+      ...common,
+      role: 'client',
+      endpoint: loop.endpoint(1),
+      mySlot: 1,
+      peerOfSlot: () => -1,
+      hostPeer: 0,
+      welcome: { slot: 1, hz: 60, snapshotHz: 30 },
+    }),
+    1,
+  );
+  drivers[0] = host;
+  drivers[1] = client;
+  return { host, client, req, switches, controllers: placed.controllers, loop };
+}
+
+describe('RF (revisão): a mão do amigo online', () => {
+  it('Royale: o fuzil posto nos pés do amigo vai para a mão e fica (uma troca só, forçada)', () => {
+    const r: MatchRecipe = {
+      format: MATCH_RECIPE_FORMAT,
+      mode: 'royale.mini',
+      map: 'island',
+      seed: 0,
+      royale: { squad: 'solo' },
+      teams: [{ humans: 'all', bots: [{ ref: builtinBotRef('normal'), count: 4 }] }],
+    };
+    const room = handRoom(r, [0, 0], WEAPON_SLOT.melee);
+    const hv = room.host.sim.view();
+    let placedTick = -1;
+    for (let f = 0; f < 30 * 60 && (placedTick < 0 || hv.tick < placedTick + 180); f++) {
+      if (hv.tick >= 300 && placedTick < 0) {
+        // O fuzil nos pés do amigo, no host (no 1º pickup).
+        const e = entityIndex(room.host.sim.controllerEntity(room.controllers[1]!));
+        const p = hv.pickups;
+        p.kind[0] = PICKUP_KIND.weaponBase + WEAPON_CODE.rifle;
+        p.alive[0] = 1;
+        p.position[0] = hv.position[e * 3]!;
+        p.position[1] = hv.position[e * 3 + 1]! + 0.1;
+        p.position[2] = hv.position[e * 3 + 2]!;
+        p.ticksLeft[0] = ROYALE_AMMO_BASE + 30 + 60 * 1000;
+        placedTick = hv.tick;
+      }
+      room.loop.advance(1000 / 60);
+      room.host.update(1 / 60);
+      room.client.update(1 / 60);
+    }
+    const e = entityIndex(room.host.sim.controllerEntity(room.controllers[1]!));
+    const after = room.switches.filter((s) => s.tick >= placedTick);
+    // 3 s depois: uma troca só (a forçada) e o fuzil na mão, no host e no amigo; o mapeador do amigo pede a primária.
+    expect(after.length, JSON.stringify(after)).toBe(1);
+    expect(after[0]).toMatchObject({ weapon: WEAPON_CODE.rifle, forced: true });
+    expect(hv.weapon[e]).toBe(WEAPON_CODE.rifle);
+    expect(room.req[1]).toBe(WEAPON_SLOT.primary);
+    expect(room.client.sim.view().weapon[e]).toBe(WEAPON_CODE.rifle);
+    room.host.dispose();
+    room.client.dispose();
+  }, 240_000);
+
+  it('Times no Construto: duas trocas rápidas do amigo (pistola e faca em 4 quadros) param na faca', () => {
+    const r: MatchRecipe = {
+      format: MATCH_RECIPE_FORMAT,
+      mode: 'warfare.tdm',
+      map: 'construto',
+      seed: 1,
+      match: { timeLimitS: 0 },
+      teams: [{ humans: 'all', bots: [] }, { bots: [] }],
+    };
+    const room = handRoom(r, [0, 1], WEAPON_SLOT.primary);
+    const hv = room.host.sim.view();
+    for (let f = 0; f < 600; f++) {
+      room.loop.advance(1000 / 60);
+      room.host.update(1 / 60);
+      if (f === 300) room.req[1] = WEAPON_SLOT.secondary;
+      if (f === 304) room.req[1] = WEAPON_SLOT.melee;
+      room.client.update(1 / 60);
+    }
+    const e = entityIndex(room.host.sim.controllerEntity(room.controllers[1]!));
+    expect(hv.slot[e]).toBe(WEAPON_SLOT.melee);
+    expect(room.req[1]).toBe(WEAPON_SLOT.melee);
+    // As 2 trocas pedidas e nenhuma depois (antes, o vai-e-volta trocava sem parar).
+    expect(room.switches.length, JSON.stringify(room.switches)).toBeLessThanOrEqual(2);
+    expect(room.switches.every((s) => !s.forced)).toBe(true);
+    room.host.dispose();
+    room.client.dispose();
   }, 240_000);
 });

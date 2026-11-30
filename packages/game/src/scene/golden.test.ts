@@ -1167,8 +1167,13 @@ describe('golden do BoboStrike (M7, fase 3) com bots na Base Bobo', () => {
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto (2 dos 41 spawns da Ilha): `d094c722` (104 s, 22 com
  * primária).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `f29f520e` (68 s, 24 com primária).
+ * RF: a largada de faca (29/11/2026: todos começam só com a faca, a pistola virou loot, a arma no loot de 45 para 55, o
+ * abate dá umas poucas balas, quem morre deixa as armas só com o pente; a IA busca a arma primeiro e só briga de faca
+ * colada): `6b1d1fdc` (76 s, vencedor 22, 23 com primária).
+ * RF na revisão (a IA de faca foge de quem atira nela, a procura de arma a 60 m, a pistola sem reserva troca, a arma sem
+ * bala não cai nem entra sozinha): `2785fc2b` (95 s, vencedor 4, 23 com primária).
  */
-const GOLDEN_ROYALE_HASH = 'f29f520e';
+const GOLDEN_ROYALE_HASH = '2785fc2b';
 
 function runRoyaleGolden(): { hash: string; seconds: number; winner: number; armed: number; phase: string } {
   const { map } = loadWorld('island');
@@ -1233,8 +1238,11 @@ describe('golden do Bobo Royale (M7, fase 7) com bots na Ilha Tropical', () => {
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto (4 dos 59 spawns do Arquipélago): `f57b73e2` (214 s, 44
  * com primária).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `d4b23254` (254 s, 45 com primária).
+ * RF: a largada de faca (29/11/2026, a mesma mudança do golden do Royale Mini): `26a1b015` (208 s, vencedor 47, 41 com
+ * primária).
+ * RF na revisão (a mesma do golden do Mini): `b84e9745` (210 s, vencedor 32, 41 com primária).
  */
-const GOLDEN_ROYALE_GRANDE_HASH = 'd4b23254';
+const GOLDEN_ROYALE_GRANDE_HASH = 'b84e9745';
 
 function runRoyaleGrandeGolden(squad: 'solo' | 'duo'): {
   hash: string;

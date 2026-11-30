@@ -115,7 +115,8 @@ export function weaponSystem(ctx: SimContext): void {
       s.reloadTicks[e] = 0;
       s.burstShots[e] = 0;
       s.adsAmount[e] = 0;
-      ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'switch');
+      // RF (revisão): forçada = a sim escolheu outro slot que não o pedido (a última granada saiu da mão).
+      ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'switch', want !== s.inWeapon[e]);
     }
     if (s.switchTicks[e]! > 0) s.switchTicks[e]!--;
     // M2 (fase 3b): munição infinita (regra do bot): pente ou reserva voltam ao cheio a cada tick.

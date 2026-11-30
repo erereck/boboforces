@@ -12,7 +12,7 @@ import {
   royaleSquadSize,
   isRoyaleMode,
 } from '@boboforces/format';
-import { BUTTON, dequantizeAxis, ORDER_MASK, type InputFrame } from '@boboforces/input';
+import { BUTTON, dequantizeAxis, FRAME_HUMAN, ORDER_MASK, WEAPON_SLOT_COUNT, type InputFrame } from '@boboforces/input';
 import {
   assert,
   createRng,
@@ -56,6 +56,7 @@ import {
   DamageQueue,
   DEFAULT_MATCH_MODS,
   RULE_FLAG,
+  WEAPON_NONE,
   type EntityRules,
   type MatchMods,
   type MatchState,
@@ -71,6 +72,7 @@ import { REWIND_HISTORY, REWIND_MAX_S, RewindState } from './rewind.ts';
 import { faceStartAwayFromMates, startPointSlot } from './start-spawn.ts';
 import { SimState } from './state.ts';
 import { damageSystem, finishMatch, respawn, rulesSystem, spawnSystem } from './systems/life.ts';
+import { NO_STALE, requestWeapon } from './systems/hand.ts';
 import { createSignalState, signalSystem } from './systems/signals.ts';
 import { ControlPoints, dominationSystem, type ControlPointDef } from './systems/domination.ts';
 import { createPartyState, partySystem, syncJuggRules } from './systems/party.ts';
@@ -562,6 +564,8 @@ function royaleSpawnOrder(spawns: readonly SpawnPoint[], ctx: SimContext): numbe
 /** M3 (fase 2c): caído, só a pistola (o slot 1 do loadout) e só atirar, mirar e recarregar. */
 const DOWNED_SLOT = 1;
 const DOWNED_BUTTONS = BUTTON.fire | BUTTON.ads | BUTTON.reload;
+/** RF (o Royale de faca): o slot da faca, a mão do caído sem pistola no Royale. */
+const DOWNED_KNIFE_SLOT = 2;
 
 /**
  * Cria a sim de uma partida. Tudo é alocado aqui (typed arrays com capacidade fixa, pools de eventos, fila de dano);
@@ -1104,11 +1108,17 @@ export function createSim(config: SimConfig): Sim {
     s.inButtons[e] = frozen ? 0 : f.buttons & 0xffff;
     s.inMoveX[e] = frozen ? 0 : dequantizeAxis(f.moveX);
     s.inMoveY[e] = frozen ? 0 : dequantizeAxis(f.moveY);
-    if (!frozen) s.inWeapon[e] = f.weapon & 0xff;
+    // RF (o vai-e-volta do online): o pedido do humano que a sim deixou velho é ignorado até mudar (`systems/hand.ts`).
+    if (!frozen) requestWeapon(ctx, e, f.weapon & 0xff, (f.buttons & FRAME_HUMAN) !== 0);
     if ((s.flags[e]! & ENTITY_FLAG.downed) !== 0) {
-      s.inWeapon[e] = DOWNED_SLOT;
+      // Caído, a mão é a do caído: a trava cai (levantado, a mão volta para a arma pedida).
+      s.staleWeapon[e] = NO_STALE;
+      // RF (o Royale de faca): caído sem a pistola (o Royale começa só de faca), a faca na mão e nada de atirar (a
+      // regra do caído é "só a pistola": sem ela, a mão ficava na primária e atirava).
+      const sidearm = ctx.royale === null || s.loadout[e * WEAPON_SLOT_COUNT + DOWNED_SLOT] !== WEAPON_NONE;
+      s.inWeapon[e] = sidearm ? DOWNED_SLOT : DOWNED_KNIFE_SLOT;
       // M8 (fase 6, revisão): a ordem da roda vale caído (o Me revive é para isso).
-      s.inButtons[e] = (s.inButtons[e]! & (DOWNED_BUTTONS | ORDER_MASK)) | BUTTON.crouch;
+      s.inButtons[e] = (s.inButtons[e]! & ((sidearm ? DOWNED_BUTTONS : 0) | ORDER_MASK)) | BUTTON.crouch;
     }
     // M7 (fase 2): no BoboStrike, o `primary` a partir de `STRIKE_BUY_BASE` é um pedido de compra (a sim consome).
     // A compra é na borda (o `primary` persiste no quadro e a rede repete o último): só quando o valor muda.

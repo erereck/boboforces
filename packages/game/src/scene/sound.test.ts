@@ -219,6 +219,7 @@ const weaponEv = (entity: number, weapon: number, action: 'reloadStart' | 'reloa
   entity,
   weapon,
   action,
+  forced: false,
 });
 
 /** O shotPitch/shotGain do tick e do atirador ficam nestas faixas (M12, fase 4). */

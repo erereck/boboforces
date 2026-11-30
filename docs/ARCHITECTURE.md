@@ -6720,3 +6720,62 @@ de chegada.
   bots ainda passam correndo na frente da câmera logo depois do VALENDO; o pulo da Lua passa por cima do corrimão da
   rampa; Construto e Canteiro com 6 pontos por time para 8 contra 8; a piscada de dano congelada nas miniaturas; e o
   teste do Switch real (o `fwidth` do sharp bilinear, o halo e o custo dos 794 halos da Lua no console).
+
+## 25. Depois da v3
+
+### 25.1 O Royale de faca (29/11/2026)
+
+- **O pedido (Erick, #88):** no Bobo Royale e no Royale Grande, venham do card, da Personalizada, do Surpreenda-me, da
+  sala do Online ou do Aquário, todos começam só de faca, as armas ficam no chão e o abate dá pouquíssimas balas da
+  arma.
+- **A largada** (`royaleLoadout`, `sim/src/systems/royale.ts`): a faca na mão de todos (a regra de armas do bot não tira
+  ela no Royale), sem primária nem pistola, a granada vazia. Sai o `ROYALE.startPistolClips`.
+- **O loot:** a pistola entra em `ROYALE.lootWeapons`, com o novo `lootWeaponWeights` (1 para cada uma das 5 armas); a
+  arma sobe de 45 para 55 em `itemWeights` (agora [55, 17, 16, 12]: arma, colete, kit, munição). A pistola entra na
+  secundária passando por cima, só com ela vazia, e vai para a mão só se a mão está na faca ou na granada; a troca no
+  usar (`royaleSwapSlot`, a mesma conta na sim, na IA e na dica "USAR: TROCAR POR") é a da primária com a primária
+  ocupada e a da pistola sem reserva por uma do chão com mais bala.
+- **A munição do abate** (`royaleKillReward`, chamado no `kill` de `life.ts`): vale no golpe final e na finalização do
+  caído (sangrar e a zona não têm dono); vai para a reserva da arma da mão; de faca ou granada na mão, para a primária,
+  senão para a pistola; sem arma de fogo, nada. Quantidade em `ROYALE.killAmmo`, pela arma base: pistola 4, SMG 8, fuzil
+  6, escopeta 2, sniper 1 (fora da tabela, 1/4 do pente, `royaleKillAmmo`); não passa da reserva cheia e sai no evento
+  novo `ammo` (`entity`, `weapon`, `amount`).
+- **O que quem morre deixa** (`royaleDrops`): a primária, a pistola, o colete e os kits; as armas caem com o pente e até
+  `ROYALE.deathDropReserveClips` pentes da reserva (hoje 0: o resto some, para a munição continuar escassa). Arma sem
+  bala nenhuma não cai (nem a trocada no usar), e arma do chão vazia não entra sozinha.
+- **O caído sem pistola** (`sim.ts`, só no Royale): faca na mão e sem atirar, como a regra "o caído só usa a pistola".
+- **A HUD** (`game/src/scene/ammo-gain.ts`, `HudModel.ammoGain*`, `drawAmmoGain` em `ui/src/screens/hud.ts`): o "+N"
+  âmbar em cima da munição (com o nome da arma quando não é a da mão), 1,4 s subindo e sumindo; outro abate com a mesma
+  arma em até 0,6 s soma no mesmo "+N"; "Reduzir efeitos" tira a subida; o som da munição baixinho, só para quem ganhou.
+- **A troca de arma:** no Royale, a próxima e a anterior arma pulam os slots vazios (`InputMapper.setUsableSlots`,
+  `game/src/scene/usable-slots.ts`).
+- **A IA** (`ai/src/royale.ts`): sem arma de fogo com bala (`royaleHasGun`), só briga de faca a até 6 m
+  (`engageKnifeM`); longe disso, segue para a arma, deixando de fora o item com o inimigo mais perto; levando tiro de
+  quem ela vê a 6 m ou mais, foge para a cobertura do outro lado do atirador ou, sem cobertura, para um ponto a 14 m do
+  outro lado por 2 s (`royaleFleeSpot`, `fleeM`, `fleeS`), e o loot espera. Sem arma, a arma do chão vale +4
+  (`unarmedBonus`) e a procura vai até 60 m (`lootRadiusUnarmedM`: 1,10 ms por tick nos primeiros 10 s do Arquipélago
+  com 48, contra 1,64 a 90 m e 1,22 antes). A pistola só vale com a secundária vazia (ou sem reserva, por uma com mais
+  bala); com a primária sem bala, troca por qualquer arma com bala; a arma do chão sem bala não vale nada; andando sem
+  primária, a mão vai da faca para a pistola.
+- **A troca da sim e o online** (`sim/src/systems/hand.ts`, `WeaponEvent.forced`): o amigo que pegava uma arma do chão
+  ficava trocando entre ela e a arma pedida antes para sempre, sem atirar (desde o M7; duas trocas rápidas em qualquer
+  modo também prendiam): o host reaplicava a cada tick o pedido antigo, que só muda ~RTT depois. Agora, quando a sim põe
+  uma arma na mão por conta própria (o loot, a arma do mapa, as compras do Zombies e do BoboStrike, o dono, o renascer),
+  o pedido antigo do humano fica travado (`SimState.staleWeapon`, fora do hash e do snapshot) e vale "fica na que está"
+  enquanto o quadro de humano o repetir; e o evento `weapon` ganha `forced` (no fim do schema), e a cena só faz o
+  mapeador seguir as trocas forçadas. Efeitos: quem é levantado (Zombies, duplas) volta para a arma pedida, não para a
+  pistola; a arma comprada no Zombies fica na mão. Testes em `online-modes.test.ts`: o fuzil nos pés do amigo no Royale
+  (uma troca só) e as duas trocas rápidas no TDM.
+- **Os textos:** o card, o briefing (solo e em grupo), as linhas do hub do Royale e do Grande e duas dicas novas no
+  loading (`loading.tip.royaleKnife`; `loading.tip.royaleAmmo`: "Cada abate dá umas poucas balas para a sua arma de
+  fogo.").
+- **As medidas** (`local/rf/medir-rf.ts`, só bots Normal): Ilha com 24 (sementes 1–8), todos os vivos armados em 15–36
+  s, 2–3 morrem antes de se armar, partida de 65–221 s (mediana ~100; antes 71–128); Arquipélago com 48 (sementes 1–6),
+  todos armados em 32–57 s (uma semente 103 s), 2–9 morrem antes, partida de 160–335 s (mediana ~233; antes 127–225,
+  mediana ~154: a fuga alonga; ainda nos 2,5 a 7 min do M11).
+- **A rede:** `PROTOCOL_VERSION` 17 (o evento `ammo` e o `forced` no fim do `EVENT_SCHEMA`; `net.json` 17); o hash de
+  conteúdo da sala muda.
+- **Revisão (Opus):** 1 achado alto (o vai-e-volta da arma no online, anterior, que a largada de faca tornava grave), 1
+  médio (a arma vazia que se pegava sozinha) e baixos (o slot no começo da partida, a IA de faca parada sob tiro, o
+  custo da busca, a troca da pistola, um texto), corrigidos antes da junção.
+- **Os goldens:** Royale `2785fc2b`, Royale Grande `b84e9745`; os outros 19 não mudaram.

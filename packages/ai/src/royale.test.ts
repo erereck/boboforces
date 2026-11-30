@@ -16,7 +16,7 @@ import {
 import { createTestBlocks, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 import { createHeadlessMatch, type HeadlessMatch } from './headless.ts';
-import { itemValue } from './royale.ts';
+import { itemValue, royaleEngage, royaleHasGun } from './royale.ts';
 
 /**
  * M7 (fase 7): a IA do Bobo Royale num chão plano de 80 × 80 m com navegação: 2 bots Normal em cantos opostos (longe
@@ -100,9 +100,10 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     const e = bot(m, 0);
     const rifle = PICKUP_KIND.weaponBase + WEAPON_CODE.rifle;
     const epic = PICKUP_KIND.weaponBase + royaleWeaponCode(WEAPON_CODE.rifle, 2);
-    // Sem primária, qualquer arma vale muito; com o fuzil comum, só o raro ou o épico.
+    // Sem primária, qualquer arma vale muito; com o fuzil comum (com bala), só o raro ou o épico.
     expect(itemValue(v, e, rifle, 100)).toBeGreaterThan(5);
     v.loadout[e * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    v.slotClip[e * 4 + WEAPON_SLOT.primary] = 30;
     expect(itemValue(v, e, rifle, 100)).toBe(0);
     expect(itemValue(v, e, epic, 100)).toBeGreaterThan(1);
     expect(itemValue(v, e, PICKUP_KIND.armor50, 100)).toBe(2);
@@ -110,6 +111,67 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     expect(itemValue(v, e, PICKUP_KIND.armor100, 100)).toBe(0);
     v.heals[e] = 3;
     expect(itemValue(v, e, PICKUP_KIND.heal, 100)).toBe(0);
+    m.dispose();
+  });
+
+  it('RF: de faca, a arma vale mais que tudo; a pistola só com a secundária vazia; sem bala, troca por qualquer uma', () => {
+    const m = createHeadlessMatch({ recipe, map: flatMap(), humans: 0 });
+    const v = m.sim.view();
+    const e = bot(m, 0);
+    const k = e * 4;
+    const rifle = PICKUP_KIND.weaponBase + WEAPON_CODE.rifle;
+    const smg = PICKUP_KIND.weaponBase + WEAPON_CODE.smg;
+    const pistol = PICKUP_KIND.weaponBase + WEAPON_CODE.pistol;
+    // A largada: só a faca na mão.
+    expect(v.weapon[e]).toBe(WEAPON_CODE.knife);
+    expect(royaleHasGun(v, e)).toBe(false);
+    // De faca: a pistola e o fuzil valem mais que o colete de 100 e o kit.
+    const armor = itemValue(v, e, PICKUP_KIND.armor100, 100);
+    expect(itemValue(v, e, pistol, 100)).toBeGreaterThan(armor + 2);
+    expect(itemValue(v, e, rifle, 100)).toBeGreaterThan(itemValue(v, e, pistol, 100));
+    // A arma do chão sem bala nenhuma não vale nada.
+    expect(itemValue(v, e, rifle, 100, 0)).toBe(0);
+    // Com a pistola (com bala): outra pistola não vale; o fuzil ainda vale (sem o bônus de quem está de faca).
+    v.loadout[k + WEAPON_SLOT.secondary] = WEAPON_CODE.pistol;
+    v.slotClip[k + WEAPON_SLOT.secondary] = 12;
+    expect(royaleHasGun(v, e)).toBe(true);
+    expect(itemValue(v, e, pistol, 100)).toBe(0);
+    expect(itemValue(v, e, rifle, 100)).toBeGreaterThan(5);
+    // Com a primária com bala e sem pistola: a pistola vale pouco.
+    v.loadout[k + WEAPON_SLOT.secondary] = WEAPON_NONE;
+    v.slotClip[k + WEAPON_SLOT.secondary] = 0;
+    v.loadout[k + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    v.slotClip[k + WEAPON_SLOT.primary] = 30;
+    expect(itemValue(v, e, pistol, 100)).toBeGreaterThan(0);
+    expect(itemValue(v, e, pistol, 100)).toBeLessThan(1);
+    expect(itemValue(v, e, smg, 100)).toBe(0);
+    // O fuzil sem bala nenhuma: a SMG do chão (com bala) vale como se estivesse de faca.
+    v.slotClip[k + WEAPON_SLOT.primary] = 0;
+    v.slotReserve[k + WEAPON_SLOT.primary] = 0;
+    expect(royaleHasGun(v, e)).toBe(false);
+    expect(itemValue(v, e, smg, 100, 30 + 30 * 1000)).toBeGreaterThan(5);
+    // A briga: de faca, só de colado (mesmo ferido); armado, ferido, revida de longe.
+    expect(royaleEngage(v, e, 4, true)).toBe(true);
+    expect(royaleEngage(v, e, 12, true)).toBe(false);
+    v.slotClip[k + WEAPON_SLOT.primary] = 30;
+    expect(royaleEngage(v, e, 12, true)).toBe(true);
+    m.dispose();
+  });
+
+  it('RF: de faca, vai até a pistola do chão e pega (a mão vai nela)', () => {
+    const m = createHeadlessMatch({ recipe, map: flatMap(), humans: 0 });
+    const v = m.sim.view();
+    const e = bot(m, 0);
+    const o = bot(m, 1);
+    m.step();
+    v.armor[e] = 100;
+    const sx = v.position[e * 3]! > 40 ? v.position[e * 3]! - 8 : v.position[e * 3]! + 8;
+    const sz = v.position[e * 3 + 2]! > 40 ? v.position[e * 3 + 2]! - 6 : v.position[e * 3 + 2]! + 6;
+    onlyItem(m, PICKUP_KIND.weaponBase + WEAPON_CODE.pistol, sx, sz, 12 + 12 * 1000);
+    for (let t = 0; t < 20 * SIM_HZ && v.loadout[e * 4 + WEAPON_SLOT.secondary] === WEAPON_NONE; t++) steps(m, 1, o);
+    expect(v.loadout[e * 4 + WEAPON_SLOT.secondary]).toBe(WEAPON_CODE.pistol);
+    steps(m, 30, o);
+    expect(v.weapon[e]).toBe(WEAPON_CODE.pistol);
     m.dispose();
   });
 
@@ -160,6 +222,43 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     steps(m, 8 * SIM_HZ, o);
     expect(v.health[e]).toBeGreaterThanOrEqual(90);
     expect(v.heals[e]).toBeLessThan(2);
+    m.dispose();
+  });
+
+  it('RF (revisão): de faca e levando tiro de um armado a 8 m, foge (sai da linha de tiro) em vez de ficar lootando', () => {
+    const m = createHeadlessMatch({ recipe, map: flatMap(), humans: 0 });
+    const v = m.sim.view();
+    const e = bot(m, 0);
+    const o = bot(m, 1);
+    m.step();
+    // O colete de 100 a ~7 m do bot (mais longe do atirador), que ele iria buscar; o atirador de fuzil a 8 m, parado.
+    v.armor[e] = 0;
+    onlyItem(m, PICKUP_KIND.armor100, 33, 38);
+    v.loadout[o * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
+    v.slotClip[o * 4 + WEAPON_SLOT.primary] = 30;
+    const pin = (who: number, x: number, z: number): void => {
+      v.position[who * 3] = x;
+      v.position[who * 3 + 1] = 0.5;
+      v.position[who * 3 + 2] = z;
+    };
+    // Parado no meio, vê o atirador (a reação passa); aí leva os tiros dele (o dano e o agressor escritos na view).
+    for (let t = 0; t < SIM_HZ; t++) {
+      pin(o, 40, 32);
+      pin(e, 40, 40);
+      m.step();
+    }
+    for (let t = 0; t < 2 * SIM_HZ; t++) {
+      pin(o, 40, 32);
+      if (t % 20 === 0) {
+        v.health[e] = Math.max(30, v.health[e]! - 5);
+        v.lastAttacker[e] = m.sim.controllerEntity(5);
+      }
+      m.step();
+    }
+    const away = Math.hypot(v.position[e * 3]! - 40, v.position[e * 3 + 2]! - 32);
+    // Não partiu para a facada (de faca, só briga colado) nem ficou lootando na linha de tiro: fugiu para longe.
+    expect(away, `${away.toFixed(1)} m do atirador`).toBeGreaterThan(14);
+    expect(v.armor[e]).toBe(0);
     m.dispose();
   });
 

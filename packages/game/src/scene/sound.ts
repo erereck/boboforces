@@ -1259,6 +1259,10 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
             if (ev.kind === PICKUP_KIND.nuke) playFlat('explosao', nowS, 0.8, SOUND_RANK.ui);
           }
           break;
+        case 'ammo':
+          // RF (o Royale de faca): a munição do abate, baixinho, só para quem ganhou (junto do "+N" da HUD).
+          if (localIndex(ev.entity) >= 0) playFlat('municao', nowS, 0.6);
+          break;
         case 'wave':
           playFlat(ev.action === 'start' ? 'onda-comeca' : 'onda-limpa', nowS);
           break;

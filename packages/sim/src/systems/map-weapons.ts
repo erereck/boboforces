@@ -15,6 +15,7 @@ import { WEAPON_NONE, type SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { isLivePhase, PICKUP_KIND, spotWeapon } from '../view.ts';
 import { pickupWeapon, ROYALE_AMMO_BASE } from './royale.ts';
+import { lockStaleRequest } from './hand.ts';
 
 const F = ENTITY_FLAG;
 
@@ -187,6 +188,8 @@ function holdPrimary(ctx: SimContext, e: number, code: number): void {
   s.loadout[k] = code;
   s.slotClip[k] = def.clipSize;
   s.slotReserve[k] = def.reserve;
+  // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+  lockStaleRequest(ctx, e, WEAPON_SLOT.primary);
   s.slot[e] = WEAPON_SLOT.primary;
   s.weapon[e] = code;
   s.inWeapon[e] = WEAPON_SLOT.primary;
@@ -195,7 +198,7 @@ function holdPrimary(ctx: SimContext, e: number, code: number): void {
   s.burstShots[e] = 0;
   s.adsAmount[e] = 0;
   s.flags[e] = s.flags[e]! & ~(F.reloading | F.ads);
-  ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch');
+  ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch', true);
 }
 
 /**

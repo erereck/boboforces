@@ -288,6 +288,15 @@ export interface HudModel {
    * `primaryCategories` traz a legenda inteira ("Fuzil · 30/90", que a fileira mostra). Vazio = a de `primaryCategories`.
    */
   primaryShort?: readonly string[];
+  // --- RF (o Royale de faca): o "+N" da munição do abate (opcionais; sem eles, nada). ---
+  /**
+   * As balas que o abate deu (≤ 0 = nenhum "+N"), o alfa 0..1, a subida 0..1 (0 com "Reduzir efeitos") e o nome da arma
+   * que ganhou quando ela não é a da mão (`''` = a da mão). O `game` preenche pelo `scene/ammo-gain.ts`.
+   */
+  ammoGain?: number;
+  ammoGainAlpha?: number;
+  ammoGainRise?: number;
+  ammoGainName?: string;
 }
 
 /** M13 (Q1a): o estado de uma opção do anel da compra (`HudModel.primaryState`). */
@@ -1555,6 +1564,8 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
       drawGrenadeIcon(out, gx + pad, y + Math.round((h - icon) / 2), icon, color);
       paintNumber(out, hud, count, 0, gx + pad + icon + gap / 2, y + Math.round((h - capL) / 2), labelPx, color);
     }
+    // RF (o Royale de faca): onde o "+N" da munição do abate fica (à esquerda do nome da arma, ou em cima da munição).
+    let gainRight = touch === HUD_TOUCH_SIDE.none ? right : hpX - gap;
     if (!compact && touch === HUD_TOUCH_SIDE.none && model.weaponName !== '') {
       const nameW = textWidth(hud, model.weaponName, labelPx, M.labelTracking);
       const sepW = textWidth(hud, tx.weaponSeparator, labelPx);
@@ -1569,7 +1580,23 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
       px += paintText(out, hud, model.weaponName, px, ly + pad, labelPx, COLORS.texto, M.labelTracking);
       px += paintText(out, hud, tx.weaponSeparator, px, ly + pad, labelPx, COLORS.textoBaixo);
       paintText(out, hud, model.weaponCategory, px, ly + pad, labelPx, COLORS.textoBaixo);
+      gainRight = lx - gap;
     }
+    const gainY = bottom - h - gap - chipH;
+    drawAmmoGain(
+      out,
+      hud,
+      model,
+      tx.plus,
+      gainRight,
+      toRight ? hpX + hpW + gap : -1,
+      gainY,
+      s,
+      labelPx,
+      pad,
+      gap,
+      chipH,
+    );
   }
 
   // M12 (fase 2): o topo da faixa das plaquinhas de baixo (vida, vantagens, munição, nome da arma) e a altura da
@@ -2020,6 +2047,43 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
 const GAIN_MAX_FRACTION = 0.4;
 /** M12 (fase 2): quanto o "+N" sobe (px de referência) enquanto some. */
 const GAIN_RISE_PX = 8;
+
+/**
+ * RF (o Royale de faca): o "+N" da munição do abate, na fileira de cima da munição (`y`): encostado à esquerda de
+ * `rightEdge` (à esquerda do nome da arma, ou da munição), ou, com `leftEdge` ≥ 0 (o toque destro, a munição ao lado da
+ * vida), a partir dele para a direita. Âmbar como os "+N" dos pontos, sobe e some; com a arma fora da mão, o nome dela
+ * depois do número. Sem fonte, só a plaquinha.
+ */
+function drawAmmoGain(
+  out: DrawList,
+  hud: MsdfFont | null,
+  model: Readonly<HudModel>,
+  plus: string,
+  rightEdge: number,
+  leftEdge: number,
+  y: number,
+  s: number,
+  labelPx: number,
+  pad: number,
+  gap: number,
+  chipH: number,
+): void {
+  const n = Math.round(model.ammoGain ?? 0);
+  const a = clamp01(model.ammoGainAlpha ?? 0);
+  if (n <= 0 || a <= 0.01) return;
+  const M = HUD_METRICS;
+  const name = model.ammoGainName ?? '';
+  const nameW = name !== '' ? gap + textWidth(hud, name, labelPx, M.labelTracking) : 0;
+  const w = Math.round(pad * 2 + textWidth(hud, plus, labelPx) + numberWidth(hud, n, 0, labelPx) + nameW);
+  const x = leftEdge >= 0 ? leftEdge : rightEdge - w;
+  const gy = Math.round(y - clamp01(model.ammoGainRise ?? 0) * GAIN_RISE_PX * s);
+  pushShape(out, Math.round(x), gy, w, chipH, withAlpha(COLORS.hudFundo, 0.7 * a), Math.round(5 * s));
+  const color = withAlpha(COLORS.acao, a);
+  let pen = x + pad;
+  pen += paintText(out, hud, plus, pen, gy + pad, labelPx, color);
+  pen += paintNumber(out, hud, n, 0, pen, gy + pad, labelPx, color);
+  if (name !== '') paintText(out, hud, name, pen + gap, gy + pad, labelPx, withAlpha(COLORS.texto, a), M.labelTracking);
+}
 
 /**
  * M12 (fase 2): a faixa do fim da partida ("VITÓRIA!", "DERROTA"…): uma faixa escura de lado a lado no meio da vista,

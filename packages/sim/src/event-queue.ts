@@ -3,6 +3,7 @@ import type { BlockId } from '@boboforces/world';
 import type { HitPart } from './config/metrics.ts';
 import type { EntityId } from './entity.ts';
 import type {
+  AmmoEvent,
   ExplosionEvent,
   HitEvent,
   MeleeEvent,
@@ -141,7 +142,7 @@ export class EventQueue {
     32,
   );
   private readonly weapons = new EventPool<Mutable<WeaponEvent>>(
-    () => ({ type: 'weapon', tick: 0, entity: 0, weapon: 0, action: 'switch' }),
+    () => ({ type: 'weapon', tick: 0, entity: 0, weapon: 0, action: 'switch', forced: false }),
     16,
   );
   private readonly melees = new EventPool<Mutable<MeleeEvent>>(
@@ -253,6 +254,12 @@ export class EventQueue {
     2,
   );
 
+  /** RF (o Royale de faca): a munição do abate. */
+  private readonly ammos = new EventPool<Mutable<AmmoEvent>>(
+    () => ({ type: 'ammo', tick: 0, entity: 0, weapon: 0, amount: 0 }),
+    4,
+  );
+
   get size(): number {
     return this.length;
   }
@@ -282,6 +289,7 @@ export class EventQueue {
     this.points.reset();
     this.ricochets.reset();
     this.owners.reset();
+    this.ammos.reset();
   }
 
   /** Copia as referências para `out` (sem limpar `out`) e esvazia a fila. Os objetos valem até o próximo `clear`. */
@@ -459,12 +467,14 @@ export class EventQueue {
     this.push(e);
   }
 
-  weapon(tick: number, entity: EntityId, weapon: number, action: WeaponEvent['action']): void {
+  /** RF (revisão): `forced` = a troca foi da sim (ver `WeaponEvent.forced`). */
+  weapon(tick: number, entity: EntityId, weapon: number, action: WeaponEvent['action'], forced = false): void {
     const e = this.weapons.acquire();
     e.tick = tick;
     e.entity = entity;
     e.weapon = weapon;
     e.action = action;
+    e.forced = forced;
     this.push(e);
   }
 
@@ -593,6 +603,16 @@ export class EventQueue {
     e.entity = entity;
     e.ok = ok;
     e.reason = reason;
+    this.push(e);
+  }
+
+  /** RF (o Royale de faca): o abate deu `amount` balas de reserva à arma `weapon` de `entity`. */
+  ammo(tick: number, entity: EntityId, weapon: number, amount: number): void {
+    const e = this.ammos.acquire();
+    e.tick = tick;
+    e.entity = entity;
+    e.weapon = weapon;
+    e.amount = amount;
     this.push(e);
   }
 

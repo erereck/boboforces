@@ -4,6 +4,7 @@ import { BOX_PHASE, ZOMBIE_BOX, ZOMBIE_PERKS, ZOMBIE_SHOP, ZOMBIE_WONDER_WEIGHT 
 import { maxHpOf } from './life.ts';
 import { secondsToTicks } from '../constants.ts';
 import type { SimContext } from '../context.ts';
+import { lockStaleRequest } from './hand.ts';
 import { ENTITY_FLAG, ENTITY_KIND } from '../entity.ts';
 import { BOX } from '../map-objects.ts';
 
@@ -74,6 +75,8 @@ function buy(ctx: SimContext, e: number, w: number): void {
   s.slotClip[k + def.slot] = def.clipSize;
   s.slotReserve[k + def.slot] = def.reserve;
   // Na mão na hora (sem a troca animada: a compra já é a pausa).
+  // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+  lockStaleRequest(ctx, e, def.slot);
   s.slot[e] = def.slot;
   s.weapon[e] = code;
   s.reloadTicks[e] = 0;
@@ -81,6 +84,7 @@ function buy(ctx: SimContext, e: number, w: number): void {
   s.fireCooldownS[e] = 0;
   s.cookTicks[e] = -1;
   s.quickNade[e] = 0;
+  ctx.events.weapon(ctx.tick, id, code, 'switch', true);
   ctx.events.purchase(ctx.tick, w, 'weapon', 'ok', code, cost, id);
 }
 
@@ -216,6 +220,8 @@ function giveWeapon(ctx: SimContext, e: number, code: number): void {
   s.loadout[k] = code;
   s.slotClip[k] = def.clipSize;
   s.slotReserve[k] = def.reserve;
+  // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+  lockStaleRequest(ctx, e, 0);
   s.slot[e] = 0;
   s.weapon[e] = code;
   s.reloadTicks[e] = 0;
@@ -223,6 +229,7 @@ function giveWeapon(ctx: SimContext, e: number, code: number): void {
   s.fireCooldownS[e] = 0;
   s.cookTicks[e] = -1;
   s.quickNade[e] = 0;
+  ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch', true);
 }
 
 /**

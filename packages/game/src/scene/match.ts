@@ -185,6 +185,8 @@ import {
   CIRCLE,
   ZONE,
   pickupWeapon,
+  ROYALE_AMMO_BASE,
+  royaleSwapSlot,
   mapWeaponsDropPrimary,
   weaponMaskBit,
   ZOMBIE_BARRICADES,
@@ -394,6 +396,8 @@ import {
 import { createFigureClip, type FigureClipRun } from './figure-clip.ts';
 import { createPrintFreeze } from './print-freeze.ts';
 import * as hf from './hud-feel.ts';
+import * as ag from './ammo-gain.ts';
+import { usableSlotMask } from './usable-slots.ts';
 import * as brief from './mode-brief.ts';
 import { projectToEdge, projectToView, type ProjectCamera, type ProjectRect } from './markers.ts';
 import {
@@ -994,6 +998,8 @@ interface ViewSlot {
   readonly death: DeathState;
   /** M12 (fase 2): os tempos da HUD com peso desta vista (`scene/hud-feel.ts`). */
   readonly hudFeel: hf.HudFeel;
+  /** RF (o Royale de faca): o "+N" da munição do abate desta vista (`scene/ammo-gain.ts`). */
+  readonly ammoGain: ag.AmmoGainFeel;
   /** M7 (fase 8): o Royale: a colocação e o texto de quem saiu, a arma da troca e o aviso dela (feitos ao mudar). */
   royalePlace: number;
   royaleOut: string;
@@ -1602,6 +1608,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       feel: createViewFeel(),
       death: createDeathState(),
       hudFeel: hf.createHudFeel(),
+      ammoGain: ag.createAmmoGain(),
       royalePlace: -1,
       royaleOut: '',
       royaleOutWatch: '',
@@ -1817,6 +1824,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const id = sim.controllerEntity(slot.controller);
     if (slot.hudFeel.entity !== id) {
       hf.resetHudFeel(slot.hudFeel);
+      ag.resetAmmoGain(slot.ammoGain);
       slot.hudFeel.entity = id;
     }
     hf.feelPoints(slot.hudFeel, (zombiesMode || strikeMode) && !m.dead ? v.points[e]! : -1);
@@ -1824,6 +1832,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     feelCam.z = v.position[e * 3 + 2]!;
     feelCam.yaw = slot.desc.camera.yaw;
     hf.fillFeelHud(m, slot.hudFeel, feelCam, reduce);
+    ag.fillAmmoGainHud(m, slot.ammoGain, v.weapon[e]!, weaponNames, reduce);
     // A regra que desliga o hitmarker desliga o X de abate também.
     if (!showHitmarker) m.killMarker = 0;
     m.clipSize = held !== null ? held.clipSize : 0;
@@ -2867,6 +2876,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         case 'point':
           feedPoint(ev.index, ev.team, ev.action === 'captured');
           break;
+        case 'ammo':
+          // RF (o Royale de faca): a munição do abate, o "+N" na vista de quem matou.
+          for (let k = 0; k < slots.length; k++) {
+            const slot = slots[k]!;
+            if (slot.controller >= 0 && s.controllerEntity(slot.controller) === ev.entity) {
+              ag.feelAmmoGain(slot.ammoGain, ev.weapon, ev.amount);
+            }
+          }
+          break;
         case 'spawn': {
           const i = entityIndex(ev.entity);
           ensureCapacity(v.capacity);
@@ -2896,13 +2914,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // A sim pôs uma arma na mão (acabou a granada, a arma do mapa, o loot, a compra): o mapeador do humano passa a
           // pedir o slot dela. M11 (fase 4, revisão): o evento traz o código da arma, não o slot (`switchedSlot`); um
           // 2º laço mandava o código direto ao mapeador e a mão ia para a faca ou a granada.
+          // RF (revisão): só a troca FORÇADA (a da sim, `ev.forced`); a pedida o mapeador já sabe, e seguir uma troca
+          // velha (o amigo recebe ~RTT depois) puxava a mão de volta e o host repetia, sem fim. O caído (a pistola) não
+          // puxa mais o mapeador: levantado, a mão volta sozinha para a arma pedida.
           if (ev.action === 'switch') {
             const slot = switchedSlot(ev.weapon, v.slot[i]!);
             for (let k = 0; k < seatCtrl.length; k++) {
               const h = seatCtrl[k]!;
               const m = mapperOf(h);
               if (m === null || ev.entity !== s.controllerEntity(h)) continue;
-              if (m.weapon !== slot) m.setWeapon(slot);
+              if (ev.forced && m.weapon !== slot) m.setWeapon(slot);
               m.release('ads');
             }
           }
@@ -3152,7 +3173,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const v = sim.view();
     const e = entityIndex(sim.controllerEntity(me));
     player.setAngles(v.yaw[e]!, 0);
-    player.setWeapon(v.weapon[e]!);
+    player.setWeapon(v.slot[e]!);
     for (let k = 1; k <= extras.length; k++) {
       const c = seatCtrl[k]!;
       slots[k]!.controller = c;
@@ -3160,7 +3181,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       slots[k]!.seat = seatNum[k]!;
       const eh = entityIndex(sim.controllerEntity(c));
       extras[k - 1]!.setAngles(v.yaw[eh]!, 0);
-      extras[k - 1]!.setWeapon(v.weapon[eh]!);
+      extras[k - 1]!.setWeapon(v.slot[eh]!);
     }
   } else {
     const byTeam: number[][] = [[], [], [], []];
@@ -4304,6 +4325,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (d !== null) frameMenu.setOwner(d);
   }
 
+  /** RF (o Royale de faca): no Royale, a próxima e a anterior arma pulam os slots vazios (`scene/usable-slots.ts`). */
+  function syncUsableSlots(m: InputMapper, controller: number): void {
+    if (royaleMode && controller >= 0)
+      m.setUsableSlots(usableSlotMask(sim.view(), entityIndex(sim.controllerEntity(controller))));
+  }
+
   /**
    * Teste do sofá: os jogadores 2..4 no quadro (mira, assistência e o `+` que pausa). Pausado, só os botões: a mira
    * fica onde estava. Devolve se algum deles apertou pausa.
@@ -4321,6 +4348,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         const st = extraAssists[k]!;
         // M12 (fase 6): a fricção da assistência vezes o ADS pelo zoom.
         const scale = aimAssistBefore(m, seatCtrl[k + 1]!, st) * adsAimScale(m, seatCtrl[k + 1]!);
+        syncUsableSlots(m, seatCtrl[k + 1]!);
         m.update(raw, dt, scale);
         aimAssistAfter(dt, m.yaw !== yaw0 || m.pitch !== pitch0, m, st);
       }
@@ -7006,12 +7034,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       m.centerLabel = royaleTx.healing;
       m.centerValue = (ROYALE_HEAL_S * sim.hz - v.healTicks[e]!) / sim.hz;
     }
-    // A troca: a arma do chão que a sim trocaria pelo usar (com a primária ocupada).
-    if (
-      v.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary] !== WEAPON_NONE &&
-      (v.flags[e]! & ENTITY_FLAG.downed) === 0 &&
-      v.cookTicks[e]! < 0
-    ) {
+    // A troca: a arma do chão que a sim trocaria pelo usar (com a primária ocupada; RF, revisão: ou a pistola sem
+    // reserva por uma com mais bala).
+    if ((v.flags[e]! & ENTITY_FLAG.downed) === 0 && v.cookTicks[e]! < 0) {
       const code = swapWeaponNear(v, e);
       if (code !== WEAPON_NONE) {
         if (code !== slot.royaleSwapCode) {
@@ -7042,15 +7067,20 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     m.interactName = slot.royaleSwapText;
   }
 
-  /** M7 (fase 8): a arma do chão que a sim trocaria agora pelo usar de `e` (a mais perto ao alcance), ou nenhuma. */
+  /**
+   * M7 (fase 8): a arma do chão que a sim trocaria agora pelo usar de `e` (a mais perto ao alcance), ou nenhuma. RF: a
+   * mesma conta da sim (`royaleSwapSlot`).
+   */
   function swapWeaponNear(v: SimView, e: number): number {
     const p = v.pickups;
     let best = WEAPON_NONE;
     let bestD = ROYALE_SWAP_REACH_M * ROYALE_SWAP_REACH_M;
     for (let i = 0; i < p.count; i++) {
       if (p.alive[i] !== 1) continue;
-      const code = pickupWeapon(p.kind[i]!);
-      if (code === WEAPON_NONE) continue;
+      const kind = p.kind[i]!;
+      if (royaleSwapSlot(v.loadout, v.slotClip, v.slotReserve, e, kind, p.ticksLeft[i]! - ROYALE_AMMO_BASE) < 0)
+        continue;
+      const code = pickupWeapon(kind);
       const dx = p.position[i * 3]! - v.position[e * 3]!;
       const dy = p.position[i * 3 + 1]! - v.position[e * 3 + 1]!;
       const dz = p.position[i * 3 + 2]! - v.position[e * 3 + 2]!;
@@ -8536,6 +8566,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const slot = slots[s]!;
       const m = slot.model;
       hf.stepHudFeel(slot.hudFeel, dt);
+      ag.stepAmmoGain(slot.ammoGain, dt);
       // M2 (fase 7c): o indicador visual de som, se ligado nos Ajustes.
       m.soundCount = host.settings.current.audio.soundIndicator
         ? matchSound.fillIndicator(s, m.soundAngle, m.soundAlpha)
@@ -9282,6 +9313,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           const noAssist = frozen || ownerHolds();
           // M12 (fase 6): a fricção da assistência vezes o ADS pelo zoom (que segue o quanto o ADS entrou).
           const scale = (noAssist ? 1 : aimAssistBefore(player, me)) * adsAimScale(player, me);
+          syncUsableSlots(player, me);
           player.update(raw, frozen ? 0 : dt, scale);
           if (!noAssist) aimAssistAfter(dt, player.yaw !== yaw0 || player.pitch !== pitch0);
           if (!ghostDone && device === 'touch' && !frozen) {

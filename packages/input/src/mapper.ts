@@ -97,6 +97,11 @@ export interface InputMapper {
   /** Sincroniza a arma desejada com a sim (troca automática, respawn): sem isso o próximo aperto não mudaria nada. */
   setWeapon(slot: number): void;
   /**
+   * RF (o Royale de faca): os slots com arma (1 bit por slot; todos por padrão). A próxima e a anterior arma pulam os
+   * vazios (de faca, o "próxima" não gasta apertos na pistola e na primária que não tem); sem nenhum outro, fica.
+   */
+  setUsableSlots(mask: number): void;
+  /**
    * M2: primária do próximo spawn (código da arma + 1; 0 = manter). Vai em todo `InputFrame.primary` até mudar de
    * novo; o menu radial da tela de morte chama.
    */
@@ -163,6 +168,8 @@ const SPRINT_RELEASE_FORWARD = 0.3;
 /** M2 (fase 6e): correr no toque: joystick a 92% do raio ou mais, com 70% ou mais para a frente. */
 export const TOUCH_SPRINT = { edge: 0.92, forward: 0.7 } as const;
 const A_NEXT = GAME_ACTION_INDEX.nextWeapon;
+/** RF: todos os slots (a máscara padrão de `setUsableSlots`). */
+const ALL_SLOTS = (1 << WEAPON_SLOT_COUNT) - 1;
 const A_PREV = GAME_ACTION_INDEX.prevWeapon;
 const A_LAST = GAME_ACTION_INDEX.lastWeapon;
 const A_SLOT = [GAME_ACTION_INDEX.slot1, GAME_ACTION_INDEX.slot2, GAME_ACTION_INDEX.slot3, GAME_ACTION_INDEX.slot4];
@@ -278,6 +285,8 @@ class Mapper implements InputMapper {
   private readonly down = new Uint8Array(GAME_COUNT);
   private readonly pressed = new Uint8Array(GAME_COUNT);
   private previousWeapon = 0;
+  /** RF (o Royale de faca): os slots com arma (`setUsableSlots`). */
+  private usableSlots = ALL_SLOTS;
   /** Bits de `BUTTON` vistos desde o último `writeFrame` (latch) e os segurados agora. */
   private latchBits = 0;
   private downBits = 0;
@@ -356,6 +365,20 @@ class Mapper implements InputMapper {
 
   setPrimary(codePlusOne: number): void {
     this.primary = clamp(Math.floor(codePlusOne), 0, 255);
+  }
+
+  setUsableSlots(mask: number): void {
+    this.usableSlots = mask & ALL_SLOTS;
+  }
+
+  /** RF: o slot depois do de agora na direção `dir` (±1), pulando os sem arma; sem nenhum com arma, o vizinho. */
+  private stepSlot(dir: number): number {
+    let s = this.weapon;
+    for (let i = 0; i < WEAPON_SLOT_COUNT; i++) {
+      s = (s + dir + WEAPON_SLOT_COUNT) % WEAPON_SLOT_COUNT;
+      if ((this.usableSlots & (1 << s)) !== 0) return s;
+    }
+    return (this.weapon + dir + WEAPON_SLOT_COUNT) % WEAPON_SLOT_COUNT;
   }
 
   release(action: GameAction): void {
@@ -551,8 +574,8 @@ class Mapper implements InputMapper {
         return;
       }
     }
-    if (this.pressed[A_NEXT] === 1) this.setWeapon((this.weapon + 1) % WEAPON_SLOT_COUNT);
-    else if (this.pressed[A_PREV] === 1) this.setWeapon((this.weapon + WEAPON_SLOT_COUNT - 1) % WEAPON_SLOT_COUNT);
+    if (this.pressed[A_NEXT] === 1) this.setWeapon(this.stepSlot(1));
+    else if (this.pressed[A_PREV] === 1) this.setWeapon(this.stepSlot(-1));
     else if (this.pressed[A_LAST] === 1) this.setWeapon(this.previousWeapon);
   }
 

@@ -316,7 +316,7 @@ export const STRINGS_EXTRA_PT_BR = {
   'strike.item.revolver': 'Revólver',
   // M7 (fase 8): o Bobo Royale.
   'mode.name.royale': 'Bobo Royale',
-  'mode.desc.royale': 'O último de pé vence.',
+  'mode.desc.royale': 'Comece de faca; o último de pé vence.',
   'weapon.rarity.rare': '{name} rara',
   'weapon.rarity.epic': '{name} épica',
   'hud.royale.wait': '{alive} vivos · zona {stage} de {stages}',
@@ -1443,8 +1443,8 @@ export const STRINGS_EXTRA_PT_BR = {
   'brief.strike': 'Plante ou desarme a Boom Box.',
   'brief.strikeAtk': 'Você ataca: plante a Boom Box em A ou B.',
   'brief.strikeDef': 'Você defende: não deixe plantar a Boom Box.',
-  'brief.royale': 'Fique de pé até o fim: a zona fecha.',
-  'brief.royaleSquad': 'Seu esquadrão tem que ser o último de pé.',
+  'brief.royale': 'Comece de faca, ache uma arma no chão e fique de pé.',
+  'brief.royaleSquad': 'Comece de faca: seu esquadrão tem que ser o último de pé.',
   'brief.zombies': 'Sobreviva às {n} ondas.',
   'brief.zombiesEndless': 'Sobreviva às ondas o quanto der.',
   'brief.zombiesArmed': 'Sobreviva às ondas de soldados.',
@@ -1562,8 +1562,8 @@ export const STRINGS_EXTRA_PT_BR = {
   'hub.line.juggernautFixed': 'Cada um vira o Jugg 1 vez; os outros caçam.',
   'hub.line.zombiesFortress': 'Defenda o gerador das ondas de zumbis.',
   'hub.line.zombiesArmed': 'Ondas de soldados armados no lugar dos zumbis.',
-  'hub.line.royale': '{n} bobos numa ilha que encolhe; o último de pé vence.',
-  'hub.line.royaleGrande': '48 bobos no Arquipélago; o último de pé vence.',
+  'hub.line.royale': '{n} bobos só de faca; as armas estão no chão e o último de pé vence.',
+  'hub.line.royaleGrande': '48 bobos no Arquipélago, só de faca: as armas estão no chão.',
   'hub.line.training': 'Alvos parados e andando no Ringue, sem placar.',
   'hub.line.custom': 'Todas as regras; salve como preset.',
   'hub.line.sandbox': 'Até 4 times, cada um com nome, cor, vida e armas.',
@@ -1758,6 +1758,9 @@ export const STRINGS_EXTRA_PT_BR = {
   // M13 (E): o hub da sala do Online (o + usa a partida na sala na hora) e a Cena-vitrine em Ajustes › Sobre.
   'hub.hint.use': 'Usar já',
   'settings.help.vitrine': 'Anda pelo Construto sem bots: a cena de ver o mapa, a luz e os bonecos.',
+  // RF (Royale de faca): as dicas do loading do Royale (todos começam só de faca; a munição do abate).
+  'loading.tip.royaleKnife': 'No Royale, todos começam só de faca: as armas estão no chão.',
+  'loading.tip.royaleAmmo': 'Cada abate dá umas poucas balas para a sua arma de fogo.',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type ExtraStringKey = keyof typeof STRINGS_EXTRA_PT_BR;

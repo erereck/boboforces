@@ -107,6 +107,9 @@ const LOADING_TIPS: readonly (readonly [string, string])[] = [
   ['strike1', 'strike'],
   ['strike2', 'strike'],
   ['royale', 'royale royaleGrande'],
+  // RF (o Royale de faca).
+  ['royaleKnife', 'royale royaleGrande'],
+  ['royaleAmmo', 'royale royaleGrande'],
   ['paintball', 'paintball'],
   ['chaos', 'chaos'],
   ['jugg', 'juggernaut juggernautFixed'],

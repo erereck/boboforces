@@ -3,6 +3,7 @@ import { BLOCK_FLAG, createRayHit, raycastGrid } from '@boboforces/world';
 import { BOOM_BOX, WEAPON_CODE, WEAPON_SLOT, weaponDef } from '../config/weapons.ts';
 import { MAX_ENTITIES } from '../constants.ts';
 import { WEAPON_NONE, type SimContext } from '../context.ts';
+import { lockStaleRequest } from './hand.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { explode } from './projectiles.ts';
 import { ROUND, ROUND_PHASE, ROUND_UNDECIDED } from './rounds.ts';
@@ -250,6 +251,8 @@ function holdFirst(ctx: SimContext, e: number): void {
   const k = e * WEAPON_SLOT_COUNT;
   for (let slot = 0; slot < WEAPON_SLOT_COUNT; slot++) {
     if (s.loadout[k + slot] === WEAPON_NONE) continue;
+    // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+    lockStaleRequest(ctx, e, slot);
     s.slot[e] = slot;
     s.weapon[e] = s.loadout[k + slot]!;
     // A entrada congelada não puxa a mão de volta (o jogo acerta o slot do quadro pelo da view).
@@ -294,10 +297,12 @@ function buy(ctx: SimContext, e: number, item: number): void {
       s.loadout[k + slot] = code;
       s.slotClip[k + slot] = w.clipSize;
       s.slotReserve[k + slot] = w.reserve;
+      // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+      lockStaleRequest(ctx, e, slot);
       s.slot[e] = slot;
       s.weapon[e] = code;
       s.inWeapon[e] = slot;
-      ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch');
+      ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch', true);
     }
   }
   s.points[e] = s.points[e]! - def.price;

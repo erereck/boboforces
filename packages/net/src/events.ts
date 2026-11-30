@@ -77,6 +77,8 @@ export const EVENT_SCHEMA: { readonly [T in NetEventType]: readonly EvField<T>[]
     ['entity', 'u32'],
     ['weapon', 'u8'],
     ['action', ['switch', 'reloadStart', 'reloadEnd', 'empty', 'cook']],
+    // RF (revisão): a troca da sim (só ela o mapeador do amigo segue).
+    ['forced', 'bool'],
   ],
   melee: [
     ['attacker', 'u32'],
@@ -153,6 +155,12 @@ export const EVENT_SCHEMA: { readonly [T in NetEventType]: readonly EvField<T>[]
     ...XYZ('dir'),
     ['distance', 'f32'],
   ] as EvField<'ricochet'>[],
+  // RF (o Royale de faca, 29/11/2026): a munição do abate (o "+N" da HUD do amigo).
+  ammo: [
+    ['entity', 'u32'],
+    ['weapon', 'u8'],
+    ['amount', 'u8'],
+  ],
 };
 
 /** Índice de cada tipo (a ordem do `EVENT_SCHEMA`). */

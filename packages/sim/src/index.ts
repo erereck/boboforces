@@ -56,7 +56,10 @@ export {
 export {
   CIRCLE,
   isRoyaleItem,
+  pickupPrimary,
+  royaleSwapSlot,
   pickupWeapon,
+  royaleKillAmmo,
   ROYALE,
   ROYALE_AMMO_BASE,
   ROYALE_UNDECIDED,

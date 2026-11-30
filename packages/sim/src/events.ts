@@ -127,12 +127,17 @@ export interface MoveEvent extends EventBase {
   readonly speed: number;
 }
 
-/** M2: `weapon` é o código da arma (`WEAPON_CODE`). `cook` = puxou o pino da granada (segurando o gatilho). */
+/**
+ * M2: `weapon` é o código da arma (`WEAPON_CODE`). `cook` = puxou o pino da granada (segurando o gatilho). RF
+ * (revisão): `forced` = a troca foi da sim, não do pedido (`switch`: o loot, a arma do mapa, a compra, o dono, a
+ * última granada que saiu da mão): só essa o mapeador do humano segue (as pedidas ele já sabe).
+ */
 export interface WeaponEvent extends EventBase {
   readonly type: 'weapon';
   readonly entity: EntityId;
   readonly weapon: number;
   readonly action: 'switch' | 'reloadStart' | 'reloadEnd' | 'empty' | 'cook';
+  readonly forced: boolean;
 }
 
 /**
@@ -317,6 +322,17 @@ export interface OwnerEvent extends EventBase {
   readonly reason: OwnerFail;
 }
 
+/**
+ * RF (o Royale de faca, 29/11/2026): o abate deu `amount` balas de reserva à arma `weapon` (o código) de `entity` (a da
+ * mão; de faca, a primária, senão a secundária). Só no Royale; a HUD mostra o "+N" perto da munição.
+ */
+export interface AmmoEvent extends EventBase {
+  readonly type: 'ammo';
+  readonly entity: EntityId;
+  readonly weapon: number;
+  readonly amount: number;
+}
+
 export type SimEvent =
   | ShotEvent
   | HitEvent
@@ -340,6 +356,7 @@ export type SimEvent =
   | SignalEvent
   | PointEvent
   | RicochetEvent
-  | OwnerEvent;
+  | OwnerEvent
+  | AmmoEvent;
 
 export type SimEventType = SimEvent['type'];

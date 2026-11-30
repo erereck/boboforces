@@ -28,6 +28,7 @@ import {
   ZOMBIE_CONTROLLER_BASE,
 } from '../constants.ts';
 import { isBody, WEAPON_NONE, type SimContext } from '../context.ts';
+import { lockStaleRequest } from './hand.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY, type EntityId } from '../entity.ts';
 import { expandRecipe, type ControllerSlot } from '../recipe.ts';
 import type { StateField } from '../state.ts';
@@ -427,6 +428,8 @@ function reequip(ctx: SimContext, e: number): void {
   if (s.loadout[k + s.slot[e]!] === WEAPON_NONE) {
     let first = 0;
     while (first < WEAPON_SLOT_COUNT - 1 && s.loadout[k + first] === WEAPON_NONE) first++;
+    // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+    lockStaleRequest(ctx, e, first);
     s.slot[e] = first;
   }
   s.weapon[e] = s.loadout[k + s.slot[e]!]!;
@@ -436,7 +439,7 @@ function reequip(ctx: SimContext, e: number): void {
   s.cookTicks[e] = -1;
   s.quickNade[e] = 0;
   s.switchTicks[e] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
-  ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'switch');
+  ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'switch', true);
 }
 
 /**
@@ -611,6 +614,8 @@ export function givePrimary(ctx: SimContext, e: number, code: number): void {
   s.loadout[k] = live;
   s.slotClip[k] = def.clipSize;
   s.slotReserve[k] = def.reserve;
+  // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
+  lockStaleRequest(ctx, e, WEAPON_SLOT.primary);
   s.slot[e] = WEAPON_SLOT.primary;
   s.weapon[e] = live;
   s.reloadTicks[e] = 0;
@@ -620,7 +625,7 @@ export function givePrimary(ctx: SimContext, e: number, code: number): void {
   s.cookTicks[e] = -1;
   s.quickNade[e] = 0;
   s.switchTicks[e] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
-  ctx.events.weapon(ctx.tick, s.idOf(e), live, 'switch');
+  ctx.events.weapon(ctx.tick, s.idOf(e), live, 'switch', true);
 }
 
 /**

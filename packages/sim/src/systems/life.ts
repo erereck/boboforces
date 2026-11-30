@@ -3,7 +3,8 @@ import { partyActive, partyKill, partyLoadout } from './party.ts';
 import { canSwap, MOD, modOn, swapPrimary } from './chaos.ts';
 import { paintDamage, paintLoadout } from './paintball.ts';
 import { strikeArmor, strikeKill } from './strike.ts';
-import { ROYALE, ROYALE_UNDECIDED, royaleDrops, royaleLoadout, ZONE } from './royale.ts';
+import { ROYALE, ROYALE_UNDECIDED, royaleDrops, royaleKillReward, royaleLoadout, ZONE } from './royale.ts';
+import { lockStaleRequest } from './hand.ts';
 import { SANDBOX_UNDECIDED, sandboxLeader, sandboxSurvivor } from './sandbox.ts';
 import { mapWeaponLoadout } from './map-weapons.ts';
 import type { FigurePart } from '@boboforces/format';
@@ -465,6 +466,8 @@ function kill(
       s.kills[k] = s.kills[k]! + 1;
       // M7 (fase 2): o dinheiro do abate no BoboStrike.
       if (ctx.strike !== null && s.kind[k] === ENTITY_KIND.bobo) strikeKill(ctx, k, t);
+      // RF (o Royale de faca): o abate dá umas poucas balas da arma de quem matou.
+      if (ctx.royale !== null && s.kind[k] === ENTITY_KIND.bobo) royaleKillReward(ctx, k);
       // Placar dos times: só bobo matando bobo (o zumbi do estresse fica fora do TDM). M6 (fase 1): no Domination o
       // placar é dos pontos.
       if (
@@ -1009,10 +1012,12 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
   if (partyActive(ctx.party)) partyLoadout(ctx, e);
   // M6 (fase 5): as armas de tinta.
   if (ctx.paintHits > 0 && !partyActive(ctx.party)) paintLoadout(ctx, e);
-  // M7 (fase 6): o Royale começa só com a pistola.
+  // M7 (fase 6): o Royale começa sem a primária. RF: e só com a faca.
   if (ctx.royale !== null && !zombie) royaleLoadout(ctx, e);
   // M11 (fase 4): com as armas no mapa, sem a primária (ela está no chão).
   if (ctx.mapWeapons !== null && !zombie) mapWeaponLoadout(ctx, e);
+  // RF (revisão): o renascer escolhe a mão; o pedido de antes do humano fica velho até mudar (`hand.ts`).
+  lockStaleRequest(ctx, e, s.slot[e]!);
   s.cookTicks[e] = -1;
   s.quickNade[e] = 0;
   s.adsAmount[e] = 0;

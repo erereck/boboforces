@@ -70,6 +70,11 @@ export class SimState {
   readonly inMoveX = new Float32Array(MAX_ENTITIES);
   readonly inMoveY = new Float32Array(MAX_ENTITIES);
   readonly inWeapon = new Uint8Array(MAX_ENTITIES);
+  /**
+   * RF (o vai-e-volta do online): o pedido de arma do humano que ficou velho quando a sim pôs outra arma na mão por
+   * conta própria (`systems/hand.ts`); ignorado até mudar (-1 = nenhum). Fora do hash e do snapshot: só o host decide.
+   */
+  readonly staleWeapon = new Int16Array(MAX_ENTITIES).fill(-1);
   /** Primária escolhida para o PRÓXIMO spawn (código; vem de `InputFrame.primary` ou de `SimConfig.primaries`). */
   readonly primaryChoice = new Uint8Array(MAX_ENTITIES);
   /** Movimento. */
@@ -360,6 +365,7 @@ export class SimState {
     this.team[i] = team;
     this.controller[i] = controller;
     this.flags[i] = 0;
+    this.staleWeapon[i] = -1;
     if (i + 1 > this.count) this.count = i + 1;
     return makeEntityId(i, gen);
   }

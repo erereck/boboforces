@@ -4,8 +4,11 @@ import {
   ENTITY_FLAG,
   MAX_PICKUPS,
   PICKUP_KIND,
+  pickupPrimary,
   pickupWeapon,
   ROYALE,
+  ROYALE_AMMO_BASE,
+  royaleSwapSlot,
   WEAPON_CODE,
   WEAPON_NONE,
   WEAPON_SLOT,
@@ -54,28 +57,53 @@ export const AI_ROYALE = {
   engageM: 30,
   engageLateM: 45,
   hurtM: 40,
+  /**
+   * RF (o Royale de faca): sem arma de fogo (a largada), só briga (de faca) com quem está colado, mesmo ferido; longe
+   * disso, segue para a arma do chão (o item com o inimigo mais perto dele fica de fora: é o fugir). Sem arma de fogo,
+   * a arma do chão vale `unarmedBonus` a mais (vem antes do colete e do kit) e a procura vai até `lootRadiusUnarmedM`.
+   * Minhas, revisáveis.
+   */
+  engageKnifeM: 6,
+  unarmedBonus: 4,
+  /** Revisão: sem cobertura, foge para um ponto a `fleeM` do outro lado do atirador, por até `fleeS` (minha). */
+  fleeM: 14,
+  fleeS: 2,
+  lootRadiusUnarmedM: 60,
 } as const;
 
+/** RF: o slot `slot` de `e` tem arma com bala (pente ou reserva)? */
+function loaded(view: SimView, e: number, slot: number): boolean {
+  const k = e * WEAPON_SLOT_COUNT + slot;
+  return view.loadout[k] !== WEAPON_NONE && (view.slotClip[k]! > 0 || view.slotReserve[k]! > 0);
+}
+
+/** RF: o bobo `e` tem arma de fogo com bala (a primária ou a pistola, com pente ou reserva)? */
+export function royaleHasGun(view: SimView, e: number): boolean {
+  return loaded(view, e, WEAPON_SLOT.primary) || loaded(view, e, WEAPON_SLOT.secondary);
+}
+
 /**
- * O bobo `e` vai atrás de onde viu ou ouviu o inimigo (a 3ª parte da luta alheia)? Só armado e com a zona já
- * fechando: no começo, o loot vem antes.
+ * O bobo `e` vai atrás de onde viu ou ouviu o inimigo (a 3ª parte da luta alheia)? Só armado (RF: a primária com
+ * bala) e com a zona já fechando: no começo, o loot vem antes.
  */
 export function royaleChase(view: SimView, e: number): boolean {
   const rv = view.royale;
   if (rv === null) return true;
   if (rv.data[ZONE.stage] === 0 && rv.data[ZONE.shrinking] === 0) return false;
-  return view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary] !== WEAPON_NONE;
+  return loaded(view, e, WEAPON_SLOT.primary);
 }
 
 /** O bobo `e` briga com o alvo a `distM` m (ou foi ferido agora há pouco: `hurt`)? */
 export function royaleEngage(view: SimView, e: number, distM: number, hurt: boolean): boolean {
+  // RF: de faca (sem arma de fogo com bala), só de colado.
+  if (!royaleHasGun(view, e)) return distM < AI_ROYALE.engageKnifeM;
   if (hurt && distM < AI_ROYALE.hurtM) return true;
   const rv = view.royale;
   const stage = rv !== null ? rv.data[ZONE.stage]! : 0;
   const shrinking = rv !== null && rv.data[ZONE.shrinking] === 1;
   if (stage === 0 && !shrinking) return distM < AI_ROYALE.engageFirstM;
-  const armed = view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary] !== WEAPON_NONE;
-  if (!armed) return distM < AI_ROYALE.engagePistolM;
+  // Só de pistola (RF: ou com a primária sem bala), de perto.
+  if (!loaded(view, e, WEAPON_SLOT.primary)) return distM < AI_ROYALE.engagePistolM;
   return distM < (stage >= 2 ? AI_ROYALE.engageLateM : AI_ROYALE.engageM);
 }
 
@@ -96,14 +124,30 @@ function weaponValue(code: number): number {
   return v + weaponRarity(code) * 0.7;
 }
 
-/** Quanto o item `kind` vale para o bobo `e` agora (0 = nada). */
-export function itemValue(view: SimView, e: number, kind: number, maxHp: number): number {
+/**
+ * Quanto o item `kind` vale para o bobo `e` agora (0 = nada). RF: a pistola do chão só com a secundária vazia (sem
+ * primária, como uma arma; com ela, pouco); sem arma de fogo com bala, toda arma vale `unarmedBonus` a mais (e a
+ * primária sem bala troca por qualquer uma); a arma do chão sem bala nenhuma (`ammo` 0, o pente + reserva × 1000 do
+ * item; -1 = não sabe) não vale nada.
+ */
+export function itemValue(view: SimView, e: number, kind: number, maxHp: number, ammo = -1): number {
   const k = e * WEAPON_SLOT_COUNT;
   const primary = view.loadout[k + WEAPON_SLOT.primary]!;
   const code = pickupWeapon(kind);
   if (code !== WEAPON_NONE) {
+    if (ammo === 0) return 0;
+    const armed = royaleHasGun(view, e);
+    const bonus = armed ? 0 : AI_ROYALE.unarmedBonus;
+    if (pickupPrimary(kind) === WEAPON_NONE) {
+      if (view.loadout[k + WEAPON_SLOT.secondary] !== WEAPON_NONE) {
+        // Revisão: a pistola sem reserva troca (no usar) por uma com mais bala, se a primária não tem bala.
+        const swap = royaleSwapSlot(view.loadout, view.slotClip, view.slotReserve, e, kind, ammo) >= 0;
+        return swap && !loaded(view, e, WEAPON_SLOT.primary) ? 2 + weaponValue(code) + bonus : 0;
+      }
+      return primary === WEAPON_NONE || !armed ? 2 + weaponValue(code) + bonus : 0.6;
+    }
+    if (primary === WEAPON_NONE || !loaded(view, e, WEAPON_SLOT.primary)) return 2 + weaponValue(code) + bonus;
     const gain = weaponValue(code) - weaponValue(primary);
-    if (primary === WEAPON_NONE) return 2 + weaponValue(code);
     return gain > 0.4 ? gain : 0;
   }
   if (kind === PICKUP_KIND.armor50 || kind === PICKUP_KIND.armor100) {
@@ -116,8 +160,10 @@ export function itemValue(view: SimView, e: number, kind: number, maxHp: number)
     return (view.health[e]! < maxHp ? 2 : 1) * ((ROYALE.healMax - heals) / ROYALE.healMax);
   }
   if (kind === PICKUP_KIND.ammoBox) {
-    const def = weaponDef(primary);
-    if (def !== null && view.slotReserve[k + WEAPON_SLOT.primary]! < def.clipSize) return 1.5;
+    // RF: sem a primária, a reserva da pistola.
+    const slot = primary !== WEAPON_NONE ? WEAPON_SLOT.primary : WEAPON_SLOT.secondary;
+    const def = weaponDef(view.loadout[k + slot]!);
+    if (def !== null && view.slotReserve[k + slot]! < def.clipSize) return 1.5;
     return view.slotClip[k + WEAPON_SLOT.throwable]! === 0 ? 0.3 : 0;
   }
   return 0;
@@ -201,12 +247,19 @@ function zoneSpot(view: SimView, e: number, cx: number, cz: number, r: number): 
   return true;
 }
 
-/** Tem uma arma do chão ao alcance da troca (o usar dele trocaria em vez de curar). */
+/** RF (revisão): a sim trocaria a arma do pickup `i` pelo usar de `e` (`royaleSwapSlot`, a mesma conta)? */
+function swappable(view: SimView, e: number, i: number): boolean {
+  const p = view.pickups;
+  const ammo = p.ticksLeft[i]! - ROYALE_AMMO_BASE;
+  return royaleSwapSlot(view.loadout, view.slotClip, view.slotReserve, e, p.kind[i]!, ammo) >= 0;
+}
+
+/** Tem uma arma do chão ao alcance da troca (o usar dele trocaria em vez de curar). RF: `royaleSwapSlot`. */
 function weaponNear(view: SimView, e: number): boolean {
   const p = view.pickups;
   const reach = ROYALE.swapReachM + 0.4;
   for (let i = 0; i < p.count; i++) {
-    if (p.alive[i] === 0 || pickupWeapon(p.kind[i]!) === WEAPON_NONE) continue;
+    if (p.alive[i] === 0 || !swappable(view, e, i)) continue;
     const dx = p.position[i * 3]! - view.position[e * 3]!;
     const dz = p.position[i * 3 + 2]! - view.position[e * 3 + 2]!;
     if (dx * dx + dz * dz <= reach * reach) return true;
@@ -243,7 +296,9 @@ function bestItem(
   const circle = view.royale!.circle;
   const x = view.position[e * 3]!;
   const z = view.position[e * 3 + 2]!;
-  const r2 = AI_ROYALE.lootRadiusM * AI_ROYALE.lootRadiusM;
+  // RF: sem arma de fogo, procura mais longe (a arma vale mais que tudo).
+  const radius = royaleHasGun(view, e) ? AI_ROYALE.lootRadiusM : AI_ROYALE.lootRadiusUnarmedM;
+  const r2 = radius * radius;
   const claimTicks = Math.round(AI_ROYALE.claimS * c.hz);
   let best = -1;
   let bestScore = 0;
@@ -280,7 +335,14 @@ function bestItem(
       if (ex * ex + ez * ez < d2) continue;
     }
     // M11 (fase 5): o valor (barato) antes da disputa (que olha todos os bobos): o mesmo resultado, mais barato com 48.
-    const value = itemValue(view, e, p.kind[i]!, maxHp);
+    const kind = p.kind[i]!;
+    const value = itemValue(
+      view,
+      e,
+      kind,
+      maxHp,
+      pickupWeapon(kind) !== WEAPON_NONE ? p.ticksLeft[i]! - ROYALE_AMMO_BASE : -1,
+    );
     if (value <= 0) continue;
     if (contested(c, e, i, d2)) continue;
     const score = value / (1 + Math.sqrt(d2) / AI_ROYALE.lootHalfM) + (i === keep ? 0.3 : 0);
@@ -371,13 +433,44 @@ export function royaleObjective(
   royaleGoal.x = p.position[i * 3]!;
   royaleGoal.y = p.position[i * 3 + 1]!;
   royaleGoal.z = p.position[i * 3 + 2]!;
-  // A arma com a primária ocupada se troca no usar (de perto); o resto entra passando por cima.
-  const swap =
-    pickupWeapon(p.kind[i]!) !== WEAPON_NONE &&
-    view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary] !== WEAPON_NONE;
+  // A arma com a primária ocupada se troca no usar (de perto); o resto entra passando por cima (RF: a pistola também).
+  const swap = swappable(view, e, i);
   royaleGoal.act = swap ? ROYALE_ACT.swap : ROYALE_ACT.loot;
   royaleGoal.reach = swap ? ROYALE.swapReachM * 0.7 : AI_ROYALE.lootReachM;
   return true;
+}
+
+/** Rascunho do nó da fuga. */
+const fleeNode = new Float64Array(3);
+/** Os desvios do rumo da fuga (rad): reto, e cada vez mais para os lados. */
+const FLEE_TURNS = [0, 0.6, -0.6, 1.2, -1.2] as const;
+
+/**
+ * RF (revisão): sem cobertura, para onde o bobo `e` de faca foge do atirador em (tx, tz): um nó em pé da navegação a
+ * `fleeM` do outro lado (reto, ou desviando até ±70°), no mesmo pedaço do mapa. Em `royaleGoal` (`false` = nenhum).
+ */
+export function royaleFleeSpot(c: AiContext, e: number, tx: number, tz: number): boolean {
+  const view = c.view!;
+  const nav = view.nav;
+  if (nav === null) return false;
+  const x = view.position[e * 3]!;
+  const y = view.position[e * 3 + 1]!;
+  const z = view.position[e * 3 + 2]!;
+  const from = nav.nearestNode(x, y, z);
+  if (from < 0) return false;
+  const away = Math.atan2(x - tx, z - tz);
+  for (let k = 0; k < FLEE_TURNS.length; k++) {
+    const ang = away + FLEE_TURNS[k]!;
+    const n = nav.nearestNode(x + Math.sin(ang) * AI_ROYALE.fleeM, y, z + Math.cos(ang) * AI_ROYALE.fleeM);
+    if (n < 0 || n === from || nav.component[n] !== nav.component[from] || nav.clearance[n] !== 1) continue;
+    nav.nodePosition(n, fleeNode, 0);
+    royaleGoal.x = fleeNode[0]!;
+    royaleGoal.y = fleeNode[1]!;
+    royaleGoal.z = fleeNode[2]!;
+    royaleGoal.reach = 2;
+    return true;
+  }
+  return false;
 }
 
 /** O passeio do Royale: um ponto de loot dentro do próximo círculo (o bot fica na zona e passa pelo loot). */
@@ -420,13 +513,16 @@ function copyGoal(out: Float64Array): boolean {
   return true;
 }
 
-/** A arma do chão que a sim trocaria agora pelo usar de `e` (a mais perto ao alcance da troca; -1 = nenhuma). */
+/**
+ * A arma do chão que a sim trocaria agora pelo usar de `e` (a mais perto ao alcance da troca; -1 = nenhuma). RF: a
+ * mesma conta da sim (`royaleSwapSlot`: a de primária com a primária ocupada; a pistola sem reserva por uma com mais bala).
+ */
 export function weaponForSwap(view: SimView, e: number): number {
   const p = view.pickups;
   let best = -1;
   let bestD = ROYALE.swapReachM * ROYALE.swapReachM;
   for (let i = 0; i < p.count; i++) {
-    if (p.alive[i] === 0 || pickupWeapon(p.kind[i]!) === WEAPON_NONE) continue;
+    if (p.alive[i] === 0 || !swappable(view, e, i)) continue;
     const dx = p.position[i * 3]! - view.position[e * 3]!;
     const dy = p.position[i * 3 + 1]! - view.position[e * 3 + 1]!;
     const dz = p.position[i * 3 + 2]! - view.position[e * 3 + 2]!;
