@@ -10,6 +10,14 @@ próxima é a v4). Versão, codinome e versões de formato ficam no `version.jso
   quem cai deixa as armas só com o pente, e os bots correm atrás de uma arma primeiro, dão a facada só de perto e fogem
   de quem atira neles. No online, pegar uma arma do chão (ou trocar de arma duas vezes rápido) não deixa mais a mão
   trocando sozinha sem parar, e quem é levantado volta para a arma que estava usando (protocolo 17).
+- **Os botões do controle:** o botão de ação da esquerda (X no Xbox, Y no Switch) agora pega e troca arma do chão e
+  compra a arma da parede, a porta e a caixa num toque quando não há o que recarregar; com o pente pela metade, o toque
+  recarrega e segurar compra, e a plaquinha avisa com "segure" (nunca os dois no mesmo aperto); consertar a janela e
+  levantar o colega continuam segurando. O botão da faca (LB, V ou Faca no toque) agora põe a faca na mão e volta para a
+  arma de antes; trocar de arma não perde mais um aperto no slot vazio do Zombies; voltar da pausa com o A não faz mais o
+  bobo pular (nem agachar no Switch) nem jogar granada pelos ombros das abas. Dois toques para a frente, no teclado ou no
+  analógico, correm (ajuste "Correr com 2 toques", ligado), e uma parada rápida de até meio segundo não solta mais a
+  corrida.
 
 ## v3 — Primeiro Bloco — 2026-11-29
 

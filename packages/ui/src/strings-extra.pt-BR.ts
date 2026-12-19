@@ -1761,6 +1761,9 @@ export const STRINGS_EXTRA_PT_BR = {
   // RF (Royale de faca): as dicas do loading do Royale (todos começam só de faca; a munição do abate).
   'loading.tip.royaleKnife': 'No Royale, todos começam só de faca: as armas estão no chão.',
   'loading.tip.royaleAmmo': 'Cada abate dá umas poucas balas para a sua arma de fogo.',
+  // M13 (C1): os dois toques para a frente correm (Ajustes › Controles, no teclado e no controle).
+  'settings.row.sprintTap': 'Correr com 2 toques',
+  'settings.help.sprintTap': 'Dois toques para a frente correm (também no analógico); parar rápido não solta.',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type ExtraStringKey = keyof typeof STRINGS_EXTRA_PT_BR;

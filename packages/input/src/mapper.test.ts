@@ -1,13 +1,16 @@
 import { BitWriter, i16ToPitch, u16ToYaw } from '@boboforces/shared';
 import { describe, expect, it } from 'vitest';
-import { BUTTON, FRAME_HUMAN } from './actions.ts';
+import { BUTTON, FRAME_HUMAN, MELEE_SLOT } from './actions.ts';
+import { SPRINT_ASSIST } from './sprint-assist.ts';
 import { createInputFrame, INPUT_FRAME_BITS, writeInputFrame, type InputFrame } from './frame.ts';
 import { keyIndex, type KeyCode } from './keys.ts';
-import { createInputMapper, MAX_PITCH, MENU_REPEAT_DELAY_S, MENU_REPEAT_INTERVAL_S } from './mapper.ts';
+import { createInputMapper, MAX_PITCH, MENU_REPEAT_DELAY_S, MENU_REPEAT_INTERVAL_S, USE_READY } from './mapper.ts';
+import { pad as ctl } from './bindings.ts';
 import {
   createGamepadProfile,
   createKeyboardMouseProfile,
   createTouchProfile,
+  isContextualUse,
   type ControlProfile,
 } from './profiles.ts';
 import { createRawInputState, MOUSE_BUTTON, PAD_AXIS, PAD_BUTTON, type RawInputState } from './raw.ts';
@@ -300,20 +303,201 @@ describe('teclado e mouse', () => {
     expect(h.isDown('ads')).toBe(true);
   });
 
-  it('refino R1 (#79): a corrida alternada solta quando o jogador para de ir para a frente', () => {
+  it.each([false, true])(
+    'refino R1 (#79) e M13 (C1): a corrida alternada aguenta a parada curta; a longa e de lado soltam (2 toques: %s)',
+    (doubleTap) => {
+      const raw = createRawInputState();
+      const m = kbm({ ...createKeyboardMouseProfile(), toggleSprint: true, sprintDoubleTap: doubleTap });
+      const run = (frames: number): void => {
+        for (let i = 0; i < frames; i++) m.update(raw, DT);
+      };
+      press(raw, 'KeyW', 'ShiftLeft');
+      m.update(raw, DT);
+      release(raw, 'ShiftLeft');
+      m.update(raw, DT);
+      expect(m.isDown('sprint')).toBe(true);
+      // Parada curta (0,25 s): de volta para a frente, segue correndo.
+      release(raw, 'KeyW');
+      run(15);
+      press(raw, 'KeyW');
+      run(2);
+      expect(m.isDown('sprint')).toBe(true);
+      // Parada longa (passa de `graceS`): cai.
+      release(raw, 'KeyW');
+      run(Math.ceil(SPRINT_ASSIST.graceS / DT) + 2);
+      press(raw, 'KeyW');
+      run(2);
+      expect(m.isDown('sprint')).toBe(false);
+      // De lado, sem frente: um instante (a diagonal que solta o W antes do D) não derruba; mais de `sideDropS`, cai.
+      press(raw, 'ShiftLeft');
+      m.update(raw, DT);
+      release(raw, 'ShiftLeft', 'KeyW');
+      press(raw, 'KeyD');
+      m.update(raw, DT);
+      release(raw, 'KeyD');
+      m.update(raw, DT);
+      press(raw, 'KeyW');
+      run(2);
+      expect(m.isDown('sprint')).toBe(true);
+      release(raw, 'KeyW');
+      press(raw, 'KeyD');
+      run(Math.ceil(SPRINT_ASSIST.sideDropS / DT) + 2);
+      expect(m.isDown('sprint')).toBe(false);
+      // Na parada curta, mirar derruba (correndo um tempo antes: o W curto seria o 1º de dois toques).
+      release(raw, 'KeyD');
+      press(raw, 'KeyW', 'ShiftLeft');
+      m.update(raw, DT);
+      release(raw, 'ShiftLeft');
+      run(20);
+      release(raw, 'KeyW');
+      m.update(raw, DT);
+      raw.mouseButtons = MOUSE_BUTTON.right;
+      m.update(raw, DT);
+      raw.mouseButtons = 0;
+      press(raw, 'KeyW');
+      run(2);
+      expect(m.isDown('sprint')).toBe(false);
+    },
+  );
+
+  it('M13 (C1): dois toques no W correm; a parada curta mantém; a longa, o ADS e o agachar derrubam', () => {
     const raw = createRawInputState();
-    const m = kbm({ ...createKeyboardMouseProfile(), toggleSprint: true });
-    press(raw, 'KeyW', 'ShiftLeft');
+    const m = kbm();
+    const run = (frames: number): void => {
+      for (let i = 0; i < frames; i++) m.update(raw, DT);
+    };
+    const doubleTap = (): void => {
+      press(raw, 'KeyW');
+      run(4);
+      release(raw, 'KeyW');
+      run(6);
+      press(raw, 'KeyW');
+      m.update(raw, DT);
+    };
+    // Um toque só não corre; dois, sim (e o bit vai no quadro).
+    press(raw, 'KeyW');
+    run(10);
+    expect(m.isDown('sprint')).toBe(false);
+    release(raw, 'KeyW');
+    run(30);
+    doubleTap();
+    expect(m.isDown('sprint')).toBe(true);
+    expect(frameOf(m).buttons & BUTTON.sprint).toBe(BUTTON.sprint);
+    run(30);
+    expect(m.isDown('sprint')).toBe(true);
+    // Parada curta: volta correndo sem tocar de novo (o 2º toque cai fora da janela, mas a corrida estava guardada).
+    release(raw, 'KeyW');
+    run(20);
+    press(raw, 'KeyW');
+    run(3);
+    expect(m.isDown('sprint')).toBe(true);
+    // Parada longa: cai.
+    release(raw, 'KeyW');
+    run(Math.ceil(SPRINT_ASSIST.graceS / DT) + 2);
+    press(raw, 'KeyW');
+    run(3);
+    expect(m.isDown('sprint')).toBe(false);
+    // O ADS derruba.
+    release(raw, 'KeyW');
+    run(30);
+    doubleTap();
+    raw.mouseButtons = MOUSE_BUTTON.right;
+    m.update(raw, DT);
+    raw.mouseButtons = 0;
+    run(3);
+    expect(m.isDown('sprint')).toBe(false);
+    // O agachar derruba.
+    release(raw, 'KeyW');
+    run(30);
+    doubleTap();
+    press(raw, 'KeyC');
+    m.update(raw, DT);
+    release(raw, 'KeyC');
+    run(3);
+    expect(m.isDown('sprint')).toBe(false);
+    // O Shift manda: apertar e soltar volta a andar.
+    release(raw, 'KeyW');
+    run(30);
+    doubleTap();
+    press(raw, 'ShiftLeft');
     m.update(raw, DT);
     release(raw, 'ShiftLeft');
+    run(2);
+    expect(m.isDown('sprint')).toBe(false);
+    // Dois toques lentos (passa de `doubleTapS` entre eles) não correm.
+    release(raw, 'KeyW');
+    run(30);
+    press(raw, 'KeyW');
+    run(4);
+    release(raw, 'KeyW');
+    run(Math.ceil(SPRINT_ASSIST.doubleTapS / DT) + 2);
+    press(raw, 'KeyW');
+    run(2);
+    expect(m.isDown('sprint')).toBe(false);
+  });
+
+  it('M13 (C1): sem o ajuste, os dois toques não correm; no toque, nunca', () => {
+    const raw = createRawInputState();
+    const m = kbm({ ...createKeyboardMouseProfile(), sprintDoubleTap: false });
+    press(raw, 'KeyW');
     m.update(raw, DT);
-    expect(m.isDown('sprint')).toBe(true);
     release(raw, 'KeyW');
     m.update(raw, DT);
     press(raw, 'KeyW');
     m.update(raw, DT);
-    m.update(raw, DT);
     expect(m.isDown('sprint')).toBe(false);
+    expect(createTouchProfile().sprintDoubleTap).toBeUndefined();
+  });
+
+  it('M13 (C1): a faca põe a faca na mão e, com ela na mão, volta para a de antes (sem faca, nada)', () => {
+    const raw = createRawInputState();
+    const m = kbm();
+    m.setWeapon(1);
+    press(raw, 'KeyV');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(MELEE_SLOT);
+    expect(frameOf(m).weapon).toBe(MELEE_SLOT);
+    release(raw, 'KeyV');
+    m.update(raw, DT);
+    press(raw, 'KeyV');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
+    release(raw, 'KeyV');
+    m.update(raw, DT);
+    // A de antes sem arma (o Zombies sem primária): a pistola, não a granada.
+    m.setUsableSlots(0b1110);
+    m.setWeapon(0);
+    m.setWeapon(MELEE_SLOT);
+    press(raw, 'KeyV');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
+    release(raw, 'KeyV');
+    m.update(raw, DT);
+    // Só faca e granada (o Royale de faca): com a faca na mão, fica.
+    m.setUsableSlots(0b1100);
+    m.setWeapon(3);
+    m.setWeapon(MELEE_SLOT);
+    m.setWeapon(0);
+    m.setWeapon(MELEE_SLOT);
+    press(raw, 'KeyV');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(MELEE_SLOT);
+    release(raw, 'KeyV');
+    m.update(raw, DT);
+    // Caído (o `game` deixa usável só a da mão): o botão não muda o pedido.
+    m.setUsableSlots(1 << 1);
+    m.setWeapon(1);
+    press(raw, 'KeyV');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
+    release(raw, 'KeyV');
+    m.update(raw, DT);
+    // Sem faca no loadout: o botão não troca nada.
+    m.setUsableSlots(0b0011);
+    m.setWeapon(1);
+    press(raw, 'KeyV');
+    m.update(raw, DT);
+    expect(m.weapon).toBe(1);
   });
 
   it('menu: setas e Enter, com auto-repetição só nas direções', () => {
@@ -480,6 +664,230 @@ describe('controle', () => {
     expect(m.isDown('use')).toBe(false);
     for (let i = 0; i < 20; i++) m.update(raw, DT);
     expect(m.isDown('use')).toBe(true);
+  });
+
+  it('M13 (C1): perto de algo, com a recarga inútil (tap), o toque é o usar sem recarregar; longe, recarrega', () => {
+    const raw = rawWithPad();
+    const m = pad();
+    const left = (v: number): void => void (raw.gamepads[1]!.buttons[PAD_BUTTON.faceLeft] = v);
+    m.setUseReady(USE_READY.tap);
+    left(1);
+    m.update(raw, DT);
+    expect(m.wasPressed('use')).toBe(true);
+    expect(m.isDown('reload')).toBe(false);
+    left(0);
+    m.update(raw, DT);
+    // O toque de 1 quadro chega ao próximo InputFrame (a sim compra na borda) e a recarga não.
+    expect(frameOf(m).buttons & (BUTTON.use | BUTTON.reload)).toBe(BUTTON.use);
+    expect(frameOf(m).buttons & BUTTON.use).toBe(0);
+    // Longe de tudo: recarrega no toque, como sempre.
+    m.setUseReady(USE_READY.none);
+    left(1);
+    m.update(raw, DT);
+    expect(m.wasPressed('reload')).toBe(true);
+    expect(m.isDown('use')).toBe(false);
+    left(0);
+    m.update(raw, DT);
+    frameOf(m);
+    // Segurando no `tap`: o usar desde o aperto (consertar, levantar), sem esperar o `holdS`.
+    m.setUseReady(USE_READY.tap);
+    left(1);
+    for (let i = 0; i < 30; i++) {
+      m.update(raw, DT);
+      expect(m.isDown('use')).toBe(true);
+      expect(m.isDown('reload')).toBe(false);
+    }
+    // O papel é decidido na descida: a plaquinha que apaga no meio não vira recarga.
+    m.setUseReady(USE_READY.none);
+    m.update(raw, DT);
+    expect(m.isDown('use')).toBe(true);
+    expect(m.wasPressed('reload')).toBe(false);
+    left(0);
+    m.update(raw, DT);
+    // E o aperto que começou longe continua recarga quando a plaquinha acende (e usa segurando, como sempre).
+    left(1);
+    m.update(raw, DT);
+    m.setUseReady(USE_READY.tap);
+    m.update(raw, DT);
+    expect(m.isDown('reload')).toBe(true);
+    expect(m.isDown('use')).toBe(false);
+  });
+
+  it('M13 (C1): perto, com a recarga útil (hold), o toque recarrega ao soltar e segurar usa, nunca os dois', () => {
+    const raw = rawWithPad();
+    const m = pad();
+    const left = (v: number): void => void (raw.gamepads[1]!.buttons[PAD_BUTTON.faceLeft] = v);
+    const holdFrames = Math.ceil(createGamepadProfile().holdS / DT);
+    m.setUseReady(USE_READY.hold);
+    // O toque curto: nada na descida; a recarga ao soltar (e no quadro), sem usar.
+    left(1);
+    m.update(raw, DT);
+    m.update(raw, DT);
+    expect(m.isDown('reload') || m.isDown('use')).toBe(false);
+    expect(frameOf(m).buttons & (BUTTON.use | BUTTON.reload)).toBe(0);
+    left(0);
+    m.update(raw, DT);
+    expect(m.wasPressed('reload')).toBe(true);
+    expect(frameOf(m).buttons & (BUTTON.use | BUTTON.reload)).toBe(BUTTON.reload);
+    // Segurando: o usar depois do `holdS`, e soltar não recarrega.
+    left(1);
+    let reloads = 0;
+    for (let i = 0; i < holdFrames + 5; i++) {
+      m.update(raw, DT);
+      if (m.isDown('reload')) reloads++;
+    }
+    expect(m.isDown('use')).toBe(true);
+    left(0);
+    m.update(raw, DT);
+    if (m.wasPressed('reload')) reloads++;
+    expect(reloads).toBe(0);
+    expect(frameOf(m).buttons & BUTTON.reload).toBe(0);
+  });
+
+  it('M13 (C1): o usar remapeado sozinho num botão não divide nada; no teclado, o E e o R seguem separados', () => {
+    const raw = rawWithPad();
+    const base = createGamepadProfile();
+    const m = pad({ ...base, game: { ...base.game, reload: [ctl('faceUp')] } });
+    m.setUseReady(USE_READY.tap);
+    raw.gamepads[1]!.buttons[PAD_BUTTON.faceLeft] = 1;
+    m.update(raw, DT);
+    // Segurado e sem dividir: só depois do `holdS`, como antes.
+    expect(m.isDown('use')).toBe(false);
+    expect(isContextualUse(base, base.game.use![0]!)).toBe(true);
+    const kb = createKeyboardMouseProfile();
+    expect(isContextualUse(kb, kb.game.use![0]!)).toBe(false);
+  });
+
+  it('M13 (C1): dois toques no analógico ligam a corrida alternada; a parada curta mantém', () => {
+    const raw = rawWithPad();
+    const m = pad({ ...createGamepadProfile(), toggleSprint: true });
+    const stick = (y: number): void => void (raw.gamepads[1]!.axes[PAD_AXIS.leftY] = y);
+    const run = (frames: number): void => {
+      for (let i = 0; i < frames; i++) m.update(raw, DT);
+    };
+    stick(-1);
+    run(5);
+    stick(0);
+    run(5);
+    stick(-1);
+    run(2);
+    expect(m.isDown('sprint')).toBe(true);
+    stick(0);
+    run(12);
+    stick(-1);
+    run(2);
+    expect(m.isDown('sprint')).toBe(true);
+    // O L3 desliga o alternado, como sempre.
+    raw.gamepads[1]!.buttons[PAD_BUTTON.stickLeft] = 1;
+    m.update(raw, DT);
+    raw.gamepads[1]!.buttons[PAD_BUTTON.stickLeft] = 0;
+    run(2);
+    expect(m.isDown('sprint')).toBe(false);
+  });
+
+  it('M13 (C1): os falsos dois toques não correm (girar pela borda, andar e parar, W → A → W) nem soltam o ADS', () => {
+    const run = (m: ReturnType<typeof pad>, raw: RawInputState, frames: number): void => {
+      for (let i = 0; i < frames; i++) m.update(raw, DT);
+    };
+    // O analógico: frente → lado pela borda (0,1 s) → frente, com o ADS alternado ligado.
+    const raw = rawWithPad();
+    const p = raw.gamepads[1]!;
+    const m = pad({ ...createGamepadProfile(), toggleSprint: true, toggleAds: true });
+    p.buttons[PAD_BUTTON.triggerLeft] = 1;
+    m.update(raw, DT);
+    p.buttons[PAD_BUTTON.triggerLeft] = 0;
+    p.axes[PAD_AXIS.leftY] = -1;
+    run(m, raw, 5);
+    p.axes[PAD_AXIS.leftY] = 0;
+    p.axes[PAD_AXIS.leftX] = 1;
+    run(m, raw, 6);
+    p.axes[PAD_AXIS.leftX] = 0;
+    p.axes[PAD_AXIS.leftY] = -1;
+    run(m, raw, 2);
+    expect(m.isDown('sprint')).toBe(false);
+    expect(m.isDown('ads')).toBe(true);
+    // 5 s andando, solta 0,2 s, volta.
+    p.axes[PAD_AXIS.leftY] = -0.85;
+    run(m, raw, 300);
+    p.axes[PAD_AXIS.leftY] = 0;
+    run(m, raw, 12);
+    p.axes[PAD_AXIS.leftY] = -0.85;
+    run(m, raw, 2);
+    expect(m.isDown('sprint')).toBe(false);
+    // No teclado: o mesmo andar e parar, e o W → A (0,15 s) → W com o W curto.
+    const kraw = createRawInputState();
+    const k = kbm();
+    press(kraw, 'KeyW');
+    for (let i = 0; i < 300; i++) k.update(kraw, DT);
+    release(kraw, 'KeyW');
+    for (let i = 0; i < 12; i++) k.update(kraw, DT);
+    press(kraw, 'KeyW');
+    k.update(kraw, DT);
+    expect(k.isDown('sprint')).toBe(false);
+    for (let i = 0; i < 3; i++) k.update(kraw, DT);
+    release(kraw, 'KeyW');
+    press(kraw, 'KeyA');
+    for (let i = 0; i < 9; i++) k.update(kraw, DT);
+    release(kraw, 'KeyA');
+    press(kraw, 'KeyW');
+    k.update(kraw, DT);
+    expect(k.isDown('sprint')).toBe(false);
+  });
+
+  it('M13 (C1): o analógico na pausa (dt 0) não liga a corrida, e a volta da pausa zera os dois toques', () => {
+    const raw = rawWithPad();
+    const p = raw.gamepads[1]!;
+    const m = pad();
+    for (const y of [-1, 0, -1, 0, -1, 0]) {
+      p.axes[PAD_AXIS.leftY] = y;
+      m.update(raw, 0);
+    }
+    for (let i = 0; i < 180; i++) m.update(raw, 0);
+    m.holdUntilReleased();
+    expect(frameOf(m).buttons & BUTTON.sprint).toBe(0);
+    p.axes[PAD_AXIS.leftY] = -0.8;
+    for (let i = 0; i < 5; i++) m.update(raw, DT);
+    expect(m.isDown('sprint')).toBe(false);
+    // Correndo pelos dois toques no segurar, a pausa derruba a corrida (o jogador toca de novo).
+    p.axes[PAD_AXIS.leftY] = 0;
+    for (let i = 0; i < 30; i++) m.update(raw, DT);
+    for (const y of [-1, 0, -1]) {
+      p.axes[PAD_AXIS.leftY] = y;
+      for (let i = 0; i < 4; i++) m.update(raw, DT);
+    }
+    expect(m.isDown('sprint')).toBe(true);
+    m.holdUntilReleased();
+    expect(frameOf(m).buttons & BUTTON.sprint).toBe(0);
+    m.update(raw, DT);
+    expect(m.isDown('sprint')).toBe(false);
+  });
+
+  it('M13 (C1): holdUntilReleased: o A do Continuar não pula nem fica no quadro; a corrida alternada fica', () => {
+    const raw = rawWithPad();
+    const m = pad({ ...createGamepadProfile(), toggleSprint: true });
+    const p = raw.gamepads[1]!;
+    p.axes[PAD_AXIS.leftY] = -1;
+    p.buttons[PAD_BUTTON.stickLeft] = 1;
+    m.update(raw, DT);
+    p.buttons[PAD_BUTTON.stickLeft] = 0;
+    m.update(raw, DT);
+    frameOf(m);
+    // O A (confirmar na web) e o RB (a aba do menu) apertados na pausa; a volta pede o portão.
+    p.buttons[PAD_BUTTON.faceDown] = 1;
+    p.buttons[PAD_BUTTON.bumperRight] = 1;
+    m.update(raw, 0);
+    m.holdUntilReleased();
+    expect(frameOf(m).buttons & (BUTTON.jump | BUTTON.grenade | BUTTON.sprint)).toBe(BUTTON.sprint);
+    m.update(raw, DT);
+    expect(m.isDown('jump') || m.isDown('grenade')).toBe(false);
+    expect(frameOf(m).buttons & (BUTTON.jump | BUTTON.grenade | BUTTON.sprint)).toBe(BUTTON.sprint);
+    // Solto e apertado de novo, vale.
+    p.buttons[PAD_BUTTON.faceDown] = 0;
+    p.buttons[PAD_BUTTON.bumperRight] = 0;
+    m.update(raw, DT);
+    p.buttons[PAD_BUTTON.faceDown] = 1;
+    m.update(raw, DT);
+    expect(m.wasPressed('jump')).toBe(true);
   });
 
   it('confirmar/voltar seguem a convenção (baixo na web, direita no Switch); pular é sempre o de baixo', () => {

@@ -100,6 +100,16 @@ export function tapSources(sources: readonly BindingSource[]): BindingSource[] {
   return sources.map((s) => (s.device !== 'wheel' && s.device !== 'touchControl' && !s.hold ? { ...s, tap: true } : s));
 }
 
+/** M13 (C1): a mesma entrada física, sem olhar o `hold` e o `tap` (o botão da esquerda do controle: recarga e usar). */
+export function samePhysicalSource(a: BindingSource, b: BindingSource): boolean {
+  if (a.device === 'key') return b.device === 'key' && a.key === b.key;
+  if (a.device === 'mouseButton') return b.device === 'mouseButton' && a.button === b.button;
+  if (a.device === 'wheel') return b.device === 'wheel' && a.direction === b.direction;
+  if (a.device === 'padButton') return b.device === 'padButton' && a.button === b.button;
+  if (a.device === 'padAxis') return b.device === 'padAxis' && a.axis === b.axis && a.direction === b.direction;
+  return b.device === 'touchControl' && a.control === b.control;
+}
+
 /** Teclas Ctrl: o navegador reserva Ctrl+W/T/N, então o jogo avisa quando o jogador liga uma ação ao Ctrl. */
 const CTRL_KEYS: readonly number[] = [keyIndex('ControlLeft'), keyIndex('ControlRight')];
 

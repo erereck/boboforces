@@ -7,16 +7,24 @@ import {
   MENU_ACTION_INDEX,
   MENU_ACTIONS,
   LOOK_DIRECTIONS,
+  MELEE_SLOT,
   MOVE_DIRECTIONS,
   WEAPON_SLOT_COUNT,
   type GameAction,
   type MenuAction,
   FRAME_HUMAN,
 } from './actions.ts';
-import { TOUCH_CONTROLS, type BindingSource, type DeviceBinding, type TouchControlId } from './bindings.ts';
+import {
+  samePhysicalSource,
+  TOUCH_CONTROLS,
+  type BindingSource,
+  type DeviceBinding,
+  type TouchControlId,
+} from './bindings.ts';
 import { quantizeAxis, type InputFrame } from './frame.ts';
-import type { ControlProfile } from './profiles.ts';
+import { isContextualUse, type ControlProfile } from './profiles.ts';
 import { GAMEPAD_AXES, GAMEPAD_BUTTONS, MAX_TOUCHES, PAD_AXIS, type RawGamepad, type RawInputState } from './raw.ts';
+import { createSprintAssist, resetSprintAssist, SPRINT_KEEP, stepDoubleTap, stepSprintKeep } from './sprint-assist.ts';
 import { edgeAcceleration, shapeStick } from './stick.ts';
 import {
   hitTouchButton,
@@ -114,7 +122,26 @@ export interface InputMapper {
    * próximo quadro sai). As Ferramentas do Dono usam no ADS: armar e cancelar não deixam o bobo mirando.
    */
   release(action: GameAction): void;
+  /**
+   * M13 (C1): o papel do aperto da fonte do usar que divide o botão com a recarga (`isContextualUse`: o botão da
+   * esquerda do controle), que o `game` decide pela HUD (`USE_READY`): `none` (nada para usar perto) recarrega no
+   * aperto e usa segurando, como sempre; `tap` (há o que usar e recarregar não faria nada) é o usar já no aperto, sem
+   * recarga; `hold` (há o que usar e a recarga faria algo) não recarrega no aperto: soltar antes de `holdS` recarrega,
+   * passar dele usa. Nunca as duas no mesmo aperto perto de algo. Lido na descida: o que muda com o botão segurado não
+   * troca o papel dele.
+   */
+  setUseReady(mode: UseReadyMode): void;
+  /**
+   * M13 (C1): o que está apertado agora não vale até ser solto (sem borda nem segurado; o que está guardado para o
+   * próximo quadro sai). A volta da pausa: o confirmar do "Continuar" não pula, o voltar não agacha, o ombro das abas
+   * não joga granada. As alternâncias ligadas (correr, mirar) ficam; a corrida dos dois toques e a janela deles, não.
+   */
+  holdUntilReleased(): void;
 }
+
+/** M13 (C1): o papel do botão dividido entre o usar e a recarga (`InputMapper.setUseReady`). */
+export const USE_READY = { none: 0, tap: 1, hold: 2 } as const;
+export type UseReadyMode = (typeof USE_READY)[keyof typeof USE_READY];
 
 // Fonte compilada: tipo de dispositivo.
 const SRC_KEY = 0;
@@ -163,8 +190,6 @@ const MENU_DIRECTION_COUNT = 4;
 const A_ADS = GAME_ACTION_INDEX.ads;
 const A_CROUCH = GAME_ACTION_INDEX.crouch;
 const A_SPRINT = GAME_ACTION_INDEX.sprint;
-/** Refino R1 (#79): abaixo disto de "para a frente", a corrida alternada solta. */
-const SPRINT_RELEASE_FORWARD = 0.3;
 /** M2 (fase 6e): correr no toque: joystick a 92% do raio ou mais, com 70% ou mais para a frente. */
 export const TOUCH_SPRINT = { edge: 0.92, forward: 0.7 } as const;
 const A_NEXT = GAME_ACTION_INDEX.nextWeapon;
@@ -173,6 +198,12 @@ const ALL_SLOTS = (1 << WEAPON_SLOT_COUNT) - 1;
 const A_PREV = GAME_ACTION_INDEX.prevWeapon;
 const A_LAST = GAME_ACTION_INDEX.lastWeapon;
 const A_SLOT = [GAME_ACTION_INDEX.slot1, GAME_ACTION_INDEX.slot2, GAME_ACTION_INDEX.slot3, GAME_ACTION_INDEX.slot4];
+const A_USE = GAME_ACTION_INDEX.use;
+const A_MELEE = GAME_ACTION_INDEX.melee;
+/** M13 (C1): a primária e a pistola (`WEAPON_SLOT` da sim), a volta da faca quando a de antes não tem arma. */
+const PRIMARY_SLOT = 0;
+const SIDEARM_SLOT = 1;
+const SPRINT_BIT = BUTTON.sprint;
 /** Bit de `BUTTON` de cada ação de jogo (0 para as locais). */
 const ACTION_BIT = new Uint32Array(GAME_COUNT);
 for (const b of FRAME_BUTTONS) ACTION_BIT[GAME_ACTION_INDEX[b]] = BUTTON[b];
@@ -217,7 +248,22 @@ interface CompiledBindings {
   readonly held: Float32Array;
   /** M12 (fase 6): a ação de jogo de cada controle de toque (-1 = nenhuma), para acender o botão alternado. */
   readonly touchAction: Int8Array;
+  /** M13 (C1): `SHARE_USE` = o usar segurado que divide a entrada; `SHARE_YIELD` = a que cede a ele (a recarga). */
+  readonly share: Uint8Array;
+  /** M13 (C1): o papel do aperto de agora nas fontes divididas (`MODE_*`), decidido na descida. */
+  readonly mode: Uint8Array;
+  /** M13 (C1): 1 = a fonte estava apertada no `holdUntilReleased` e não vale até soltar. */
+  readonly gate: Uint8Array;
 }
+
+// M13 (C1): as fontes divididas entre o usar e a recarga.
+const SHARE_USE = 1;
+const SHARE_YIELD = 2;
+const MODE_UP = 0;
+const MODE_NORMAL = 1;
+const MODE_USE = 2;
+/** O usar segurando e a recarga no toque curto (ao soltar antes de `holdS`): `USE_READY.hold`. */
+const MODE_SPLIT = 3;
 
 function compile(profile: ControlProfile): CompiledBindings {
   const rows: [number, number, BindingSource][] = [];
@@ -237,7 +283,12 @@ function compile(profile: ControlProfile): CompiledBindings {
     tap: new Uint8Array(n),
     held: new Float32Array(n),
     touchAction: new Int8Array(TOUCH_CONTROLS.length).fill(-1),
+    share: new Uint8Array(n),
+    mode: new Uint8Array(n),
+    gate: new Uint8Array(n),
   };
+  // M13 (C1): o usar segurado que divide a entrada com outra ação (e essa outra, que cede a ele com o que usar perto).
+  const uses = (profile.game.use ?? []).filter((s) => isContextualUse(profile, s));
   rows.forEach(([target, index, s], r) => {
     const [device, code, dir] = sourceCode(s);
     c.target[r] = target;
@@ -248,6 +299,11 @@ function compile(profile: ControlProfile): CompiledBindings {
     c.hold[r] = s.hold === true ? 1 : 0;
     c.tap[r] = s.tap === true ? 1 : 0;
     if (device === SRC_TOUCH && code >= 0 && target === TGT_GAME) c.touchAction[code] = index;
+    if (target === TGT_GAME && uses.length > 0) {
+      if (index === A_USE && uses.includes(s)) c.share[r] = SHARE_USE;
+      else if (index !== A_USE && s.hold !== true && s.tap !== true && uses.some((u) => samePhysicalSource(u, s)))
+        c.share[r] = SHARE_YIELD;
+    }
   });
   return c;
 }
@@ -327,6 +383,16 @@ class Mapper implements InputMapper {
   private mouseGate = 0;
   private mousePrev = 0;
   private mouseWasLocked = false;
+  /** M13 (C1): há o que usar perto (`setUseReady`) e o `holdUntilReleased` pedido para a próxima leitura. */
+  private useReady: UseReadyMode = USE_READY.none;
+  private gateArm = false;
+  /**
+   * M13 (C1): a corrida dos dois toques no segurar (no alternar, ela liga o alternado), o estado dos toques e da parada
+   * curta, e o botão de correr físico no quadro anterior (o aperto dele devolve a corrida ao botão).
+   */
+  private sprintAuto = false;
+  private readonly sprint = createSprintAssist();
+  private sprintPhysPrev = false;
 
   constructor(device: DeviceBinding, profile: ControlProfile) {
     this.device = device;
@@ -340,6 +406,7 @@ class Mapper implements InputMapper {
     this.bindings = compile(profile);
     this.applyToggles();
     this.toggled.fill(0);
+    this.resetSprint();
   }
 
   setDevice(device: DeviceBinding): void {
@@ -347,7 +414,35 @@ class Mapper implements InputMapper {
     this.toggled.fill(0);
     this.physicalPrev.fill(0);
     this.bindings.held.fill(0);
+    this.bindings.mode.fill(MODE_UP);
+    this.bindings.gate.fill(0);
+    this.resetSprint();
     this.releaseAllTouches();
+  }
+
+  setUseReady(mode: UseReadyMode): void {
+    this.useReady = mode;
+  }
+
+  holdUntilReleased(): void {
+    this.gateArm = true;
+    this.latchBits = 0;
+    let bits = 0;
+    for (let a = 0; a < GAME_COUNT; a++) {
+      this.pressed[a] = 0;
+      if (this.toggleMask[a] === 1 && this.toggled[a] === 1) bits |= ACTION_BIT[a]!;
+      else this.down[a] = 0;
+    }
+    this.downBits = bits;
+    // A corrida dos dois toques e a janela deles saem (o analógico navegando a pausa contava como toque).
+    this.sprintAuto = false;
+    resetSprintAssist(this.sprint);
+  }
+
+  private resetSprint(): void {
+    this.sprintAuto = false;
+    this.sprintPhysPrev = false;
+    resetSprintAssist(this.sprint);
   }
 
   setAngles(yaw: number, pitch: number): void {
@@ -449,13 +544,8 @@ class Mapper implements InputMapper {
     this.updateWeapon();
     this.updateMenu(dt);
     this.updateMove(pad);
-    // Refino R1 (#79): a corrida alternada solta quando o jogador para de ir para a frente (como nos jogos de console).
-    if (this.toggleMask[A_SPRINT] === 1 && this.toggled[A_SPRINT] === 1 && this.moveY < SPRINT_RELEASE_FORWARD) {
-      this.toggled[A_SPRINT] = 0;
-    }
-    // M12 (fase 6, revisão): começar a correr solta o ADS alternado (a sim não corre mirando; no toque, o joystick na
-    // borda para a frente corre e o ADS alternado, agora o padrão, prendia o bobo a 0,75×).
-    if (this.pressed[A_SPRINT] === 1 && this.toggleMask[A_ADS] === 1 && this.toggled[A_ADS] === 1) this.release('ads');
+    // Refino R1 (#79) e M13 (C1): a corrida guardada, os dois toques e a parada curta.
+    this.updateSprint(dt);
     this.updateLook(raw, pad, dt, aimScale);
 
     this.active = this.detectActivity(raw, pad, p.pressThreshold, p.deadzoneInner);
@@ -502,7 +592,43 @@ class Mapper implements InputMapper {
       } else if (dev === SRC_TOUCH) {
         if (kind === 'touch' && code >= 0) v = this.touchControlDown[code]!;
       }
-      if (b.hold[r]) {
+      // M13 (C1): o botão de jogo apertado no `holdUntilReleased` não vale até soltar (o movimento e a mira seguem).
+      if (b.target[r] === TGT_GAME && (this.gateArm || b.gate[r] === 1)) {
+        b.gate[r] = v >= threshold ? 1 : 0;
+        if (b.gate[r] === 1) {
+          v = 0;
+          b.held[r] = 0;
+        }
+      }
+      // M13 (C1): a fonte dividida entre o usar e a recarga decide o papel na descida (`setUseReady`): no `tap`, o
+      // usar já no aperto e a recarga de fora; no `hold`, a recarga vira o toque curto (ao soltar antes de `holdS`) e o
+      // usar segue o segurado de sempre; no `none`, como sempre.
+      const share = b.share[r]!;
+      if (share !== 0) {
+        const prev = b.mode[r]!;
+        if (v < threshold) b.mode[r] = MODE_UP;
+        else if (prev === MODE_UP) {
+          const ready = this.useReady;
+          b.mode[r] = ready === USE_READY.tap ? MODE_USE : ready === USE_READY.hold ? MODE_SPLIT : MODE_NORMAL;
+        }
+        if (share === SHARE_YIELD) {
+          if (b.mode[r] === MODE_USE) v = 0;
+          else if (b.mode[r] === MODE_SPLIT) {
+            b.held[r]! += dt;
+            v = 0;
+          } else if (prev === MODE_SPLIT) {
+            const held = b.held[r]!;
+            b.held[r] = 0;
+            if (held > 0 && held < this.profile.holdS) {
+              v = 1;
+              pulse = true;
+            }
+          }
+        }
+      }
+      if (share === SHARE_USE && b.mode[r] === MODE_USE) {
+        b.held[r] = 0;
+      } else if (b.hold[r]) {
         if (v >= threshold) {
           b.held[r]! += dt;
           if (b.held[r]! < this.profile.holdS) v = 0;
@@ -536,6 +662,7 @@ class Mapper implements InputMapper {
         if (v > this.lookValue[idx]!) this.lookValue[idx] = v;
       } else if (v > this.moveValue[idx]!) this.moveValue[idx] = v;
     }
+    this.gateArm = false;
     // M2 (fase 6e): no toque, o joystick empurrado até a borda e para a frente corre (não há botão de correr).
     if (kind === 'touch') {
       const jx = this.joystickMoveX;
@@ -577,6 +704,20 @@ class Mapper implements InputMapper {
     if (this.pressed[A_NEXT] === 1) this.setWeapon(this.stepSlot(1));
     else if (this.pressed[A_PREV] === 1) this.setWeapon(this.stepSlot(-1));
     else if (this.pressed[A_LAST] === 1) this.setWeapon(this.previousWeapon);
+    // M13 (C1): a faca (a sim não tem golpe rápido para o bobo: o botão põe a faca na mão, e com ela na mão volta para
+    // a arma de antes; o tiro golpeia). Sem faca usável (o slot vazio; caído, o `game` deixa só a da mão), nada. A de
+    // antes sem arma: a primária ou a pistola (nunca a granada por engano); sem nenhuma, fica.
+    else if (this.pressed[A_MELEE] === 1) {
+      const usable = this.usableSlots;
+      if (this.weapon !== MELEE_SLOT) {
+        if ((usable & (1 << MELEE_SLOT)) !== 0) this.setWeapon(MELEE_SLOT);
+      } else {
+        const back = this.previousWeapon;
+        if (back !== MELEE_SLOT && (usable & (1 << back)) !== 0) this.setWeapon(back);
+        else if ((usable & (1 << PRIMARY_SLOT)) !== 0) this.setWeapon(PRIMARY_SLOT);
+        else if ((usable & (1 << SIDEARM_SLOT)) !== 0) this.setWeapon(SIDEARM_SLOT);
+      }
+    }
   }
 
   private updateMenu(dt: number): void {
@@ -625,6 +766,53 @@ class Mapper implements InputMapper {
     }
     this.moveX = x;
     this.moveY = y;
+  }
+
+  /**
+   * Refino R1 (#79) e M13 (C1): a corrida guardada (a alternada; no segurar, a dos dois toques). Para a frente, segue;
+   * parada, espera até `SPRINT_ASSIST.graceS` (a parada curta: voltar para a frente continua correndo); passou disso,
+   * ou andando sem frente (de lado, para trás), cai. Mirar ou agachar derruba a dos dois toques e a da parada curta (a
+   * alternada andando fica como era: a sim pausa a corrida e ela volta); o tiro só pausa (a sim decide pela regra).
+   * Os dois toques para a frente (`ControlProfile.sprintDoubleTap`) ligam o alternado ou, no segurar, a dos dois
+   * toques, que vale até cair ou até o botão de correr ser apertado (aí ele manda).
+   */
+  private updateSprint(dt: number): void {
+    const toggle = this.toggleMask[A_SPRINT] === 1;
+    const a = this.sprint;
+    const physical = this.gameValue[A_SPRINT]! >= this.profile.pressThreshold;
+    if (!toggle && physical && !this.sprintPhysPrev) this.sprintAuto = false;
+    this.sprintPhysPrev = physical;
+    let started = false;
+    if (
+      stepDoubleTap(a, this.moveX, this.moveY, dt) &&
+      this.profile.sprintDoubleTap === true &&
+      this.device.kind !== 'touch'
+    ) {
+      if (toggle ? this.toggled[A_SPRINT] === 0 : !physical && !this.sprintAuto) {
+        if (toggle) this.toggled[A_SPRINT] = 1;
+        else this.sprintAuto = true;
+        started = true;
+      }
+    }
+    // M12 (fase 6, revisão): começar a correr solta o ADS alternado (a sim não corre mirando; no toque, o joystick na
+    // borda para a frente corre e o ADS alternado, agora o padrão, prendia o bobo a 0,75×).
+    if ((this.pressed[A_SPRINT] === 1 || started) && this.toggleMask[A_ADS] === 1 && this.toggled[A_ADS] === 1) {
+      this.release('ads');
+    }
+    if (toggle ? this.toggled[A_SPRINT] === 1 : this.sprintAuto) {
+      const keep = stepSprintKeep(a, this.moveX, this.moveY, dt);
+      const acting = this.down[A_ADS] === 1 || this.down[A_CROUCH] === 1;
+      if (keep === SPRINT_KEEP.drop || (acting && (keep === SPRINT_KEEP.stopped || !toggle))) {
+        if (toggle) this.toggled[A_SPRINT] = 0;
+        else this.sprintAuto = false;
+        a.stoppedS = 0;
+      }
+    } else a.stoppedS = 0;
+    if (!toggle && this.sprintAuto) {
+      this.down[A_SPRINT] = 1;
+      this.downBits |= SPRINT_BIT;
+      this.latchBits |= SPRINT_BIT;
+    }
   }
 
   private updateLook(raw: Readonly<RawInputState>, pad: RawGamepad, dt: number, aimScale: number): void {

@@ -42,6 +42,11 @@ export interface DeviceControls {
   readonly toggleAds: boolean;
   readonly toggleCrouch: boolean;
   readonly toggleSprint: boolean;
+  /**
+   * M13 (C1): dois toques para a frente correm (o W duas vezes; no controle, o analógico esquerdo). Só teclado e
+   * controle. Opcional: ausente = ligado (o leitor completa).
+   */
+  readonly sprintDoubleTap?: boolean;
   /** Zonas mortas do analógico (só controle): interna e externa. */
   readonly deadzoneInner: number;
   readonly deadzoneOuter: number;
@@ -181,6 +186,7 @@ function deviceDefaults(aimAssist: AimAssistName): DeviceControls {
     toggleAds: false,
     toggleCrouch: false,
     toggleSprint: false,
+    sprintDoubleTap: true,
     deadzoneInner: 0.15,
     deadzoneOuter: 0.95,
     bindings: {},
@@ -289,6 +295,7 @@ function readDevice(r: DocReader, src: Record<string, unknown>, path: string, d:
     toggleAds: r.bool(src, 'toggleAds', `${path}.toggleAds`, d.toggleAds),
     toggleCrouch: r.bool(src, 'toggleCrouch', `${path}.toggleCrouch`, d.toggleCrouch),
     toggleSprint: r.bool(src, 'toggleSprint', `${path}.toggleSprint`, d.toggleSprint),
+    sprintDoubleTap: r.bool(src, 'sprintDoubleTap', `${path}.sprintDoubleTap`, d.sprintDoubleTap ?? true),
     deadzoneInner: inner,
     // A externa nunca fica abaixo da interna + 0,1.
     deadzoneOuter: Math.max(outer, inner + 0.1),

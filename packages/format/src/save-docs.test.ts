@@ -107,6 +107,21 @@ describe('settings@1', () => {
     codesKnown(r.warnings);
   });
 
+  it('M13 (C1): correr com 2 toques: ausente = ligado, falso fica, tipo errado = padrão com aviso', () => {
+    expect(DEFAULT_SETTINGS.controls.keyboardMouse.sprintDoubleTap).toBe(true);
+    expect(DEFAULT_SETTINGS.controls.gamepad.sprintDoubleTap).toBe(true);
+    const old = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as { controls: Record<string, Record<string, unknown>> };
+    delete old.controls['gamepad']!['sprintDoubleTap'];
+    old.controls['keyboardMouse']!['sprintDoubleTap'] = false;
+    const r = validateSettings(old);
+    expect(r.ok && r.warnings).toEqual([]);
+    expect(r.ok && r.value.controls.gamepad.sprintDoubleTap).toBe(true);
+    expect(r.ok && r.value.controls.keyboardMouse.sprintDoubleTap).toBe(false);
+    const odd = validateSettings({ format: SETTINGS_FORMAT, controls: { gamepad: { sprintDoubleTap: 'sim' } } });
+    expect(odd.ok && odd.value.controls.gamepad.sprintDoubleTap).toBe(true);
+    expect(odd.ok && odd.warnings.map((w) => w.path)).toEqual(['controls.gamepad.sprintDoubleTap']);
+  });
+
   it('M2 (fase 7c): áudio novo entra pelo padrão sem aviso; volumes limitados a 0..10 e inteiros', () => {
     const old = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Record<string, unknown>;
     delete old['audio'];

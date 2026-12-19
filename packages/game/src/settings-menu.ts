@@ -184,6 +184,15 @@ const CONTROL_ROWS: readonly OptionDef[] = [
       toggleSprint: !c.toggleSprint,
     }),
   ),
+  // M13 (C1): dois toques para a frente correm (teclado e controle; no toque, o joystick na borda já corre).
+  control(
+    'sprintTap',
+    'settings.row.sprintTap',
+    'settings.help.sprintTap',
+    (c) => onOff(c.sprintDoubleTap !== false),
+    (c) => ({ sprintDoubleTap: c.sprintDoubleTap === false }),
+    ['keyboardMouse', 'gamepad'],
+  ),
   control(
     'deadIn',
     'settings.row.deadIn',
@@ -643,6 +652,8 @@ export function applyControls(base: ControlProfile, c: DeviceControls): ControlP
     toggleAds: c.toggleAds,
     toggleCrouch: c.toggleCrouch,
     toggleSprint: c.toggleSprint,
+    // M13 (C1): os dois toques para a frente (o toque não tem).
+    ...(base.device !== 'touch' ? { sprintDoubleTap: c.sprintDoubleTap !== false } : {}),
     ...(base.device === 'gamepad' ? { deadzoneInner: c.deadzoneInner, deadzoneOuter: c.deadzoneOuter } : {}),
     // M2 (fase 6e): o layout canhoto espelha os botões e o joystick.
     ...(base.device === 'touch' && base.touch ? { touch: { ...base.touch, leftHanded: c.leftHanded } } : {}),

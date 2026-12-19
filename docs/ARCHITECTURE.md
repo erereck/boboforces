@@ -6779,3 +6779,48 @@ de chegada.
   médio (a arma vazia que se pegava sozinha) e baixos (o slot no começo da partida, a IA de faca parada sob tiro, o
   custo da busca, a troca da pistola, um texto), corrigidos antes da junção.
 - **Os goldens:** Royale `2785fc2b`, Royale Grande `b84e9745`; os outros 19 não mudaram.
+
+### 25.2 Os botões do controle (19/12/2026)
+
+- **O relato (Erick):** no Zombies não dava para consertar nem pegar arma com o botão de ação da esquerda. A causa era o
+  perfil do controle: recarga no toque (`reload: [pad('faceLeft')]`) e usar só segurando 0,3 s (`use: [pad('faceLeft',
+  true)]`). A sim compra e pega na borda do usar, então o toque recarregava, e o segurado começava a recarga junto com o
+  usar.
+- **O botão dividido** (`input/src/mapper.ts`, `InputMapper.setUseReady(USE_READY)`; `profiles.ts`, `isContextualUse`):
+  a fonte segurada do usar que divide a entrada com uma ação de toque é marcada na compilação (`share`: o usar e a ação
+  que cede a ele), e o papel do aperto (`mode`) é decidido na descida: `tap`, o usar já no aperto, sem a recarga;
+  `hold`, a recarga vira o toque curto (ao soltar antes de `holdS`) e o usar segue o segurado de sempre, nunca os dois
+  no mesmo aperto; `none`, como sempre (recarrega no aperto e usa segurando).
+- **O jogo decide pela HUD já preenchida** (`scene/use-ready.ts`, `sharedUseMode`): "há o que usar" é `hudUseNear` (a
+  plaquinha acesa ou o "segure: levantar"), fora a compra sem pontos (`interactAfford`), a munição da parede já cheia
+  (`wallAmmoFull`) e, no Royale, a troca de volta pela arma que o jogador acabou de largar (`isSwapBack`, `SWAP_BACK`: 2
+  s ou até se afastar além de `swapReachM` + 0,5 m, pelo evento `pickup` `drop`). Com algo para usar, o papel é `hold`
+  se a recarga faria algo (`reloadWouldAct`: arma de pente, não faca, granada nem Big Brrt, pente incompleto, com
+  reserva, sem recarregar já) e `tap` se não. O papel vai por assento a cada mapeador (`seatUseReady`,
+  `syncUsableSlots`; sofá: cada jogador; online: a vista prevista do amigo, um pouco velha, o que se aceita). A
+  plaquinha põe "SEGURE:" no botão dividido só fora do `tap` (`KeyCap.shared`); o botão USAR do toque usa `hudUseNear`;
+  no Aquário o papel é `tap` com um bobo vivo para assumir.
+- **A faca:** a sim não tem golpe rápido para o bobo (`BUTTON.melee` só vale para os zumbis); o botão da faca (LB, V,
+  Faca do toque) põe a faca na mão (`MELEE_SLOT` = `WEAPON_SLOT.melee`) e, com ela na mão, volta para a arma anterior
+  (vazia: a primária ou a pistola, nunca a granada; sem nenhuma, fica). Caído, o jogo deixa usável só a arma da mão
+  (`setUsableSlots(1 << weapon)`), e a faca e a próxima arma não mudam o pedido.
+- **A próxima arma:** `setUsableSlots` em todo modo, não só no Royale (no Zombies sem primária, um aperto em quatro caía
+  no slot vazio).
+- **O que está apertado não vale até soltar** (`InputMapper.holdUntilReleased`): na volta da pausa (P1 e todos do sofá),
+  no assumir e devolver do Aquário e em quem entra no meio do sofá. Antes, o A do Continuar pulava na web e agachava no
+  Switch, e o ombro das abas jogava granada. Correr e mirar alternados ficam ligados.
+- **A corrida de dois toques e a parada curta** (pedido do Erick; `input/src/sprint-assist.ts`, `SPRINT_ASSIST`:
+  `doubleTapS` 0,3, `firstTapMaxS` 0,25, `graceS` 0,4, `sideDropS` 0,1, frente 0,7/0,3, centro abaixo de 0,3): o 1º
+  toque para a frente só conta curto e voltando ao centro, e o 2º até `doubleTapS` depois; ligam o alternado ou, no
+  "segurar", a corrida dos dois toques (`sprintAuto`). A corrida guardada (`stepSprintKeep`) aguenta uma parada de até
+  `graceS`; andando de lado ou para trás, cai depois de `sideDropS`; mirar e agachar derrubam; o tiro só pausa (a sim
+  decide pela regra). Com `dt` 0 (a pausa) nada anda, e o `holdUntilReleased` zera a janela e a corrida dos dois toques
+  (o alternado fica). Ajuste `DeviceControls.sprintDoubleTap` ("Correr com 2 toques", ligado por padrão), no teclado e
+  no controle. Tudo no bit `sprint` do `InputFrame`: nada muda na sim nem no protocolo.
+- **Testes:** `mapper.test.ts` (os dois toques e os casos falsos: o analógico girando pela borda, a parada curta, W → A
+  → W, a pausa), `sprint-assist.test.ts`, `use-ready.test.ts`, `use-key.test.ts`, os do `settings` e o ponta a ponta
+  `scene/pad-use.test.ts` (o Zombies e o Royale com o controle na cena de verdade: o pente pela metade recarrega e
+  segurar compra; cheio, o toque compra; a troca do Royale não destroca).
+- **Revisão (Opus):** 2 achados altos (o toque de recarregar que comprava e trocava sem querer; a corrida de dois toques
+  disparando sozinha), 1 médio (a pausa ligando a corrida) e baixos, corrigidos antes da junção.
+- **Custo:** menu 345,7 → 347,0 KB; primeira partida 960,7 → 963,0 KB. Nenhum golden mudou.

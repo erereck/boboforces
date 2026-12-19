@@ -19,6 +19,7 @@ import {
   type BindingSource,
   type DeviceKind,
   holdSources,
+  samePhysicalSource,
   tapSources,
 } from './bindings.ts';
 import { DEFAULT_TOUCH_LAYOUT, type TouchLayout } from './touch.ts';
@@ -79,6 +80,12 @@ export interface ControlProfile {
    * que volta da pausa, não atiram). Só no teclado e mouse; quem liga é a cena da web.
    */
   readonly lockClicks?: boolean;
+  /**
+   * M13 (C1): dois toques para a frente correm (o W duas vezes rápido; no controle, o analógico esquerdo para a frente,
+   * de volta ao centro e para a frente de novo). Ausente = desligado; os perfis do teclado e do controle ligam, o do
+   * toque não tem (lá o joystick na borda corre). Tempos em `SPRINT_ASSIST` (`sprint-assist.ts`).
+   */
+  readonly sprintDoubleTap?: boolean;
 }
 
 /** Níveis da assistência de mira (arte-ux.md §8): a fração de desaceleração perto do alvo. */
@@ -198,6 +205,7 @@ function keyboardMouseProfile(): ControlProfile {
     lookSensitivity: 0.0012,
     aimAssist: AIM_ASSIST_LEVELS.off,
     touch: null,
+    sprintDoubleTap: true,
   };
 }
 
@@ -250,6 +258,7 @@ export function createGamepadProfile(convention: MenuConfirmConvention = 'bottom
     lookSensitivityYMul: 0.8,
     aimAssist: AIM_ASSIST_LEVELS.medium,
     touch: null,
+    sprintDoubleTap: true,
   };
 }
 
@@ -296,6 +305,22 @@ export function defaultProfileFor(device: DeviceKind, convention: MenuConfirmCon
   if (device === 'gamepad') return createGamepadProfile(convention);
   if (device === 'touch') return createTouchProfile();
   return createKeyboardMouseProfile();
+}
+
+/**
+ * M13 (C1): uma fonte do usar que vale já no aperto quando há o que usar perto (`InputMapper.setUseReady`): segurada
+ * e na mesma entrada de outra ação de jogo que vale no aperto (o botão da esquerda do controle: recarrega no toque e
+ * usa segurando). Com o que usar perto, o aperto dela é o usar (pegar, comprar; segurando, consertar) e a outra ação
+ * fica de fora até soltar; longe de tudo, como sempre. A plaquinha de interagir não põe o "SEGURE:" na frente dela.
+ */
+export function isContextualUse(profile: ControlProfile, src: BindingSource): boolean {
+  if (src.hold !== true) return false;
+  for (const a of GAME_ACTIONS) {
+    const list = a === 'use' ? undefined : profile.game[a];
+    if (list === undefined) continue;
+    for (const o of list) if (o.hold !== true && o.tap !== true && samePhysicalSource(o, src)) return true;
+  }
+  return false;
 }
 
 /** Avisos do perfil para a tela de controles (a UI traduz o código). */

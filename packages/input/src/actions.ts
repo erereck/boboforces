@@ -106,6 +106,12 @@ export const GAME_ACTION_INDEX = Object.fromEntries(GAME_ACTIONS.map((a, i) => [
 /** Slots de arma que o `InputFrame.weapon` endereça (primária, pistola, faca, granada). */
 export const WEAPON_SLOT_COUNT = 4;
 
+/**
+ * M13 (C1): o slot da faca (o `WEAPON_SLOT.melee` da sim; o input fica abaixo dela no grafo). O botão da faca põe ela
+ * na mão e, com ela na mão, volta para a arma de antes.
+ */
+export const MELEE_SLOT = 2;
+
 /** Direções de movimento digital (teclas, D-pad). O analógico entra direto como vetor. */
 export const MOVE_DIRECTIONS = ['forward', 'back', 'left', 'right'] as const;
 

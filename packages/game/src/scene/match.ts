@@ -54,7 +54,9 @@ import {
   createTouchProfile,
   createTouchFit,
   touchControlIndex,
+  isContextualUse,
   BUTTON,
+  USE_READY,
   DEFAULT_TOUCH_LAYOUT,
   FRAME_HUMAN,
   keyIndex,
@@ -67,6 +69,7 @@ import {
   type DeviceKind,
   type InputFrame,
   type InputMapper,
+  type UseReadyMode,
   type MenuInput,
   type RawInputState,
   type RemapAction,
@@ -310,6 +313,15 @@ import {
 // M13 (Q1b): o toque e a mira (a lógica mora nos módulos; aqui, a cola).
 import { createTouchFitKey, refitTouchLayout, TOUCH_FIT } from './touch-fit.ts';
 import { actionKeyCap, createKeyCap } from './use-key.ts';
+import {
+  createDroppedWeapon,
+  hudUseNear,
+  isSwapBack,
+  noteDroppedWeapon,
+  reloadWouldAct,
+  sharedUseMode,
+  wallAmmoFull,
+} from './use-ready.ts';
 import { createReticleState, enemyAtReticle, RETICLE, stepReticle } from './reticle.ts';
 import { createSpawnGuard, protectGlow, protectLeftS, trackSpawnGuard } from './spawn-guard.ts';
 import { closeTapToggle, createTapToggle, stepTapToggle } from './touch-board.ts';
@@ -3040,6 +3052,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           break;
         }
         case 'pickup':
+          // M13 (C1): a arma que o jogador da vista largou na troca do Royale (a troca de volta não vale no toque).
+          if (ev.action === 'drop' && royaleMode) {
+            for (let s = 0; s < slots.length; s++) {
+              const c = slots[s]!.controller;
+              if (c >= 0 && sim.controllerEntity(c) === ev.entity)
+                noteDroppedWeapon(droppedWeapon[s]!, ev.index, ev.x, ev.z, timeS);
+            }
+          }
           // M3 (fase 4d): pegou um drop do Bobo Zombies: o anúncio na linha das ondas por 2,5 s.
           if (ev.action === 'take' && ev.kind >= PICKUP_KIND.maxAmmo && ev.kind <= PICKUP_KIND.carpenter) {
             dropAnnounce = ev.kind;
@@ -3338,6 +3358,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     tools.apply(v, c.x, c.y, c.z, c.yaw, c.pitch, self, (ctrl) => seatOf(ctrl) >= 0);
   }
 
+  /** Assistindo no Aquário, com um bobo vivo seguido: o usar assume ele (o USAR do toque, o toque do controle). */
+  function aqCanTake(): boolean {
+    return aquarium && pilot < 0 && aqFollowed() >= 0 && livingBobo(sim.view(), aqFollowed());
+  }
   /** O bobo que a vista do Aquário segue (índice; -1 = nenhum). */
   function aqFollowed(): number {
     const c = slots[0]!.controller;
@@ -3360,6 +3384,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   }
   /** A entrada do Aquário assistindo (fora da pausa): câmeras, o bobo seguido, a lista, assumir e pausar. */
   function aquariumInput(raw: Readonly<RawInputState>, dt: number): void {
+    // M13 (C1): com um bobo vivo para assumir, o toque do botão da esquerda do controle assume.
+    player.setUseReady(aqCanTake() ? USE_READY.tap : USE_READY.none);
     player.update(raw, dt);
     const slot = slots[0]!;
     const v = sim.view();
@@ -3408,6 +3434,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
    */
   function aqResetInput(): void {
     player.setDevice(bindingFor(device, padIndex));
+    // M13 (C1): o botão que assumiu (ou devolveu) não age até ser solto (o botão da esquerda não recarrega o bot).
+    player.holdUntilReleased();
     player.writeFrame(drain, 0);
     player.setPrimary(0);
     seatPrimary[0] = 0;
@@ -3506,7 +3534,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const parts: string[] = [];
       for (const [action, key] of AQ_HINTS) {
         const src = profiles[device].game[action]?.[0];
-        if (src !== undefined) parts.push(t('aquarium.hint.item', { key: bindingLabel(src), action: t(key) }));
+        // M13 (C1): o usar do controle assume no toque (sem o "(segurar)").
+        const tap = src !== undefined && action === 'use' && isContextualUse(profiles[device], src);
+        if (src !== undefined)
+          parts.push(
+            t('aquarium.hint.item', { key: bindingLabel(tap ? { ...src, hold: false } : src), action: t(key) }),
+          );
       }
       aqHint = parts.join(' · ');
     }
@@ -4034,6 +4067,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // O 1º boneco de quem entrou no meio também é o "dele" (trocando de time e voltando, ele volta a este).
     if (!homeCtrl.has(num)) homeCtrl.set(num, pick);
     const m = createInputMapper(d, seatProfile(num, d.kind));
+    // M13 (C1): o A segurado para entrar não pula o bobo novo (vale depois de solto).
+    m.holdUntilReleased();
     const e = entityIndex(sim.controllerEntity(pick));
     if (e >= 0) {
       m.setAngles(v.yaw[e]!, 0);
@@ -4325,10 +4360,20 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (d !== null) frameMenu.setOwner(d);
   }
 
-  /** RF (o Royale de faca): no Royale, a próxima e a anterior arma pulam os slots vazios (`scene/usable-slots.ts`). */
+  /**
+   * RF (o Royale de faca): a próxima e a anterior arma pulam os slots vazios (`scene/usable-slots.ts`). M13 (C1): em
+   * todo modo (no Zombies sem primária, um aperto em quatro do "próxima arma" caía no slot vazio e não trocava nada), e
+   * o que usar perto da vista do jogador (`use-ready.ts`: o toque do botão da esquerda do controle usa).
+   */
   function syncUsableSlots(m: InputMapper, controller: number): void {
-    if (royaleMode && controller >= 0)
-      m.setUsableSlots(usableSlotMask(sim.view(), entityIndex(sim.controllerEntity(controller))));
+    if (controller < 0) return;
+    const v = sim.view();
+    const e = entityIndex(sim.controllerEntity(controller));
+    // Caído, só a da mão: a faca e a próxima arma não mudam o pedido (de pé, ele volta para a arma que usava).
+    const downed = e >= 0 && e < v.count && (v.flags[e]! & ENTITY_FLAG.downed) !== 0;
+    m.setUsableSlots(downed ? 1 << m.weapon : usableSlotMask(v, e));
+    const seat = seatOf(controller);
+    m.setUseReady(seat >= 0 ? (seatUseReady[seat] as UseReadyMode) : USE_READY.none);
   }
 
   /**
@@ -5493,8 +5538,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     pausedBy = 0;
     menuOwnerFor(0);
     if (pausePage !== 'main') pauseMain();
-    // Botões apertados no menu de pausa (o clique em "Continuar") não podem virar tiro no primeiro tick.
+    // Botões apertados no menu de pausa (o clique em "Continuar") não podem virar tiro no primeiro tick. M13 (C1):
+    // nem o que ainda está apertado (o A do Continuar pulava na web e agachava no Switch; o ombro das abas jogava
+    // granada), de nenhum jogador do sofá, até ser solto.
     player.writeFrame(drain, 0);
+    player.holdUntilReleased();
+    for (let k = 0; k < extras.length; k++) extras[k]!.holdUntilReleased();
   }
 
   /** M9 (fase 1b): quantos atores do frame são entidades da sim (os primeiros; depois vêm os manequins). */
@@ -6742,6 +6791,16 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const protectTotalS = recipe.players?.spawnProtectionS ?? MATCH_DEFAULTS.spawnProtectionS;
   /** O P1 no toque tem o que usar perto (o botão USAR aparece no próximo quadro) e o tempo da HUD deste quadro. */
   let touchUseWanted = false;
+  /**
+   * M13 (C1): o papel do botão dividido de cada assento (`USE_READY`, `sharedUseMode` em `use-ready.ts`), refeito a
+   * cada HUD; o mapeador lê no quadro seguinte. Por vista: o que a HUD bloqueia (a munição da parede já cheia, a troca
+   * de volta pela arma que o jogador largou) e a arma que ele largou na última troca.
+   */
+  const seatUseReady = new Uint8Array(4);
+  const viewUseBlocked = new Uint8Array(4);
+  const droppedWeapon = [createDroppedWeapon(), createDroppedWeapon(), createDroppedWeapon(), createDroppedWeapon()];
+  /** O item do chão da última `swapWeaponNear` (-1 = nenhum). */
+  let swapNearIndex = -1;
   let hudDt = 0;
   /** O placar do toque (o toque na plaquinha do alto). */
   const touchBoard = createTapToggle();
@@ -6753,24 +6812,30 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (free && seat >= 0 && m.interact === HUD_INTERACT.none && generatorRepairNear(v, e)) {
       m.interact = HUD_INTERACT.repair;
     }
+    // M13 (C1): o papel do botão do usar dividido com a recarga (a mesma conta na plaquinha e no mapeador do jogador).
+    const reloading = (v.flags[e]! & ENTITY_FLAG.reloading) !== 0;
+    const blocked = viewUseBlocked[s] === 1;
+    const mode = seat >= 0 ? sharedUseMode(m, reviveHoldText, blocked, reloadWouldAct(m, held, reloading)) : 0;
+    if (seat >= 0) seatUseReady[seat] = mode;
     if (m.interact !== HUD_INTERACT.none && seat >= 0) {
       useLabel(s, seat === 0 ? device : (extraDevices[seat - 1]?.kind ?? device));
       const cap = useCaps[s]!;
       m.interactKey = cap.key;
       m.interactGlyph = cap.glyph;
-      m.interactHold = cap.hold;
+      // O "SEGURE:" do botão dividido: só quando o toque não basta (recarregaria, ou nada a usar no toque).
+      m.interactHold = cap.hold || (cap.shared && mode !== USE_READY.tap);
     } else {
       m.interactKey = '';
       m.interactGlyph = -1;
       m.interactHold = false;
     }
+    // O USAR do toque (botão próprio): a plaquinha ou o colega caído, e a cura.
+    const near = seat >= 0 && hudUseNear(m, reviveHoldText);
     if (s === 0 && seat === 0) {
-      const helpOn =
-        (m.reloadKey !== '' || (m.reloadGlyph ?? -1) >= 0) &&
-        (m.reloadText === reviveHoldText || m.reloadText === healHoldText);
+      const healOn = (m.reloadKey !== '' || (m.reloadGlyph ?? -1) >= 0) && m.reloadText === healHoldText;
       // Revisão: no Royale, o USAR também sempre que o kit cura (a plaquinha só abaixo de 70%).
       const heal = royaleMode && m.interact === HUD_INTERACT.none && royaleHealAvailable(v, e, m.health, m.maxHealth);
-      touchUseWanted = !m.dead && (m.interact !== HUD_INTERACT.none || helpOn || heal);
+      touchUseWanted = near || (!m.dead && (healOn || heal));
     }
     const left = seat >= 0 && !m.dead ? protectLeftS(spawnGuard, v, e, protectTotalS, sim.hz) : 0;
     m.protectS = left;
@@ -6825,8 +6890,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       host.log(`[partida] toque: encaixe ${width}×${height} ×${g.pixelRatio} (escala ${scale.toFixed(2)})`);
     // Segurando o USAR (plantando, levantando o colega), ele fica até soltar; revisão: no Aquário, o "Usar: assumir";
     // e na borda do alcance ele fica apagado `USE_NEAR.ghostS` (sem aceitar aperto) em vez de piscar.
-    const aqTake = aquarium && pilot < 0 && aqFollowed() >= 0 && livingBobo(sim.view(), aqFollowed());
-    const wanted = touchUseWanted || aqTake;
+    const wanted = touchUseWanted || aqCanTake();
     if (wanted) useSeenS = timeS;
     touchFit.hidden[useControl] = useButtonState(wanted, player.isTouchControlDown('use'), timeS - useSeenS);
   }
@@ -7088,6 +7152,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       if (d <= bestD && dy > -0.6 && dy < 1.8) {
         bestD = d;
         best = code;
+        swapNearIndex = i;
       }
     }
     return best;
@@ -8076,10 +8141,20 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     } else m.downed = HUD_DOWNED.none;
     // M3 (fase 3d): o aviso de consertar a janela ou abrir a porta paga (as mesmas regras de `barricadesSystem`).
     m.interact = HUD_INTERACT.none;
+    viewUseBlocked[s] = 0;
+    swapNearIndex = -1;
     m.centerLabel = '';
     m.buyTitle = '';
     if (strikeMode) fillStrikeHud(m, v, e, slot);
-    if (royaleMode) fillRoyaleHud(m, v, e, slot);
+    if (royaleMode) {
+      fillRoyaleHud(m, v, e, slot);
+      // M13 (C1): a troca de volta pela arma que ele acabou de largar não vale no toque.
+      if (
+        swapNearIndex >= 0 &&
+        isSwapBack(droppedWeapon[s]!, swapNearIndex, v.position[e * 3]!, v.position[e * 3 + 2]!, timeS)
+      )
+        viewUseBlocked[s] = 1;
+    }
     if (mapWeapons && !m.dead) fillMapWeaponHud(m, v, e, slot);
     const mo = v.mapObjects;
     if (zombiesMode && mo !== null && !m.dead && m.downed === HUD_DOWNED.none) {
@@ -8120,6 +8195,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         for (let slot = 0; slot < WEAPON_SLOT_COUNT; slot++) if (v.loadout[k + slot] === code) owned = true;
         const cost = owned ? Math.round(mo.wbCost[w]! * ZOMBIE_SHOP.ammoCostFrac) : mo.wbCost[w]!;
         m.interact = owned ? HUD_INTERACT.buyAmmo : HUD_INTERACT.buy;
+        // M13 (C1): a munição já cheia não é o que usar (a sim não faz nada).
+        if (owned && wallAmmoFull(v, e, code)) viewUseBlocked[s] = 1;
         m.interactCost = cost;
         m.interactAfford = v.points[e]! >= cost;
         m.interactName = weaponNamesUpper[code] ?? '';
@@ -9470,6 +9547,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const fonts = host.fonts;
       const tUi0 = now();
       touchUseWanted = false;
+      seatUseReady.fill(0);
       for (let s = 0; s < slots.length; s++) fillHud(s, fonts, lay, ui, lastPointerLocked, alpha);
       let uiMs = now() - tUi0;
       const tr0 = now();

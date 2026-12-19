@@ -2436,10 +2436,11 @@ describe('Conheça o Laboratório (M2, fase 5e)', () => {
 describe('Calibrar mira (M2, fase 5f)', () => {
   it('Ajustes → Controles → Calibrar mira abre o treino calibrando; a pausa oferece Pular calibração', async () => {
     const { platform, game } = await bootToTitle();
-    // Título → Ajustes → baixo ×10 (dispositivo e as 8 linhas do teclado, depois a ação) → confirmar.
+    // Título → Ajustes → baixo ×11 (dispositivo e as 9 linhas do teclado, com o "Correr com 2 toques" do M13 (C1),
+    // depois a ação) → confirmar.
     titleTo(platform, 'settings');
     expect(game.screen).toBe('settings');
-    for (let i = 0; i < 10; i++) platform.tap('ArrowDown');
+    for (let i = 0; i < 11; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
     expect(game.screen).toBe('scene');
     await untilRunning(platform, game);
