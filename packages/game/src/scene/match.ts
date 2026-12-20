@@ -3148,7 +3148,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         writeOrder(0, out);
       },
       onEvents,
-      ...(bench ? { hz: bench.simHz, zombies: bench.zombies } : {}),
+      ...(bench ? { hz: bench.simHz, zombies: bench.zombies, zombieRamp: false } : {}),
       // M3 (fase 2d): no Bobo Zombies o pool é o teto de zumbis do aparelho (gameplay.md §6.11); no bench do Zombies
       // (fase 7b), o `zombies=` da URL ou o mesmo teto. M5 (fase 6b): no online, o pool que o host escolheu (o menor
       // teto da sala), igual nos dois lados.

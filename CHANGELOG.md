@@ -18,6 +18,11 @@ próxima é a v4). Versão, codinome e versões de formato ficam no `version.jso
   bobo pular (nem agachar no Switch) nem jogar granada pelos ombros das abas. Dois toques para a frente, no teclado ou no
   analógico, correm (ajuste "Correr com 2 toques", ligado), e uma parada rápida de até meio segundo não solta mais a
   corrida.
+- **As ondas do Zombies em rampa:** as primeiras ondas são menores (na Curta, 6, 8, 10 e 13 zumbis no lugar de 10, 14,
+  18 e 22), os zumbis saem um a cada 2 s na 1ª onda e aceleram aos poucos, nunca entram todos de uma vez (há um limite
+  de vivos que cresce com a onda), a vida deles sobe mais devagar até a 10ª onda (que continua tão dura quanto antes), a
+  pistola tem mais munição no Zombies e cada abate paga um pouco mais no começo. A 2ª onda deixou de ser uma parede: o
+  primeiro teste de verdade agora é a 5ª, com o primeiro chefão. A Horda Armada não mudou.
 
 ## v3 — Primeiro Bloco — 2026-11-29
 

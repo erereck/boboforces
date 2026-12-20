@@ -11,9 +11,12 @@ import {
   ZOMBIES_DOWN,
   ZOMBIES_MODE,
   ZOMBIE_PERKS,
+  zombieMaxAlive,
+  zombieSpawnIntervalS,
   zombiesInWave,
   zombieWaveHp,
 } from '../config/zombie.ts';
+import { secondsToTicks } from '../constants.ts';
 import type { SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { barricadesSystem } from './barricades.ts';
@@ -28,8 +31,9 @@ const F = ENTITY_FLAG;
 /**
  * M3 (fase 2a): o diretor de ondas do Bobo Zombies (passo 8 da ordem fixa, tecnico.md §4.1). Só no modo `zombies`.
  * - Intervalo: conta até a próxima onda; ao abrir, todos os bobos mortos voltam.
- * - Onda: solta um zumbi do pool a cada `spawnIntervalTicks` (no ponto mais longe dos bobos) com a vida da onda e, pela
- *   chance da onda, correndo; o último zumbi corre e fica marcado; acabou a onda, intervalo (ou vitória na última).
+ * - Onda: solta um zumbi do pool a cada `zombieSpawnIntervalS` da onda (no ponto mais longe dos bobos), se há menos
+ *   vivos que o teto da onda (`zombieMaxAlive`, Z1), com a vida da onda e, pela chance da onda, correndo; o último
+ *   zumbi corre e fica marcado; acabou a onda, intervalo (ou vitória na última).
  * - Fase 2c: os caídos sangram, levantam sozinhos ou pelo colega (`updateDowned`). Ninguém de pé e nenhum "levanta
  *   sozinho" a caminho = derrota.
  * O fim usa a fase `ended` da partida: `winnerTeam` 0 = vitória, -1 = derrota.
@@ -93,11 +97,18 @@ export function zombiesSystem(ctx: SimContext): void {
     if (w.spawnTicks > 0) w.spawnTicks--;
     if (w.spawnTicks === 0) {
       const armed = ctx.zombieArmed;
-      if (armed ? alive < hordeMaxAlive(w.wave, ctx.humans, pool) && spawnHorde(ctx) : spawnZombie(ctx)) {
+      // Z1: o zumbi também espera o teto de vivos da onda (o pool do aparelho vale por cima, no `spawnZombie`).
+      const r = ctx.zombieRules;
+      const room = armed
+        ? alive < hordeMaxAlive(w.wave, ctx.humans, pool)
+        : r.rampUntil === 0 || alive < zombieMaxAlive(w.wave, ctx.humans, r.quantity, r.rampUntil);
+      if (room && (armed ? spawnHorde(ctx) : spawnZombie(ctx))) {
         w.toSpawn--;
         alive++;
       }
-      w.spawnTicks = armed ? ctx.zombieRules.hordeSpawnTicks : ctx.zombieRules.spawnIntervalTicks;
+      w.spawnTicks = armed
+        ? r.hordeSpawnTicks
+        : Math.max(1, secondsToTicks(zombieSpawnIntervalS(w.wave, r.rampUntil), ctx.hz));
     }
   }
   w.left = w.toSpawn + alive;
@@ -187,9 +198,9 @@ function startWave(ctx: SimContext): void {
   w.restTicks = 0;
   w.toSpawn = ctx.zombieArmed
     ? hordeInWave(w.wave, ctx.humans, r.quantity)
-    : zombiesInWave(w.wave, ctx.humans, r.quantity);
+    : zombiesInWave(w.wave, ctx.humans, r.quantity, r.rampUntil);
   w.spawnTicks = 1;
-  w.waveHp = zombieWaveHp(w.wave, r.hpMul);
+  w.waveHp = zombieWaveHp(w.wave, r.hpMul, r.rampUntil);
   w.runChance = runnerChance(w.wave);
   w.lastZombie = NULL_ENTITY;
   // M3 (fase 3b): o chefão sai primeiro, a cada `bossEvery` ondas (a mais no total da onda).

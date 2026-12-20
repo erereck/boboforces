@@ -171,15 +171,18 @@ describe('M11 (fase 3): o Fortress na Fazenda à noite', () => {
   }, 120_000);
 
   it('o caído e o reviver: os bots caem, levantam o colega, e a partida acaba quando ninguém fica de pé', () => {
-    // A Curta inteira (10 ondas), como o card: os bots não compram portas nem armas e caem entre a onda 4 e a 5.
+    // A Curta inteira (10 ondas), como o card: os bots não compram portas nem armas e caem entre a onda 5 e a 8 (Z1;
+    // antes da rampa das ondas, entre a 4 e a 5).
     // M12 (fase 7b): as sementes 1, 3 e 4 (eram 1 a 3). Quem acaba primeiro, os bobos ou o gerador, é a variância da
     // partida: em 8 sementes, antes da 7b o gerador caiu em 0 (sobrou de 823 a 3.151); só com o nascido olhando para o
     // lado aberto, em 2 (3 e 7); com o cerco dos zumbis também, em 2 (1 e 8); com o zumbi que não freia atrás de quem
     // recua (revisão), em 1 (a 1); na junção com a 7a, em 2 (2 e 7; sobrou de 1.243 a 2.978 nas outras). M13 (fase 5):
     // com o golpe que não cruza parede e o empurrão de quem levanta, em 4 (1, 2, 4 e 6; sobrou de 1.393 a 2.962 nas
-    // outras): as sementes 3, 5 e 7.
+    // outras): as sementes 3, 5 e 7. Z1 (19/12/2026): com as ondas em rampa (menos zumbis no começo, a vida mais baixa,
+    // o teto de vivos), os bobos duram mais e o gerador cai mais: em 12 sementes, em 4 (1, 3, 7 e 10; sobrou de 303 a
+    // 3.142 nas outras, que acabam nas ondas 5 a 8): as sementes 2, 4 e 5.
     let revives = 0;
-    for (const seed of [3, 5, 7]) {
+    for (const seed of [2, 4, 5]) {
       const r = play(withSupport(seed), 0, 900);
       const msg = `semente ${seed}: ${JSON.stringify(r)}`;
       console.log(`[farm fortress] até o fim ${msg}`);

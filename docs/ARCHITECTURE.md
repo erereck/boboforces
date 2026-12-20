@@ -6824,3 +6824,36 @@ de chegada.
 - **Revisão (Opus):** 2 achados altos (o toque de recarregar que comprava e trocava sem querer; a corrida de dois toques
   disparando sozinha), 1 médio (a pausa ligando a corrida) e baixos, corrigidos antes da junção.
 - **Custo:** menu 345,7 → 347,0 KB; primeira partida 960,7 → 963,0 KB. Nenhum golden mudou.
+
+### 25.3 As ondas do Zombies (19/12/2026)
+
+- **O pedido (Erick, #90):** "segunda rodada já tem muito zumbi". No robô das ondas (`local/z1/medir-ondas.ts`: o humano é
+  o cérebro de reserva do sofá, de pistola, que pode "comprar" a SMG e a munição), o jogador sozinho caía na onda 2 em
+  15 de 16 partidas: os 14 zumbis saíam em 8 s (um a cada 0,6 s) e chegavam juntos (14 vivos, 13 no pico a até 6 m).
+- **A rampa** (`sim/src/config/zombie.ts`, `ZOMBIES_MODE`, `waveRamp`, `zombieRampUntil`): vai da 1ª onda até a última
+  da partida, no máximo a 10ª (o Relâmpago acaba na 5ª; a Curta e o Sem fim na 10ª). O total é a conta do GDD × a rampa
+  (de 0,55, pelo quadrado do caminho até 1): na Curta, 6, 8, 10, 13, 17, 21, 26, 31, 38 e 46 zumbis; no Relâmpago, 6,
+  8, 12, 18 e 26 + o chefão. Na última onda da rampa vale a conta do GDD inteira.
+- **A vida** tem a rampa dela (`hpRamp`, de 0,1, pelo quadrado do caminho): 100, 107, 117, 136, 167, 213, 280, 371, 489
+  e 640. A 2ª onda fica abaixo de 110 (pistola: 5 tiros no tronco ou 3 na cabeça; faca: 2 golpes).
+- **O ritmo** (`zombieSpawnIntervalS`): de 2 s a 0,6 s em linha reta dentro da rampa; depois, os 0,6 s de antes.
+- **O teto de vivos** (`zombieMaxAlive`, no diretor `systems/zombies.ts`): de 4 a 22 dentro da rampa (sozinho), depois +6
+  por onda até o pool (40 na 13ª, 60 na 17ª), tudo × os humanos (+50% por humano a mais) e a quantidade; quem passa do
+  teto espera um cair.
+- **A pistola no Zombies:** o humano (fora da Horda) nasce e enche com 96 de reserva (`ZOMBIE_SHOP.pistolReserve`; antes
+  36, que acabavam na onda 2). Os bots não gastam reserva.
+- **O abate na rampa:** o bônus do abate de zumbi é a base ÷ a rampa da contagem, em dezenas (`zombieKillBonus`: 110, 110,
+  100, 100, 90, 90, 80, 70, 70 e 60): a onda menor paga em abates quase o mesmo que a do GDD (o chefão da 5ª continua
+  com 3000 × humanos, #78).
+- **A Horda Armada** conta como antes (`hordeInWave` sem a rampa).
+- **Os benches:** `SimConfig.zombieRamp` / `LocalDriverConfig.zombieRamp` = `false` devolve as ondas de antes, para medir
+  com o pool cheio (o `bench-rede` e o bench da cena passam).
+- **As medidas** (Base Abandonada, sementes 1–8, `local/z1/tabela.md`; a partida acaba em média na onda): sozinho de
+  pistola (bot Normal) 2,0 → 3,1, passando a 2ª em 8 de 8 (antes 0 de 8); sozinho comprando a SMG 2,6 → 5,1; sozinho
+  com 3 bots de apoio (o card) 4,6 → 7,3; 4 bots Normal na Curta 5,0 → 6,5; Fortaleza na Fazenda 4,9 → 7,1 (o gerador
+  cai em 5 de 8); Horda 4,5 → 4,5. A onda 5 (o primeiro chefão, os primeiros que correm) é o primeiro teste de verdade.
+- **Revisão (Opus):** nenhum achado alto; os médios (a vida da onda 2 acima dos pontos de quebra da pistola, o
+  Relâmpago preso na rampa, o teto baixo depois da 10ª no PC, o bench) e baixos (a Horda, a economia) corrigidos antes da
+  junção.
+- **Os goldens:** Zombies `a99a8f21`, Posto `fbe32a3d`, Fortress `f33a52e6`, Fortress na Fazenda `86f8bc1b`, Horda
+  `f8a7f0f2` (o de antes); os outros 16 não mudaram. O caído da Fortaleza na Fazenda usa as sementes 2, 4 e 5.

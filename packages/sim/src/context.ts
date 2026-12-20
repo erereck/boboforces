@@ -324,7 +324,6 @@ export interface ZombieModeRules {
   readonly economy: number;
   readonly firstWaveTicks: number;
   readonly intermissionTicks: number;
-  readonly spawnIntervalTicks: number;
   /** M6 (fase 6b): o intervalo entre dois soldados da Horda armada. */
   readonly hordeSpawnTicks: number;
   /** M3 (fase 2c): caído e reviver em ticks, e o "levanta sozinho" da partida (-1 = sem limite). */
@@ -332,6 +331,11 @@ export interface ZombieModeRules {
   readonly reviveTicks: number;
   readonly selfReviveTicks: number;
   readonly selfRevives: number;
+  /**
+   * Z1: a última onda da rampa (`zombieRampUntil`: a da partida, no máximo 10); 0 = sem a rampa nem o teto de vivos
+   * (`SimConfig.zombieRamp: false`, os benches: as ondas de antes).
+   */
+  readonly rampUntil: number;
   /** M3 (fase 3b): especiais e chefões ligados. */
   readonly specials: boolean;
   readonly bosses: boolean;

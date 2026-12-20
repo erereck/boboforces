@@ -19,6 +19,7 @@ import {
   PERK,
   ZOMBIE_PERKS,
   ZOMBIE_DROPS,
+  zombieKillBonus,
 } from '../config/zombie.ts';
 import { BOT_CONTROLLER_BASE, MAX_TEAMS, RECENT_ATTACKERS, secondsToTicks } from '../constants.ts';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
@@ -37,7 +38,7 @@ import {
   weaponDef,
   weaponMaskBit,
 } from '../config/weapons.ts';
-import { dropAmmoBox, dropZombieDrop } from './pickups.ts';
+import { dropAmmoBox, dropZombieDrop, fullReserve } from './pickups.ts';
 import { explode, launchProjectile } from './projectiles.ts';
 import {
   HIT_PARTS,
@@ -458,7 +459,8 @@ function kill(
         : headshot
           ? ZOMBIE_POINTS.headshotKill
           : ZOMBIE_POINTS.kill;
-    award(ctx, killer, bonus);
+    // Z1: dentro da rampa das ondas, o abate de zumbi vale mais (a onda menor paga o mesmo); o soldado da Horda, não.
+    award(ctx, killer, zombie ? zombieKillBonus(bonus, ctx.waves.wave, ctx.zombieRules.rampUntil) : bonus);
   }
   if (killer !== NULL_ENTITY && s.isCurrent(killer)) {
     const k = killer & 0xffff;
@@ -1003,7 +1005,8 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
     const def = weaponDef(code);
     s.loadout[k + slot] = code;
     s.slotClip[k + slot] = def ? def.clipSize : 0;
-    s.slotReserve[k + slot] = def ? def.reserve : 0;
+    // Z1: a pistola do humano no Zombies nasce com mais reserva (`fullReserve`).
+    s.slotReserve[k + slot] = def ? fullReserve(ctx, e, code, def.reserve) : 0;
     if (first < 0 && def !== null) first = slot;
   }
   s.slot[e] = first < 0 ? 0 : first;

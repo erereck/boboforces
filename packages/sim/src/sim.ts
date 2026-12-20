@@ -41,6 +41,7 @@ import {
   ZOMBIES_MODE,
   ZOMBIE_DROPS,
   HORDE,
+  zombieRampUntil,
 } from './config/zombie.ts';
 import {
   MAX_CONTROLLERS_WITH_ZOMBIES,
@@ -229,6 +230,12 @@ export interface SimConfig {
   readonly countdownS?: number;
   /** M3 (fase 4d): chance de drop por zumbi abatido no Bobo Zombies (padrão `ZOMBIE_DROPS.chance`; testes e robô). */
   readonly dropChance?: number;
+  /**
+   * Z1 (19/12/2026): `false` = as ondas de zumbis como antes do Z1: a conta do GDD sem a rampa do começo (a vida
+   * também), um zumbi a cada 0,6 s desde a 1ª onda e sem o teto de vivos (só o pool). Padrão `true`. É para o bench do Zombies, que mede
+   * com o pool cheio (com a rampa, a quantidade 3 dele põe 12 a 18 vivos nas ondas 1 e 2, não os 40 do `PERF.md`).
+   */
+  readonly zombieRamp?: boolean;
   /**
    * M9 (fase 4): as Ferramentas do Dono (`systems/owner.ts`): a reserva de bots dormentes e os comandos
    * (`Sim.command`). Ausente = sem elas (nada muda). Só nos modos de respawn livre (`ownerAllowed`; a sim recusa os
@@ -775,12 +782,12 @@ export function createSim(config: SimConfig): Sim {
       economy: recipe.zombies?.economy ?? ZOMBIES_DEFAULTS.economy,
       firstWaveTicks: Math.max(1, secondsToTicks(ZOMBIES_MODE.firstWaveS, hz)),
       intermissionTicks: Math.max(1, secondsToTicks(ZOMBIES_MODE.intermissionS, hz)),
-      spawnIntervalTicks: Math.max(1, secondsToTicks(ZOMBIES_MODE.spawnIntervalS, hz)),
       hordeSpawnTicks: Math.max(1, secondsToTicks(HORDE.spawnIntervalS, hz)),
       bleedTicks: Math.max(1, secondsToTicks(ZOMBIES_DOWN.bleedS, hz)),
       reviveTicks: Math.max(1, secondsToTicks(ZOMBIES_DOWN.reviveS, hz)),
       selfReviveTicks: Math.max(1, secondsToTicks(ZOMBIES_DOWN.selfReviveS, hz)),
       selfRevives: recipe.zombies?.selfRevives ?? ZOMBIES_DEFAULTS.selfRevives,
+      rampUntil: zombieRampUntil(recipe.zombies?.waves ?? ZOMBIES_DEFAULTS.waves, config.zombieRamp ?? true),
       specials: recipe.zombies?.specials ?? ZOMBIES_DEFAULTS.specials,
       bosses: recipe.zombies?.bosses ?? ZOMBIES_DEFAULTS.bosses,
     },

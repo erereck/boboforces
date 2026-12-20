@@ -52,3 +52,32 @@ describe('LocalDriver: as Ferramentas do Dono', () => {
     plain.dispose();
   });
 });
+
+describe('LocalDriver: as ondas do Zombies (Z1)', () => {
+  it('o `zombieRamp: false` dos benches chega à sim: a 1ª onda volta a ter 10 zumbis (com a rampa, 6)', () => {
+    const zombies: MatchRecipe = {
+      format: MATCH_RECIPE_FORMAT,
+      mode: 'zombies',
+      map: 'test',
+      seed: 3,
+      teams: [{ bots: [{ ref: builtinBotRef('normal'), count: 1 }] }],
+    };
+    const firstWave = (zombieRamp?: boolean): number => {
+      const driver = createLocalDriver({
+        recipe: zombies,
+        map: buildTestArena(),
+        humans: 0,
+        writeHumanFrame: () => {},
+        zombies: 4,
+        ...(zombieRamp !== undefined ? { zombieRamp } : {}),
+      });
+      const v = driver.sim.view();
+      for (let i = 0; i < 20 * 60 && v.match.zombieWave === 0; i++) driver.update(1 / 60);
+      const left = v.match.zombiesLeft;
+      driver.dispose();
+      return left;
+    };
+    expect(firstWave()).toBe(6);
+    expect(firstWave(false)).toBe(10);
+  });
+});

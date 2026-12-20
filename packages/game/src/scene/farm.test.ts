@@ -20,7 +20,7 @@ import {
   type NavGrid,
   type NavGridImpl,
 } from '@boboforces/nav';
-import { ENTITY_FLAG, ENTITY_KIND, type SimMap, type SpawnPoint } from '@boboforces/sim';
+import { ENTITY_FLAG, ENTITY_KIND, zombiesInWave, type SimMap, type SpawnPoint } from '@boboforces/sim';
 import { isCellSolid, parseBlockDefs } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 // O passe de pulos do `mapc` (só no teste: as ferramentas não entram no jogo).
@@ -178,7 +178,12 @@ describe('a Fazenda à noite (M10, fase 5)', () => {
     console.log(`[farm] ${msg}`);
     expect(v.match.zombieWave, msg).toBeGreaterThanOrEqual(4);
     expect(tears, msg).toBeGreaterThan(10);
-    expect(kills, msg).toBeGreaterThan(40);
+    // Z1: as ondas 1 a 4 limpas (a 5ª abriu) são todos os zumbis delas abatidos: 6 + 8 + 10 + 13 = 37 com a rampa
+    // (antes 10 + 14 + 18 + 22 = 64, e a conta pedia mais de 40).
+    let first4 = 0;
+    for (let w = 1; w <= 4; w++) first4 += zombiesInWave(w, 0, 1);
+    if (v.match.zombieWave >= 5) expect(kills, msg).toBeGreaterThanOrEqual(first4);
+    expect(kills, msg).toBeGreaterThan(30);
     expect(unstucks, msg).toBeLessThanOrEqual(6);
     match.dispose();
   }, 120_000);

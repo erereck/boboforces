@@ -173,7 +173,8 @@ function runCase(c: Case): CaseResult {
     humans: teams.length,
     writeHumanFrame: play,
     now,
-    ...(c.zombies > 0 ? { zombies: c.zombies } : {}),
+    // Z1: as ondas de antes da rampa (sem o teto de vivos), para o pool encher como nas medidas de antes.
+    ...(c.zombies > 0 ? { zombies: c.zombies, zombieRamp: false } : {}),
   };
   // A rede do host: o relógio em volta do que o link faz no quadro (receber e montar/mandar os snapshots).
   let netMs = 0;

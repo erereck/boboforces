@@ -742,9 +742,13 @@ Estilo CoD Zombies, com **bobos-zumbi cartoon**: mesmo estilo dos bobos, curvado
   - **Caixa Misteriosa:** 950, arma aleatória, que pode incluir a arma maravilha. Muda de lugar entre 3 posições.
   - **Vantagens** (vida 150, recarga rápida, reviver rápido): 1500–3000. Nomes provisórios em inglês bobo: Chonky Cola, Speedy Soda, Buddy Brew [PADRÃO].
 - **Ondas:**
-  - Total de zumbis = (6 + 4 × onda) × (1 + 0,5 × (humanos − 1)).
-  - Simultâneos: limitados pelo teto da plataforma (6.11).
-  - HP do zumbi: 100 na onda 1, +60 por onda até a 10, depois ×1,1 por onda.
+  - Total de zumbis = (6 + 4 × onda) × (1 + 0,5 × (humanos − 1)), vezes uma rampa nas primeiras ondas (decisão menor
+    revisável, #90; `ARCHITECTURE.md` §25.3): de 0,55 na 1ª até 1 na última onda da partida (no máximo a 10ª). Na Curta,
+    sozinho: 6, 8, 10, 13, 17… e 46 na 10ª.
+  - Simultâneos: um teto que cresce com a onda (4 + 2 por onda dentro da rampa, +6 por onda depois, sempre × os humanos),
+    limitado pelo teto da plataforma (6.11). Um zumbi novo a cada 2 s na 1ª onda, até 0,6 s no fim da rampa.
+  - HP do zumbi: 100 na onda 1, subindo pela rampa da vida até os 640 da 10ª (107 na 2ª, 167 na 5ª), depois ×1,1 por
+    onda.
   - Velocidade: andando até a onda 4, misto da 5 à 9, correndo da 10 em diante.
 - **Especiais** (nomes [PADRÃO]):
   - Sprinter: rápido, pouco HP.

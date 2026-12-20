@@ -1,12 +1,12 @@
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { BLOCK_FLAG, createRayHit, raycastGrid } from '@boboforces/world';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
-import { weaponDef } from '../config/weapons.ts';
+import { WEAPON_CODE, weaponDef } from '../config/weapons.ts';
 import type { SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND } from '../entity.ts';
 import { PICKUP_KIND } from '../view.ts';
-import { ZOMBIE_BARRICADES, ZOMBIE_DROPS } from '../config/zombie.ts';
-import { secondsToTicks } from '../constants.ts';
+import { ZOMBIE_BARRICADES, ZOMBIE_DROPS, ZOMBIE_SHOP } from '../config/zombie.ts';
+import { BOT_CONTROLLER_BASE, secondsToTicks } from '../constants.ts';
 import { NULL_ENTITY } from '../entity.ts';
 import { isHorde, PART_TORSO, WEAPON_NUKE } from '../context.ts';
 import { FIGURE_BONE } from '@boboforces/format';
@@ -176,6 +176,16 @@ export function refill(ctx: SimContext, e: number): boolean {
   return changed;
 }
 
+/**
+ * Z1: a reserva cheia da arma `code` de `e` (`reserve` = a da tabela): a pistola do humano no Bobo Zombies, fora da
+ * Horda Armada, tem `ZOMBIE_SHOP.pistolReserve` (o nascer e a munição cheia do drop). Os bots de apoio não gastam
+ * reserva no Zombies: ficam com a da tabela (o golden não muda).
+ */
+export function fullReserve(ctx: SimContext, e: number, code: number, reserve: number): number {
+  const zombiesHuman = ctx.zombiesMode && !ctx.zombieArmed && ctx.s.controller[e]! < BOT_CONTROLLER_BASE;
+  return zombiesHuman && code === WEAPON_CODE.pistol ? ZOMBIE_SHOP.pistolReserve : reserve;
+}
+
 /** M3 (fase 4d): o efeito do drop `kind` que `e` pegou. */
 function applyDrop(ctx: SimContext, e: number, kind: number): void {
   const s = ctx.s;
@@ -191,7 +201,7 @@ function applyDrop(ctx: SimContext, e: number, kind: number): void {
         const def = weaponDef(s.loadout[k]!);
         if (def === null) continue;
         s.slotClip[k] = def.clipSize;
-        s.slotReserve[k] = def.reserve;
+        s.slotReserve[k] = fullReserve(ctx, b, s.loadout[k]!, def.reserve);
       }
     }
   } else if (kind === PICKUP_KIND.nuke) {

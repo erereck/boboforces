@@ -1,10 +1,25 @@
 import { MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
-import { BUTTON, quantizeAxis } from '@boboforces/input';
+import { BUTTON, quantizeAxis, WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { BitReader, BitWriter, yawToU16 } from '@boboforces/shared';
 import { BLOCK_FLAG, cellCenter, createBlockRegistry, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
-import { runnerChance, ZOMBIE_TYPE, ZOMBIES_MODE, zombiesInWave, zombieWaveHp } from './config/zombie.ts';
-import { SIM_HZ, ZOMBIE_CONTROLLER_BASE } from './constants.ts';
+import { WEAPON_CODE, weaponDef } from './config/weapons.ts';
+import {
+  hordeInWave,
+  runnerChance,
+  waveRamp,
+  ZOMBIE_POINTS,
+  ZOMBIE_SHOP,
+  ZOMBIE_TYPE,
+  ZOMBIES_MODE,
+  zombieKillBonus,
+  zombieMaxAlive,
+  zombieRampUntil,
+  zombieSpawnIntervalS,
+  zombiesInWave,
+  zombieWaveHp,
+} from './config/zombie.ts';
+import { BOT_CONTROLLER_BASE, SIM_HZ, ZOMBIE_CONTROLLER_BASE } from './constants.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from './entity.ts';
 import type { DownEvent, SimEvent, WaveEvent } from './events.ts';
 import { createInputFrames } from './loop.ts';
@@ -85,19 +100,92 @@ const human: SpawnPoint = { x: cellCenter(20), y: FLOOR, z: 27, yaw: 0, team: 0 
 
 describe('Bobo Zombies: as fórmulas (GDD §4.1.5)', () => {
   it('quantidade, vida e quem corre por onda', () => {
-    expect(zombiesInWave(1, 1, 1)).toBe(10);
-    expect(zombiesInWave(10, 1, 1)).toBe(46);
+    // Z1: a rampa do começo (sozinho: 6, 8, 10, 13, 17…); da 10ª em diante, a conta do GDD inteira.
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((w) => zombiesInWave(w, 1, 1))).toEqual([
+      6, 8, 10, 13, 17, 21, 26, 31, 38, 46,
+    ]);
+    expect(zombiesInWave(11, 1, 1)).toBe(50);
     // 4 humanos: × 2,5.
-    expect(zombiesInWave(1, 4, 1)).toBe(25);
-    expect(zombiesInWave(2, 1, 0.5)).toBe(7);
-    expect(zombieWaveHp(1, 1)).toBe(100);
-    expect(zombieWaveHp(10, 1)).toBe(640);
+    expect(zombiesInWave(1, 4, 1)).toBe(14);
+    expect(zombiesInWave(10, 4, 1)).toBe(115);
+    expect(zombiesInWave(2, 1, 0.5)).toBe(4);
+    // Z1: a vida tem a rampa dela, mais baixa (100, 107, 117…); da 10ª em diante, como antes.
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((w) => zombieWaveHp(w, 1))).toEqual([
+      100, 107, 117, 136, 167, 213, 280, 371, 489, 640,
+    ]);
     expect(zombieWaveHp(11, 1)).toBe(704);
     expect(zombieWaveHp(1, 2)).toBe(200);
     expect(runnerChance(4)).toBe(0);
     expect(runnerChance(5)).toBeCloseTo(1 / 6, 9);
     expect(runnerChance(9)).toBeCloseTo(5 / 6, 9);
     expect(runnerChance(10)).toBe(1);
+  });
+
+  it('Z1: a vida da 2ª onda não passa dos pontos de quebra da pistola (5 no tronco, 3 na cabeça) e da faca (2)', () => {
+    const pistol = weaponDef(WEAPON_CODE.pistol)!.damage;
+    const knife = weaponDef(WEAPON_CODE.knife)!.damage;
+    for (const until of [zombieRampUntil(10), zombieRampUntil(5), zombieRampUntil(0)]) {
+      const hp = zombieWaveHp(2, 1, until);
+      expect(hp, `rampa até a ${until}`).toBeLessThanOrEqual(110);
+      expect(Math.ceil(hp / pistol)).toBe(5);
+      expect(Math.ceil(hp / (pistol * 1.5))).toBe(3);
+      expect(Math.ceil(hp / knife)).toBe(2);
+    }
+  });
+
+  it('Z1: a rampa acaba na última onda da partida (o Relâmpago na 5ª, a Curta e o Sem fim na 10ª)', () => {
+    expect(zombieRampUntil(10)).toBe(10);
+    expect(zombieRampUntil(0)).toBe(10);
+    expect(zombieRampUntil(5)).toBe(5);
+    expect(zombieRampUntil(10, false)).toBe(0);
+    expect(waveRamp(1)).toBeCloseTo(ZOMBIES_MODE.rampStart, 9);
+    expect(waveRamp(ZOMBIES_MODE.rampUntil)).toBe(1);
+    expect(waveRamp(20)).toBe(1);
+    for (let w = 1; w < ZOMBIES_MODE.rampUntil; w++) expect(waveRamp(w + 1)).toBeGreaterThan(waveRamp(w));
+    // O Relâmpago: 6, 8, 12, 18 e 26 (+ o chefão), com a vida do GDD na última (340).
+    expect([1, 2, 3, 4, 5].map((w) => zombiesInWave(w, 1, 1, 5))).toEqual([6, 8, 12, 18, 26]);
+    expect(zombieWaveHp(5, 1, 5)).toBe(340);
+    expect(zombieSpawnIntervalS(5, 5)).toBe(ZOMBIES_MODE.spawnMinS);
+    // O ritmo: de 2 s na 1ª, em linha reta, até os 0,6 s de antes na última onda da rampa e dali em diante.
+    expect(zombieSpawnIntervalS(1)).toBe(2);
+    expect(zombieSpawnIntervalS(2)).toBeCloseTo(2 - 1.4 / 9, 9);
+    expect(zombieSpawnIntervalS(10)).toBe(0.6);
+    expect(zombieSpawnIntervalS(30)).toBe(0.6);
+  });
+
+  it('Z1: o teto de vivos sobe até 22 na rampa e 6 por onda depois, até o pool; × os humanos e a quantidade', () => {
+    expect([1, 2, 5, 10, 11, 12, 13, 16].map((w) => zombieMaxAlive(w, 1, 1))).toEqual([4, 6, 12, 22, 28, 34, 40, 58]);
+    // O pool do pcSplit (40) na 13ª e o do PC (60) na 17ª, sem saltar de 22 para 60.
+    for (let w = 11; w <= 30; w++) expect(zombieMaxAlive(w, 1, 1) - zombieMaxAlive(w - 1, 1, 1)).toBe(6);
+    // No Relâmpago, 4 até 22 na 5ª.
+    expect([1, 3, 5].map((w) => zombieMaxAlive(w, 1, 1, 5))).toEqual([4, 13, 22]);
+    expect(zombieMaxAlive(1, 2, 1)).toBe(6);
+    expect(zombieMaxAlive(1, 4, 1)).toBe(10);
+    expect(zombieMaxAlive(1, 1, 0.5)).toBe(2);
+    expect(zombieMaxAlive(1, 1, 3)).toBe(12);
+    // Sem humanos (o robô e o golden: só bots de apoio), a conta é a de um.
+    expect(zombieMaxAlive(3, 0, 1)).toBe(zombieMaxAlive(3, 1, 1));
+  });
+
+  it('Z1: o abate de zumbi vale mais dentro da rampa (a onda menor paga o mesmo em abates)', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((w) => zombieKillBonus(ZOMBIE_POINTS.kill, w))).toEqual([
+      110, 110, 100, 100, 90, 90, 80, 70, 70, 60,
+    ]);
+    expect(zombieKillBonus(ZOMBIE_POINTS.kill, 12)).toBe(ZOMBIE_POINTS.kill);
+    expect(zombieKillBonus(ZOMBIE_POINTS.kill, 1, 0)).toBe(ZOMBIE_POINTS.kill);
+    // Sozinho, as ondas 1 a 5 pagam em abates quase o mesmo que as da conta do GDD.
+    let ramp = 0;
+    let gdd = 0;
+    for (let w = 1; w <= 5; w++) {
+      ramp += zombiesInWave(w, 1, 1) * zombieKillBonus(ZOMBIE_POINTS.kill, w);
+      gdd += zombiesInWave(w, 1, 1, 0) * ZOMBIE_POINTS.kill;
+    }
+    expect(ramp / gdd).toBeGreaterThan(0.95);
+    expect(ramp / gdd).toBeLessThan(1.1);
+  });
+
+  it('Z1: a Horda Armada conta como antes, sem a rampa dos zumbis', () => {
+    expect([1, 2, 3, 4, 5].map((w) => hordeInWave(w, 1, 1))).toEqual([5, 7, 9, 11, 13]);
   });
 });
 
@@ -139,18 +227,58 @@ describe('Bobo Zombies: o diretor de ondas (M3, fase 2a)', () => {
     expect(starts).toEqual([1]);
     expect(v.match.zombieWave).toBe(1);
     expect(v.match.zombieRestTicks).toBe(-1);
+    expect(v.match.zombiesLeft).toBe(6);
+    const inPlay = (): number => {
+      let up = 0;
+      for (let e = 0; e < v.count; e++) {
+        if (v.kind[e] !== ENTITY_KIND.zombie || (v.flags[e]! & ENTITY_FLAG.dead) !== 0) continue;
+        up++;
+        expect(v.health[e]).toBe(100);
+      }
+      return up;
+    };
+    // Z1: 1 zumbi a cada 2 s na 1ª onda: 3 s depois, 2 soltos, com a vida da onda 1, andando.
+    run(sim, 3 * SIM_HZ);
+    expect(inPlay()).toBe(2);
+    // Z1: com ninguém caindo, o teto de vivos da 1ª onda (4) segura os outros 2 (o pool tem 6).
+    run(sim, 12 * SIM_HZ);
+    expect(inPlay()).toBe(zombieMaxAlive(1, 1, 1));
+    expect(v.match.zombiesLeft).toBe(6);
+  });
+
+  it('Z1: no Zombies, a pistola do humano nasce com `ZOMBIE_SHOP.pistolReserve` (o bot e a Horda Armada, a da tabela)', () => {
+    const far: SpawnPoint = { x: cellCenter(20), y: FLOOR, z: 5, yaw: Math.PI, team: -1 };
+    const pistolReserve = (recipe: MatchRecipe, controller: number): number => {
+      const sim = createSim({ recipe, map: map([human, far, human]), humans: 1, zombies: 1 });
+      const e = sim.controllerEntity(controller) & 0xffff;
+      return sim.view().slotReserve[e * WEAPON_SLOT_COUNT + 1]!;
+    };
+    const withBot: MatchRecipe = {
+      ...zombies(),
+      teams: [{ humans: 'all', bots: [{ ref: 'builtin:normal-bob', count: 1 }] }],
+    };
+    expect(pistolReserve(withBot, 0)).toBe(ZOMBIE_SHOP.pistolReserve);
+    expect(pistolReserve(withBot, BOT_CONTROLLER_BASE)).toBe(weaponDef(WEAPON_CODE.pistol)!.reserve);
+    const armed: MatchRecipe = { ...zombies({ variant: 'armed' }), teams: [{ humans: 'all', bots: [] }, { bots: [] }] };
+    expect(pistolReserve(armed, 0)).toBe(weaponDef(WEAPON_CODE.pistol)!.reserve);
+  });
+
+  it('Z1: sem a rampa (`zombieRamp: false`, o bench), as ondas de antes: 10 na 1ª, 1 a cada 0,6 s, só o pool segura', () => {
+    const none = zombieRampUntil(10, false);
+    expect(zombiesInWave(1, 1, 1, none)).toBe(10);
+    expect(zombiesInWave(2, 1, 1, none)).toBe(14);
+    expect(zombieWaveHp(2, 1, none)).toBe(160);
+    expect(zombieSpawnIntervalS(1, none)).toBe(0.6);
+    const far: SpawnPoint = { x: cellCenter(20), y: FLOOR, z: 5, yaw: Math.PI, team: -1 };
+    const sim = createSim({ recipe: zombies(), map: map([human, far]), humans: 1, zombies: 8, zombieRamp: false });
+    const v = sim.view();
+    run(sim, ZOMBIES_MODE.firstWaveS * SIM_HZ + 2 + 6 * SIM_HZ);
     expect(v.match.zombiesLeft).toBe(10);
-    // 2 s depois: ~4 soltos, com a vida da onda 1, andando.
-    run(sim, 2 * SIM_HZ);
     let up = 0;
     for (let e = 0; e < v.count; e++) {
-      if (v.kind[e] !== ENTITY_KIND.zombie || (v.flags[e]! & ENTITY_FLAG.dead) !== 0) continue;
-      up++;
-      expect(v.health[e]).toBe(100);
+      if (v.kind[e] === ENTITY_KIND.zombie && (v.flags[e]! & ENTITY_FLAG.dead) === 0) up++;
     }
-    expect(up).toBeGreaterThanOrEqual(3);
-    expect(up).toBeLessThanOrEqual(4);
-    expect(v.match.zombiesLeft).toBe(10);
+    expect(up).toBe(8);
   });
 
   it('vitória: zumbis que caem no vazio limpam as 5 ondas do Relâmpago', () => {
@@ -348,10 +476,14 @@ describe('Bobo Zombies: pontos (M3, fase 2b)', () => {
     return { points: sim.view().points[me & 0xffff]!, hits, kills, heads };
   }
 
-  it('começa com 500; acerto 10, abate 60 (na cabeça 100); a economia multiplica', () => {
+  it('começa com 500; acerto 10, abate 60 (na cabeça 100, os dois × a rampa da onda); a economia multiplica', () => {
     const one = shoot(1);
     expect(one.kills).toBeGreaterThan(0);
-    expect(one.points).toBe(500 + 10 * one.hits + 60 * (one.kills - one.heads) + 100 * one.heads);
+    // Z1: os abates são todos da 1ª onda, onde o bônus passa pela rampa (60 → 110, na cabeça 100 → 180).
+    const kill = zombieKillBonus(ZOMBIE_POINTS.kill, 1);
+    const head = zombieKillBonus(ZOMBIE_POINTS.headshotKill, 1);
+    expect([kill, head]).toEqual([110, 180]);
+    expect(one.points).toBe(500 + 10 * one.hits + kill * (one.kills - one.heads) + head * one.heads);
     const two = shoot(2);
     expect(two.hits).toBe(one.hits);
     expect(two.points - 500).toBe(2 * (one.points - 500));

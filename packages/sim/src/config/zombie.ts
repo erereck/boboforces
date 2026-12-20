@@ -54,21 +54,59 @@ export const MOVEMENT_ZOMBIE: MovementProfile = {
 
 /**
  * M3 (fase 2a): o Bobo Zombies (GDD §4.1.5; gameplay.md "Bobo Zombies"). As fórmulas das ondas e os tempos do diretor.
- * Os números da onda vêm do GDD; o intervalo e o ritmo de soltar zumbis são escolhas minhas (revisáveis).
+ * Z1 (19/12/2026): as ondas começam numa rampa ("segunda rodada já tem muito zumbi"; no robô das ondas,
+ * `local/z1/medir-ondas.ts`, o jogador sozinho de pistola caía na 2ª onda em 15 de 16 partidas: os 14 zumbis saíam em
+ * 8 s e chegavam juntos). A regra: a rampa vai da 1ª onda até a última da partida, no máximo a `rampUntil` (o
+ * Relâmpago acaba na 5ª, a Curta e o Sem fim na 10ª; `zombieRampUntil`). Nela, o total da onda (`waveRamp`) e a
+ * subida da vida (`hpRamp`) valem só uma parte da conta do GDD, os zumbis saem de 2 s em 2 s até 0,6 s e o teto de
+ * vivos ao mesmo tempo vai de 4 a 22 (sozinho). Na última onda da rampa, a conta do GDD inteira (o total, a vida e o
+ * ritmo de antes); depois dela, o GDD (vida × 1,1 por onda) e o teto subindo 6 por onda até o pool do aparelho. O
+ * intervalo entre as ondas, a rampa e o teto são escolhas minhas (revisáveis); a conta das ondas e da vida é a do GDD.
  */
 export const ZOMBIES_MODE = {
   /** Antes da 1ª onda (depois da contagem) e entre as ondas, s. */
   firstWaveS: 5,
   intermissionS: 10,
-  /** Um zumbi novo a cada tanto, s (enquanto a onda ainda tem zumbis para soltar e há lugar no pool). */
-  spawnIntervalS: 0.6,
-  /** Total da onda = (base + porOnda × onda) × (1 + porHumano × (humanos − 1)) × quantidade. */
+  /**
+   * Um zumbi novo a cada tanto, s (enquanto a onda ainda tem zumbis para soltar, há lugar no pool e abaixo do teto de
+   * vivos). Z1: `spawnStartS` na 1ª onda, em linha reta até `spawnMinS` (o ritmo de antes) na última onda da rampa e
+   * dali em diante: na Curta, 2, 1,84, 1,69… 0,6 s. 2 s dão tempo de derrubar um zumbi de pistola antes do próximo
+   * chegar (antes, 0,6 s desde a 1ª onda).
+   */
+  spawnStartS: 2,
+  spawnMinS: 0.6,
+  /**
+   * Total da onda = (base + porOnda × onda) × rampa × (1 + porHumano × (humanos − 1)) × quantidade. Z1: a rampa
+   * (`waveRamp`) é `rampStart` na 1ª onda e sobe pelo quadrado do caminho até 1 na última onda da rampa. Sozinho, na
+   * Curta e no Sem fim: 6, 8, 10, 13, 17, 21, 26, 31, 38 e 46 (antes 10, 14, 18…, 46); no Relâmpago, 6, 8, 12, 18 e 26
+   * (a 1ª e a 2ª como no gênero, 6 e 8, crescendo mais da 4ª–5ª).
+   */
   baseCount: 6,
   perWave: 4,
   perExtraHuman: 0.5,
-  /** Vida: base + porOnda × (onda − 1) até a onda `linearUntil`; depois × `growth` por onda. */
+  rampStart: 0.55,
+  /** A última onda da rampa, no máximo (a da partida, se ela acaba antes: `zombieRampUntil`). */
+  rampUntil: 10,
+  /**
+   * Z1: o teto de zumbis vivos ao mesmo tempo (`zombieMaxAlive`), sozinho: de `aliveBase` na 1ª onda, em linha reta,
+   * até `aliveRampEnd` na última onda da rampa; depois, `aliveLatePerWave` a mais por onda. Tudo × (1 + porHumano ×
+   * (humanos − 1)) × quantidade, e o pool do aparelho por cima. Na Curta e no Sem fim, sozinho: 4, 6, 8, 10, 12… 22 na
+   * 10ª, 28, 34, 40 (o pool do `pcSplit`) na 13ª, 58 na 16ª e o pool do PC (60) na 17ª. O que passa do teto espera um cair. Antes, só
+   * o pool (60 no PC): a onda 2 punha os 14 de uma vez.
+   */
+  aliveBase: 4,
+  aliveRampEnd: 22,
+  aliveLatePerWave: 6,
+  /**
+   * Vida: base + porOnda × (onda − 1) × rampa da vida até a onda `linearUntil`; depois × `growth` por onda. Z1: a
+   * rampa da vida (`hpRamp`) é própria, mais baixa que a da contagem: `hpRampStart` na 1ª onda e o quadrado do caminho
+   * até 1 na última da rampa, para as primeiras ondas não passarem dos pontos de quebra da pistola (25 de dano, 37,5
+   * na cabeça) e da faca (55): na Curta, 100, 107, 117, 136, 167, 213, 280, 371, 489 e 640 (a 2ª onda ainda cai com 5
+   * tiros no tronco, 3 na cabeça e 2 facadas; antes 100, 160, 220…, 640); da 10ª em diante, igual.
+   */
   hpBase: 100,
   hpPerWave: 60,
+  hpRampStart: 0.1,
   hpLinearUntil: 10,
   hpGrowth: 1.1,
   /** Andando até a onda `runnersFrom − 1`, misto até `allRunFrom − 1`, todos correndo dali em diante. */
@@ -188,19 +226,96 @@ export const MOVEMENT_ZOMBIE_SLOW: MovementProfile = { ...MOVEMENT_ZOMBIE, walk:
 /** M3 (fase 2a): o zumbi que corre (da onda 5 em diante, e o último de cada onda). Mais rápido que o andar do bobo. */
 export const MOVEMENT_ZOMBIE_RUNNER: MovementProfile = { ...MOVEMENT_ZOMBIE, walk: 5.2, sprint: 5.2, accel: 40 };
 
-/** Quantos zumbis a onda `wave` (1..) solta. */
-export function zombiesInWave(wave: number, humans: number, quantity: number): number {
-  const Z = ZOMBIES_MODE;
-  const base = Z.baseCount + Z.perWave * wave;
-  return Math.max(1, Math.round(base * (1 + Z.perExtraHuman * (Math.max(1, humans) - 1)) * quantity));
+/**
+ * Z1: a última onda da rampa da partida: a última onda dela (o Relâmpago, 5), no máximo a `rampUntil` (a Curta e o Sem
+ * fim, 10); 0 = sem a rampa (`SimConfig.zombieRamp: false`, os benches: as ondas de antes do Z1).
+ */
+export function zombieRampUntil(waves: number, ramp = true): number {
+  if (!ramp) return 0;
+  return waves > 0 ? Math.min(ZOMBIES_MODE.rampUntil, waves) : ZOMBIES_MODE.rampUntil;
 }
 
-/** Vida dos zumbis da onda `wave` (1..), com o multiplicador da partida. */
-export function zombieWaveHp(wave: number, hpMul: number): number {
+/** Z1: onde a onda `wave` está na rampa que acaba na `until`: 0 na 1ª, 1 na `until` e depois (sem rampa, 1). */
+function rampPos(wave: number, until: number): number {
+  if (until <= 1 || wave >= until) return 1;
+  return (Math.max(1, wave) - 1) / (until - 1);
+}
+
+/**
+ * Z1: a rampa da contagem (0..1): `rampStart` na 1ª onda, subindo pelo quadrado do caminho até 1 na `until` (e 1 dali
+ * em diante). O quadrado deixa as primeiras ondas perto umas das outras e acelera perto do fim da rampa.
+ */
+export function waveRamp(wave: number, until: number = ZOMBIES_MODE.rampUntil): number {
+  const k = rampPos(wave, until);
+  return ZOMBIES_MODE.rampStart + (1 - ZOMBIES_MODE.rampStart) * k * k;
+}
+
+/** Z1: a rampa da subida da vida (0..1), como a da contagem, mas a partir de `hpRampStart`. */
+export function hpRamp(wave: number, until: number = ZOMBIES_MODE.rampUntil): number {
+  const k = rampPos(wave, until);
+  return ZOMBIES_MODE.hpRampStart + (1 - ZOMBIES_MODE.hpRampStart) * k * k;
+}
+
+/** O multiplicador dos humanos a mais (a contagem e o teto de vivos): 1 sozinho, 1,5 em 2, 2,5 em 4. */
+function humansMul(humans: number): number {
+  return 1 + ZOMBIES_MODE.perExtraHuman * (Math.max(1, humans) - 1);
+}
+
+/** Quantos zumbis a onda `wave` (1..) solta, com a rampa que acaba na `until` (Z1; 0 = sem rampa, a conta do GDD). */
+export function zombiesInWave(
+  wave: number,
+  humans: number,
+  quantity: number,
+  until: number = ZOMBIES_MODE.rampUntil,
+): number {
   const Z = ZOMBIES_MODE;
-  const linear = Z.hpBase + Z.hpPerWave * (Math.min(wave, Z.hpLinearUntil) - 1);
+  const base = (Z.baseCount + Z.perWave * wave) * waveRamp(wave, until);
+  return Math.max(1, Math.round(base * humansMul(humans) * quantity));
+}
+
+/** Vida dos zumbis da onda `wave` (1..), com o multiplicador da partida e a rampa da vida até a `until` (Z1). */
+export function zombieWaveHp(wave: number, hpMul: number, until: number = ZOMBIES_MODE.rampUntil): number {
+  const Z = ZOMBIES_MODE;
+  const w = Math.min(Math.max(1, wave), Z.hpLinearUntil);
+  const linear = Z.hpBase + Z.hpPerWave * (w - 1) * hpRamp(w, until);
   const grown = wave > Z.hpLinearUntil ? linear * Z.hpGrowth ** (wave - Z.hpLinearUntil) : linear;
   return Math.max(1, Math.round(grown * hpMul));
+}
+
+/** Z1: de quanto em quanto tempo (s) a onda `wave` (1..) solta um zumbi (sem a rampa, `until` 0: o ritmo de antes). */
+export function zombieSpawnIntervalS(wave: number, until: number = ZOMBIES_MODE.rampUntil): number {
+  const Z = ZOMBIES_MODE;
+  const k = rampPos(wave, until);
+  return k >= 1 ? Z.spawnMinS : Z.spawnStartS + (Z.spawnMinS - Z.spawnStartS) * k;
+}
+
+/**
+ * Z1: quantos zumbis da onda `wave` (1..) ficam em jogo ao mesmo tempo, no máximo (o pool do aparelho vale por cima;
+ * sem a rampa, `until` 0, não há teto: quem chama não pergunta).
+ */
+export function zombieMaxAlive(
+  wave: number,
+  humans: number,
+  quantity: number,
+  until: number = ZOMBIES_MODE.rampUntil,
+): number {
+  const Z = ZOMBIES_MODE;
+  const end = Math.max(1, until);
+  const solo =
+    wave <= end
+      ? Z.aliveBase + (Z.aliveRampEnd - Z.aliveBase) * rampPos(wave, until)
+      : Z.aliveRampEnd + Z.aliveLatePerWave * (wave - end);
+  return Math.max(1, Math.floor(solo * humansMul(humans) * quantity));
+}
+
+/**
+ * Z1: o bônus do abate de zumbi (`base`: `ZOMBIE_POINTS.kill`, `headshotKill` ou `knifeKill`) na onda `wave`: ÷ a rampa da
+ * contagem, em dezenas. A onda da rampa tem menos zumbis; cada abate vale mais, e a onda paga em abates quase o mesmo
+ * que a do GDD (sozinho até a 5ª, ~5.400 pontos de abate, contra ~5.100 de antes). Na Curta, o abate comum vale 110,
+ * 110, 100, 100, 90, 90, 80, 70, 70 e 60; da última onda da rampa em diante (e sem a rampa), os 60 do GDD.
+ */
+export function zombieKillBonus(base: number, wave: number, until: number = ZOMBIES_MODE.rampUntil): number {
+  return Math.round(base / waveRamp(wave, until) / 10) * 10;
 }
 
 /**
@@ -227,9 +342,12 @@ export const HORDE = {
   grenadesFrom: 3,
 } as const;
 
-/** M6 (fase 6b): quantos soldados a onda `wave` (1..) da Horda armada solta. */
-export function hordeInWave(wave: number, humans: number, quantity: number): number {
-  return Math.max(HORDE.minCount, Math.round(zombiesInWave(wave, humans, quantity) * HORDE.countMul));
+/**
+ * M6 (fase 6b): quantos soldados a onda `wave` (1..) da Horda armada solta. Z1: sem a rampa dos zumbis (`until` 0, o
+ * padrão: a Horda conta como antes do Z1, 5, 7, 9, 11, 13…; a queixa era dos zumbis).
+ */
+export function hordeInWave(wave: number, humans: number, quantity: number, until = 0): number {
+  return Math.max(HORDE.minCount, Math.round(zombiesInWave(wave, humans, quantity, until) * HORDE.countMul));
 }
 
 /** M6 (fase 6b): quantos soldados ficam em jogo ao mesmo tempo na onda `wave` (`pool` = os bots do time 1). */
@@ -288,6 +406,12 @@ export const ZOMBIE_SHOP = {
   wallReachM: 1.5,
   wallSideM: 0.9,
   ammoCostFrac: 0.5,
+  /**
+   * Z1 (19/12/2026): a reserva da pistola do humano no Bobo Zombies (fora da Horda Armada), no nascer e na munição
+   * cheia do drop: a da tabela (36, 3 pentes) não chegava ao fim da 2ª onda (as ondas 1 e 2 pedem 64 tiros no tronco;
+   * no robô, o jogador de pistola ficava 44 s da onda 2 sem bala). 96 = 8 pentes, perto do gênero (8 + 80).
+   */
+  pistolReserve: 96,
 } as const;
 
 /**

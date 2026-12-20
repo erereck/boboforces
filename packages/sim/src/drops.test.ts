@@ -2,9 +2,10 @@ import { MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
 import { BUTTON, quantizeAxis, WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { BLOCK_FLAG, createBlockRegistry, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
-import { weaponDef } from './config/weapons.ts';
-import { ZOMBIE_DROPS, ZOMBIES_MODE } from './config/zombie.ts';
+import { WEAPON_CODE } from './config/weapons.ts';
+import { ZOMBIE_DROPS, ZOMBIE_SHOP, ZOMBIES_MODE } from './config/zombie.ts';
 import { SIM_HZ } from './constants.ts';
+import { ENTITY_FLAG, ENTITY_KIND } from './entity.ts';
 import type { PickupEvent, SimEvent } from './events.ts';
 import { createInputFrames } from './loop.ts';
 import { createSim, type SimMap } from './sim.ts';
@@ -52,9 +53,16 @@ describe('Bobo Zombies: drops (M3, fase 4d)', () => {
     const drops: PickupEvent[] = [];
     const takes: PickupEvent[] = [];
     let kills = 0;
-    // Atira (toques de pistola) no zumbi parado até 6 abates; os drops ficam no chão (o humano não anda).
+    // Atira (toques de pistola) no zumbi parado até 6 abates; os drops ficam no chão (o humano não anda). Z1: só com
+    // um zumbi em jogo (eles saem a cada 2 s na 1ª onda: atirando no vazio, a pistola acabava a reserva antes do 5º).
+    const zombieUp = (): boolean => {
+      for (let e = 0; e < v.count; e++) {
+        if (v.kind[e] === ENTITY_KIND.zombie && (v.flags[e]! & ENTITY_FLAG.dead) === 0) return true;
+      }
+      return false;
+    };
     for (let t = 0; t < (ZOMBIES_MODE.firstWaveS + 40) * SIM_HZ && kills < 6; t++) {
-      f[0]!.buttons = t % 4 === 0 ? BUTTON.fire : t % 120 === 60 ? BUTTON.reload : 0;
+      f[0]!.buttons = t % 4 === 0 && zombieUp() ? BUTTON.fire : t % 120 === 60 ? BUTTON.reload : 0;
       events.length = 0;
       sim.step(f);
       sim.drainEvents(events);
@@ -87,8 +95,10 @@ describe('Bobo Zombies: drops (M3, fase 4d)', () => {
     if (kinds.has(PICKUP_KIND.doublePoints)) expect(v.match.doublePointsTicks).toBeGreaterThan(0);
     if (kinds.has(PICKUP_KIND.instaKill)) expect(v.match.instaKillTicks).toBeGreaterThan(0);
     if (kinds.has(PICKUP_KIND.maxAmmo)) {
+      // Z1: a pistola do humano no Zombies enche até a reserva dela no modo (`ZOMBIE_SHOP.pistolReserve`).
       const k = h * WEAPON_SLOT_COUNT + 1;
-      expect(v.slotReserve[k]).toBe(weaponDef(v.loadout[k]!)!.reserve);
+      expect(v.loadout[k]).toBe(WEAPON_CODE.pistol);
+      expect(v.slotReserve[k]).toBe(ZOMBIE_SHOP.pistolReserve);
     }
   }, 60_000);
 });

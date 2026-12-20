@@ -46,6 +46,8 @@ export interface LocalDriverConfig {
   readonly hz?: number;
   /** M1: zumbis do estresse (`SimConfig.zombies` e o mesmo número no diretor). */
   readonly zombies?: number;
+  /** Z1: `false` = as ondas do Zombies de antes do Z1 (`SimConfig.zombieRamp`): os benches que medem com o pool cheio. */
+  readonly zombieRamp?: boolean;
   /** M1: orçamento da IA do perfil da plataforma (`aiBudgetFor`). */
   readonly budget?: AiBudget;
   /** M1: relógio para medir as fases (F2 e bench); ausente = sem medição. */
@@ -107,6 +109,7 @@ export function createMatchSim(config: LocalDriverConfig): Sim {
     map,
     humans,
     zombies: config.zombies ?? 0,
+    ...(config.zombieRamp !== undefined ? { zombieRamp: config.zombieRamp } : {}),
     ...(config.hz !== undefined ? { hz: config.hz } : {}),
     ...(config.figureTable ? { figureTable: config.figureTable } : {}),
     // M2: bots com a primária sorteada pela semente (`botPrimaries` da IA); o bench fixa a dele.
