@@ -152,6 +152,18 @@ export interface Mixer extends Disposable {
    * solta a camada.
    */
   setMusicLayer(name: string | null, gain?: number, fadeS?: number): boolean;
+  /** M14: a tomada dos laços da partida (`loops.ts`, fora do pedaço do menu). Sem contexto, não existe. */
+  readonly tap?: MixerTap;
+}
+
+/** M14: o que um laço de fora das 24 vozes usa do mixer. */
+export interface MixerTap {
+  /** O som guardado com `name`. */
+  buffer(name: string): AudioBufferLike | undefined;
+  /** A saída dos efeitos (o "duck" deles vale nela). */
+  readonly output: AudioNodeLike;
+  /** A saída mono está ligada? */
+  readonly mono: boolean;
 }
 
 interface Voice {
@@ -192,13 +204,13 @@ type CancelableParam = AudioParamLike & { cancelScheduledValues?: (time: number)
  * Segura o parâmetro no valor de agora, sem as rampas que ainda faltavam (um "duck" novo no meio da volta do outro,
  * a voz roubada de novo antes de entrar). Sem `cancelScheduledValues`, as rampas antigas ficam e as novas vêm depois.
  */
-function holdParam(p: AudioParamLike, now: number): void {
+export function holdParam(p: AudioParamLike, now: number): void {
   const v = p.value;
   (p as CancelableParam).cancelScheduledValues?.(now);
   p.setValueAtTime(v, now);
 }
 
-const stopQuietly = (s: AudioBufferSourceNodeLike, when?: number): void => {
+export const stopQuietly = (s: AudioBufferSourceNodeLike, when?: number): void => {
   try {
     if (when === undefined) s.stop();
     else s.stop(when);
@@ -206,7 +218,7 @@ const stopQuietly = (s: AudioBufferSourceNodeLike, when?: number): void => {
     // já tinha parado
   }
 };
-const disconnectQuietly = (n: AudioNodeLike): void => {
+export const disconnectQuietly = (n: AudioNodeLike): void => {
   try {
     n.disconnect();
   } catch {
@@ -591,6 +603,13 @@ function createLiveMixer(ctx: AudioContextLike): Mixer {
     available: true,
     context: ctx,
     stats,
+    tap: {
+      buffer: (name) => sounds.get(name),
+      output: outputs[1]!,
+      get mono() {
+        return mono;
+      },
+    },
     async decode(name, bytes) {
       // Cópia própria: o decodeAudioData do navegador "desliga" o ArrayBuffer recebido.
       const copy = bytes.slice().buffer as ArrayBuffer;

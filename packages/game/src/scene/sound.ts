@@ -12,8 +12,12 @@
 // (`sound-objectives.ts`); as vinhetas de 3 s e o empate; o mundo abafado na morte e na explosão colada; o pan a 50%
 // com 3–4 no sofá; tiros e explosões até 150 m. As contas pequenas ficam em `sound-feel.ts`.
 import {
+  distanceGain,
   GAME_SYNTH_SOUNDS,
+  M14_SYNTH_RATE,
+  M14_SYNTH_SOUNDS,
   MAX_DISTANCE_M,
+  stereoPan,
   SYNTH_SAMPLE_RATE,
   WIND_RATE,
   type AudioBus,
@@ -46,11 +50,16 @@ import {
   WEAPON_SPIT,
   ZOMBIE_TYPE,
   weaponBase,
-  weaponFamily,
   weaponDef,
 } from '@boboforces/sim';
 import { BLOCK_FLAG, cellBlock, CELLS_PER_METER, createRayHit, raycastGrid } from '@boboforces/world';
-import { SOUND_IDS, SOUND_RANK, SOUNDS, type SoundId } from '../sound-bank.ts';
+import { SOUND_RANK } from '../sound-bank.ts';
+// M14: a partida toca a tabela inteira (a do menu e a das armas novas).
+import {
+  MATCH_SOUND_IDS as SOUND_IDS,
+  MATCH_SOUNDS as SOUNDS,
+  type MatchSoundId as SoundId,
+} from './sound-bank-m14.ts';
 import {
   cyclesAfterShot,
   foleyPitch,
@@ -70,7 +79,19 @@ import {
   whizOut,
   whizPoint,
 } from './sound-feel.ts';
+import { createGunGameSound, type GunGameSound } from './sound-gungame.ts';
+import {
+  arsenalShot,
+  blastGain,
+  blastPitch,
+  createArsenalSound,
+  isM14,
+  meleeSounds,
+  whizzes,
+  type ArsenalSound,
+} from './sound-m14.ts';
 import { createObjectiveSound } from './sound-objectives.ts';
+import { feelM14 } from './view-feel-m14.ts';
 
 /** Números da mixagem da partida (revisáveis; arte-ux §10.4 e GDD §5.10). */
 export const MATCH_SOUND = {
@@ -153,8 +174,8 @@ export const MATCH_SOUND = {
 /** M3 (fase 6d): as 3 vozes dos zumbis comuns. */
 const GROAN_SOUNDS: readonly SoundId[] = ['zumbi-gemido-1', 'zumbi-gemido-2', 'zumbi-gemido-3'];
 
-/** M12 (fase 4, revisão): o ferrolho em ticks da sim. */
-const BOLT_TICKS = Math.round(MATCH_SOUND.boltDelayS * SIM_HZ);
+/** M12 (fase 4, revisão): o ferrolho em ticks da sim. M14: as armas novas dizem o tempo delas. */
+const boltTicks = (weapon: number): number => Math.round((feelM14(weapon)?.boltS ?? MATCH_SOUND.boltDelayS) * SIM_HZ);
 
 /** Família de som do `stepSound` do bloco (arte-ux §10.5: cada material declara a sua). */
 const FAMILY = { concrete: 0, metal: 1, wood: 2, glass: 3, soft: 4, canvas: 5 } as const;
@@ -210,11 +231,8 @@ function shotSounds(weapon: number): readonly [SoundId, SoundId] | null {
       return ['tiro-dmr', 'tiro-dmr-longe'];
     case WEAPON_CODE.revolver:
       return ['tiro-revolver', 'tiro-revolver-longe'];
-    default: {
-      // M14: uma arma nova sem tiro próprio usa o da arma-base da família (a reserva; um `case` acima a desliga).
-      const family = weaponFamily(weapon);
-      return family !== weapon ? shotSounds(family) : null;
-    }
+    default:
+      return arsenalShot(weapon);
   }
 }
 
@@ -251,10 +269,12 @@ export function createSynthJob(mixer: Mixer, onError: (id: string, error: unknow
       do {
         const id = queue[next++];
         if (id === undefined) return;
-        const gen = GAME_SYNTH_SOUNDS[id];
+        // M14: os sons das armas novas saem a meia taxa.
+        const m14 = M14_SYNTH_SOUNDS[id];
+        const gen = m14 ?? GAME_SYNTH_SOUNDS[id];
         try {
           if (!gen) throw new Error('sem receita');
-          mixer.synthesize(id, gen(), SYNTH_SAMPLE_RATE);
+          mixer.synthesize(id, gen(), m14 ? M14_SYNTH_RATE : SYNTH_SAMPLE_RATE);
         } catch (error) {
           onError(id, error);
         }
@@ -311,6 +331,10 @@ export interface MatchSound extends Disposable {
    * "compra-negada"), com o cooldown de sempre.
    */
   cue?(id: SoundId, nowS: number): void;
+  /** M14: a voz das armas novas: os sons de estado e os laços (`state` e `hum`), para a cena ligar. */
+  readonly arsenal: ArsenalSound;
+  /** M14: os sons do Gun Game (`level` e `leader`), para a cena ligar. */
+  readonly gunGame: GunGameSound;
 }
 
 /** Opções reaproveitadas do `mixer.play` (regra 11: nada alocado por som). */
@@ -860,6 +884,37 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
     isLocal: (entity) => localIndex(entity) >= 0,
   });
 
+  // M14: as armas novas e o Gun Game.
+  const arsenal = createArsenalSound({
+    mixer,
+    handsM: MATCH_SOUND.handsM,
+    ownGain,
+    rankOf,
+    own(id, nowS, volume, rate) {
+      playFlat(id, nowS, volume, SOUND_RANK.own, rate, 0, true);
+    },
+    at(v, id, far, x, y, z, nowS, rank, volume, rate, rangeM) {
+      const range = far !== null ? MATCH_SOUND.farRangeM : rangeM > 0 ? rangeM : MAX_DISTANCE_M;
+      playAt(v, id, far, x, y, z, nowS, rank, volume, rate, far !== null ? 1 : 0, range);
+    },
+    place(x, y, z, out) {
+      out.gain = distanceGain(listenerDistance(x, y, z));
+      const l = nearestL;
+      const width = listeners >= 3 ? MATCH_SOUND.crowdPanWidth : 1;
+      out.pan = stereoPan(x - lx[l]!, z - lz[l]!, lyaw[l]!) * width;
+    },
+    mark(x, y, z) {
+      blip(x, z, listenerDistance(x, y, z), 1);
+    },
+    walled: (v, x, y, z) => occluded(v, x, y, z, listenerDistance(x, y, z)),
+  });
+  const gunGame = createGunGameSound({
+    flat(id, nowS, volume, rate) {
+      // Por fora do "duck" da morte: cair de nível acontece justo quando você morre.
+      playFlat(id, nowS, volume, SOUNDS[id].priority, rate, 0, false, true);
+    },
+  });
+
   /**
    * M12 (fase 4): o foley em tempos (o ferrolho, a recarga longa, o cartucho, em ticks da sim) e o colete: o que zerou
    * com o seu acerto como o último dano daquele tick toca aqui (revisão: outro quebrando no mesmo tick não conta).
@@ -911,6 +966,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
   };
 
   return {
+    arsenal,
+    gunGame,
     setListener(slot, x, y, z, yaw) {
       if (slot < 0 || slot > 3) return;
       lx[slot] = x;
@@ -939,9 +996,11 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           if (first) shotRank = rankOf(v, ev.shooter);
           shotTick = ev.tick;
           shotShooter = ev.shooter;
+          // M14: a arma nova diz o tom dela (as notas do soluço) e mantém o laço (o secador não tem tiro: é só laço).
+          const voice = first && isM14(ev.weapon) ? arsenal.shot(ev, v, nowS) : 0;
           const pair = first ? shotSounds(weaponBase(ev.weapon)) : null;
           if (pair === null) {
-            if (shotRank === SOUND_RANK.enemy) whiz(v, ev, nowS);
+            if (shotRank === SOUND_RANK.enemy && whizzes(ev.weapon)) whiz(v, ev, nowS);
             break;
           }
           const base = weaponBase(ev.weapon);
@@ -957,7 +1016,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
               : base === WEAPON_CODE.lmg
                 ? SOUND_FEEL.lmgPitch
                 : 1;
-          const pitch = kind * shotPitch(ev.tick, ev.shooter);
+          const pitch = voice > 0 ? voice : kind * shotPitch(ev.tick, ev.shooter);
           const gain = (brrt ? BIG_BRRT_GAIN : auto ? AUTO_SHOTGUN_GAIN : 1) * shotGain(ev.tick, ev.shooter);
           if (rank === SOUND_RANK.own) {
             playFlat(pair[0], nowS, ownGain() * gain, SOUND_RANK.own, pitch, 0, true);
@@ -965,12 +1024,12 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           } else {
             const range = MATCH_SOUND.farRangeM;
             playAt(v, pair[0], pair[1], ev.originX, ev.originY, ev.originZ, nowS, rank, gain, pitch, 1, range);
-            if (rank === SOUND_RANK.enemy) whiz(v, ev, nowS);
+            if (rank === SOUND_RANK.enemy && whizzes(ev.weapon)) whiz(v, ev, nowS);
           }
           // M12 (fase 4): o pump e o ferrolho, 0,3 s depois (em ticks: o Aquário acelerado e a câmera lenta seguem).
           if (cyclesAfterShot(ev.weapon)) {
             const i = at(v, ev.shooter);
-            if (i >= 0) boltTick[i] = ev.tick + BOLT_TICKS;
+            if (i >= 0) boltTick[i] = ev.tick + boltTicks(ev.weapon);
           }
           break;
         }
@@ -990,6 +1049,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           );
           break;
         case 'ricochet': {
+          // M14: o "plim" da Pinball (o segundo quique da mesma bala, mais agudo e um pouco depois).
+          if (arsenal.ricochet(ev, v, nowS)) break;
           // M10 (fase 8): o "piiiu" no ponto do quique (o impacto na parede já tocou junto). Os chumbos do mesmo tiro
           // (mesmo atirador, mesmo tick) viram um som só; o seu não espera o cooldown dos outros (revisão). O tom varia
           // ±12% pelo tick e pela arma (sem sorteio fora da sim, para os testes repetirem).
@@ -1045,14 +1106,16 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
         }
         case 'melee': {
           const i = at(v, ev.attacker);
+          // M14: a marreta e o bumerangue têm o golpe e o acerto deles (a arma do evento: a da mão pode já ser outra).
+          const [swing, smack] = meleeSounds(ev.weapon);
           if (i >= 0) {
             const o = i * 3;
             const rank = rankOf(v, ev.attacker);
-            if (rank === SOUND_RANK.own) playFlat('faca-golpe', nowS, 1, SOUNDS['faca-golpe'].priority, 1, 0, true);
+            if (rank === SOUND_RANK.own) playFlat(swing, nowS, 1, SOUNDS[swing].priority, 1, 0, true);
             else
               playAt(
                 v,
-                'faca-golpe',
+                swing,
                 null,
                 v.position[o]!,
                 v.position[o + 1]! + MATCH_SOUND.handsM,
@@ -1066,7 +1129,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
             const o = t * 3;
             playAt(
               v,
-              'faca-acerto',
+              smack,
               null,
               v.position[o]!,
               v.position[o + 1]! + MATCH_SOUND.handsM,
@@ -1078,6 +1141,12 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           break;
         }
         case 'projectile': {
+          if (arsenal.projectile(ev, v, nowS)) {
+            // M14: o tambor do Gumdrop gira depois do tiro.
+            const i = ev.action === 'launch' && cyclesAfterShot(ev.weapon) ? at(v, ev.owner) : -1;
+            if (i >= 0) boltTick[i] = ev.tick + boltTicks(ev.weapon);
+            break;
+          }
           const rank = rankOf(v, ev.owner);
           const own = rank === SOUND_RANK.own;
           // M12 (fase 4): os disparos também variam um pouco (o tom pelo tick e por quem atirou).
@@ -1088,11 +1157,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           } else if (ev.action === 'stick') {
             // M10 (fase 7): o virote cravando no bloco.
             playAt(v, 'virote-crava', null, ev.x, ev.y, ev.z, nowS, SOUND_RANK.world);
-          } else if (
-            ev.weapon === WEAPON_CODE.crossbow ||
-            ev.weapon === WEAPON_CODE.grenadeLauncher ||
-            ev.weapon === WEAPON_CODE.stickyLauncher
-          ) {
+          } else if (ev.weapon === WEAPON_CODE.crossbow || ev.weapon === WEAPON_CODE.grenadeLauncher) {
             // M10 (fase 7): a corda da besta e o "bloop" do lança-granadas.
             const id: SoundId = ev.weapon === WEAPON_CODE.crossbow ? 'besta' : 'lanca-granadas';
             if (own) playFlat(id, nowS, ownGain(), rank, vary, 0, true);
@@ -1107,8 +1172,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
                   : 'tiro-smg';
             if (own) playFlat(id, nowS, ownGain() * PAINT_GAIN, rank, PAINT_PITCH * vary, 0, true);
             else playAt(v, id, null, ev.x, ev.y, ev.z, nowS, rank, PAINT_GAIN, PAINT_PITCH * vary, 1);
-          } else if (weaponFamily(ev.weapon) === WEAPON_CODE.rocket) {
-            // M14: e os foguetes novos sem som próprio.
+          } else if (ev.weapon === WEAPON_CODE.rocket) {
             if (own) playFlat('foguete', nowS, ownGain(), rank, vary, 0, true);
             else playAt(v, 'foguete', null, ev.x, ev.y, ev.z, nowS, rank, 1, vary);
           } else if (ev.weapon === WEAPON_DESMONTADOR) {
@@ -1161,8 +1225,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
             ev.z,
             nowS,
             Math.max(rankOf(v, ev.owner), SOUND_RANK.enemy),
-            1,
-            1,
+            blastGain(ev.weapon),
+            blastPitch(ev.weapon),
             1,
             MATCH_SOUND.farRangeM,
           );
@@ -1186,6 +1250,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           break;
         }
         case 'weapon': {
+          // M14: as de calor não têm pente para trocar: a trava ferve e a volta esfria.
+          if (arsenal.weapon(ev, v, nowS)) break;
           const i = at(v, ev.entity);
           if (i < 0) break;
           const id: SoundId =
@@ -1396,6 +1462,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
       startAmbient();
       objective.frame(v, dt, nowS);
       foley(v, nowS);
+      arsenal.frame(v, dt, nowS);
+      gunGame.frame(nowS);
       // M3 (fase 6d): os gemidos dos zumbis.
       groans(v, dt, nowS);
       // Passos.
@@ -1457,6 +1525,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
     },
     silence() {
       mixer.stopAll();
+      arsenal.silence();
       stopAmbient(0.1);
     },
     cue(id, nowS) {
@@ -1466,6 +1535,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
       if (disposed) return;
       disposed = true;
       mixer.stopAll();
+      arsenal.dispose();
       stopAmbient(0.3);
       mixer.setPanWidth(1);
       view = null;

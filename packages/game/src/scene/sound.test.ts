@@ -13,7 +13,8 @@ import {
 } from '@boboforces/sim';
 import { createTestBlocks, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
-import { SOUND_IDS, SOUND_RANK, SOUNDS } from '../sound-bank.ts';
+import { SOUND_RANK, SOUNDS } from '../sound-bank.ts';
+import { MATCH_SOUND_IDS, MATCH_SOUNDS } from './sound-bank-m14.ts';
 import { heartGain, heartInterval, SOUND_FEEL } from './sound-feel.ts';
 import { createMatchSound, createSynthJob, MATCH_SOUND } from './sound.ts';
 
@@ -809,12 +810,12 @@ describe('sons da partida (fase 7b)', () => {
   });
 });
 
-// Sintetiza os 53 sons de verdade: rápido sozinho, mas passa dos 5 s padrão com a suíte inteira em paralelo.
+// Sintetiza os 53 sons de verdade (e, desde o M14, os 49 das armas novas e do Gun Game): rápido sozinho, mas passa dos 5 s padrão com a suíte inteira em paralelo.
 describe('síntese fatiada do loading', { timeout: 30_000 }, () => {
   it('um som por passo com orçamento zero; o mixer guarda e a 2ª partida não refaz', () => {
     const mixer = fakeMixer();
     const job = createSynthJob(mixer, () => {});
-    const synth = SOUND_IDS.filter((id) => SOUNDS[id].src === 'synth');
+    const synth = MATCH_SOUND_IDS.filter((id) => MATCH_SOUNDS[id].src === 'synth');
     let steps = 0;
     while (!job.done) {
       job.step(0, () => 1);

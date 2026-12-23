@@ -481,7 +481,7 @@ import {
   resetViewFeel,
   shoulderSideStep,
   VIEW_FEEL,
-  viewKickOf,
+  viewKick,
   wallForcesFirst,
   type FeelOutput,
   type ViewFeel,
@@ -4520,6 +4520,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   }
 
   function pause(seat = 0): void {
+    // M14: os laços (o secador, o motor) só param dentro do `frame()`: já pausada, ou no resultado, uma pausa da
+    // plataforma (a aba trocada, o celular em pé, o erro) também para os frames, e eles ficariam soando.
+    matchSound.arsenal.silence();
     if (paused || disposed || (humans === 0 && !aquarium) || resultShown) return;
     paused = true;
     pausedBy = seat > 0 && seat < seatCtrl.length ? seat : 0;
@@ -7515,7 +7518,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (at !== feel.shotAt) {
       feel.shotAt = at;
       if (!threw && held !== null) {
-        const kick = viewKickOf(held);
+        const kick = viewKick(held);
         if (held.category === 'melee') feelStab(feel);
         else if (held.fire !== WEAPON_FIRE.thrown) feelShot(feel, kick.force, kick.punch);
         rumble(s, kick.rumble, kick.rumble * 0.6, kick.ms, false, true);
@@ -7646,7 +7649,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     owner: number,
   ): void {
     const def = weaponDef(weapon);
-    if (def === null || !viewKickOf(def).casing || i >= v.count) return;
+    if (def === null || i >= v.count) return;
+    const kick = viewKick(def);
+    if (!kick.casing) return;
     if (casingTick.length < v.capacity) casingTick = new Int32Array(v.capacity).fill(-1);
     if (casingTick[i] === tick) return;
     casingTick[i] = tick;
@@ -7702,10 +7707,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       v.velocity[o]! + rx * F.casingRightMs + ux * F.casingUpMs,
       v.velocity[o + 1]! + uy * F.casingUpMs,
       v.velocity[o + 2]! + rz * F.casingRightMs + uz * F.casingUpMs,
-      F.casingColor,
+      kick.casingColor ?? F.casingColor,
       1,
       F.casingSpreadMs,
-      F.casingSizeM,
+      kick.casingSizeM ?? F.casingSizeM,
       F.casingLifeS,
     );
   }
@@ -8006,7 +8011,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M12 (fase 1): o clarão do próprio tiro ilumina a arma.
     // Com Reduzir efeitos, sem o clarão na arma (com a SMG ele piscava a ~14 Hz).
     vm.lightEmissive = reducedFx ? lightScratch[2]! : Math.max(lightScratch[2]!, slot.flash * 0.6);
-    if (fo.dropMag && vm.visible && held !== null && held.reloadPerRoundS === 0 && viewKickOf(held).mag) {
+    if (fo.dropMag && vm.visible && held !== null && held.reloadPerRoundS === 0 && viewKick(held).mag) {
       dropMagazine(c, vm, magOffsets[model] ?? null, v, o, aspect);
     }
   }

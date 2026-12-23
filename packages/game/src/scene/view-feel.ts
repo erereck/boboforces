@@ -1,5 +1,6 @@
-import type { WeaponCategory, WeaponDef } from '@boboforces/sim';
+import type { WeaponCategory } from '@boboforces/sim';
 import { DEG_TO_RAD, mix32, smoothstep, wrapAngle } from '@boboforces/shared';
+import { feelM14 } from './view-feel-m14.ts';
 
 /**
  * M12 (fase 1): a câmera e a arma na mão, só do render (a sim e os goldens não mudam). Uma `ViewFeel` por vista guarda
@@ -185,6 +186,9 @@ export interface ViewKick {
   readonly mag: boolean;
   /** Cospe a cápsula dourada no tiro (GDD §5.5). */
   readonly casing: boolean;
+  /** M14: a cápsula de outra cor ou de outro tamanho (a pipoca, o gelo). Sem isto, a do `VIEW_FEEL`. */
+  readonly casingColor?: number;
+  readonly casingSizeM?: number;
 }
 
 /**
@@ -210,15 +214,9 @@ export const VIEW_KICK: Readonly<Record<WeaponCategory, ViewKick>> = {
   throwable: { force: 0, punch: false, rumble: 0.2, ms: 50, mag: false, casing: false },
 };
 
-/**
- * M14: a exceção POR ARMA (o código), quando a categoria não serve: a Hair Dryer é uma SMG para a IA e não cospe cápsula.
- * Vazia de propósito: quem a preenche é a frente dos sons e da sensação (S). Sem linha aqui, vale a da categoria.
- */
-export const VIEW_KICK_BY_CODE: Readonly<Partial<Record<number, ViewKick>>> = {};
-
-/** O que a arma faz na mão: a linha dela (`VIEW_KICK_BY_CODE`) ou a da categoria. */
-export function viewKickOf(def: WeaponDef): ViewKick {
-  return VIEW_KICK_BY_CODE[def.code] ?? VIEW_KICK[def.category];
+/** M14: a sensação da arma: a do código (as 16 novas, `view-feel-m14.ts`) ou a da categoria. */
+export function viewKick(def: { readonly code: number; readonly category: WeaponCategory }): ViewKick {
+  return feelM14(def.code) ?? VIEW_KICK[def.category];
 }
 
 /** Mola de uma dimensão (posição e velocidade). */

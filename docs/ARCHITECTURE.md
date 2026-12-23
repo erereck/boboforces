@@ -6873,3 +6873,13 @@ Plano em `docs/PLANO_M14.md` (#91): 16 armas novas (códigos 32 a 47) e o Gun Ga
 - **"Tudo menos a sniper"** não troca a pistola nem a faca de ninguém: a arma de sempre ganha se estiver na lista (a exceção do revólver, AK5, continua).
 - **Versões:** protocolo 18, snapshot 22. Golden: só o das armas no mapa mudou (`c0314ecc`), pelo número do ponto vazio; a partida é a mesma.
 - **Revisão (Opus):** 2 achados altos (pedidos de arma que se apagavam) e 7 médios, corrigidos antes da junção. Menu 347,0 → 347,5 KB; primeira partida 963,5 → 967,0 KB.
+
+### 26.2 Os sons e a sensação do arsenal novo (23/12/2026)
+
+- **A síntese** (`audio/src/synth-m14.ts`): 49 sons a 22.050 Hz (os de antes, 44.100), 0 KB de MP3. A amostra de longe sai da de perto (dois passa-baixas e uma cauda escura). O custo é só na primeira partida da sessão (a fila pula o que o mixer já tem): +42 a 53 ms com JIT e +0,3 a 0,5 s sem JIT, no PC; no Switch, não medido.
+- **Os laços** (`audio/src/loops.ts`, `createLoopVoices`): 6 vagas fora das 24 vozes, pela tomada do mixer (`Mixer.tap`), no canal dos efeitos (o mudo, o volume e o mono valem). Volume, lado e tom andam em rampa de 50 ms. A espera do laço conta em ticks da sim (câmera lenta), e a cena os cala ao pausar, ao falhar e ao sair, mesmo sem quadros novos.
+- **O banco** (`game/src/scene/sound-bank-m14.ts`): fora do pedaço do menu; `MATCH_SOUNDS` junta os dois. Nenhum som passa do Kaboomer (RMS de 50 ms × volume ≤ 0,395), com teste.
+- **As armas** (`scene/sound-m14.ts`): `arsenal.state` para os sons de uma vez e `arsenal.hum` para os laços, que duram enquanto a cena chama. As armas do M14 saem antes da reserva pela família: o Hair Dryer é só laço, sem amostra por tiro, e marca o indicador visual de som a cada 0,25 s. O golpe soa pela arma do `MeleeEvent.weapon` (no Gun Game a mão troca no mesmo tick). O superaquecer e o esfriar vêm do `reloadStart`/`reloadEnd` da arma de calor.
+- **O Gun Game** (`scene/sound-gungame.ts`): subir anda pela escala maior, de 262 a 1.047 Hz, qualquer que seja a escada; cair não é abafado pela morte; o aviso da faca é para todos e cala quando a última arma é a sua; o líder espera 0,5 s. Uma chamada por bobo e por tick, com o nível de antes e o de depois.
+- **A sensação** (`scene/view-feel-m14.ts`, `viewKick`): coice, vibração, cápsula (a pipoca, o gelo, o farelo), ferrolho e foley por código, antes da categoria.
+- **Revisão (Opus):** nenhum achado alto; 4 médios e 6 baixos corrigidos antes da junção. Menu 347,5 → 347,6 KB; primeira partida 967,0 → 975,8 KB. Nenhum golden mudou.

@@ -1045,6 +1045,12 @@ export function startGame(deps: GameDeps): GameHandle {
     screen = 'error';
     const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
     log(`[game] erro: ${message}`);
+    // M14: sem mais frames, a cena não para os laços sozinha. Ela pode ser a causa do erro: um segundo não esconde o 1º.
+    try {
+      scene?.pause();
+    } catch {
+      // o primeiro erro já foi para o registro
+    }
     hooks.onError?.(error);
   }
 

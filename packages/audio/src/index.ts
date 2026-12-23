@@ -10,6 +10,7 @@ export {
   SOUND_PRIORITY,
   type AudioBus,
   type Mixer,
+  type MixerTap,
   type MixerStats,
   type PlayOptions,
   type SoundInfo,
@@ -53,3 +54,6 @@ export {
   type GunshotName,
   type GunshotRecipe,
 } from './synth-game.ts';
+export { createLoopVoices, MAX_LOOPS, type LoopVoices } from './loops.ts';
+// M14: os sons das 16 armas novas e do Gun Game, a meia taxa.
+export { M14_LOOPS, M14_SYNTH_RATE, M14_SYNTH_SOUNDS } from './synth-m14.ts';

@@ -64,6 +64,7 @@ Cada uma num worktree, com revisão do Opus antes da junção.
    - **feita em 23/12** (ARCHITECTURE §26.1).
 2. **Os modelos (M):** 16 receitas de caixas e os projéteis, a 1ª pessoa de cada uma.
 3. **Os sons (S):** os tiros sintetizados, a sensação (coice, vibração), os sons do Gun Game.
+   - **feita em 23/12** (ARCHITECTURE §26.2).
 4. **O Gun Game na sim (G):** as escadas, a facada, o empurrãozinho, o final, os consertos, os bots.
 5. **Os comportamentos (C):** depois da base; rajada, quique, calor, giro, carga, atravessar, empurrão, grudar, voltar.
 6. **O Gun Game na tela (T):** depois da base; as fichas, a prévia, a coroa, o Tab, o resultado, os menus, o Online.

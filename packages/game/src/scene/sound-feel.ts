@@ -4,6 +4,7 @@
 // nunca `Math.random`: os testes repetem e a mesma partida soa igual.
 import { stereoPan } from '@boboforces/audio';
 import { WEAPON_BIG_BRRT, WEAPON_CODE, weaponBase, weaponDef } from '@boboforces/sim';
+import { feelM14 } from './view-feel-m14.ts';
 
 /** Os números do refino (revisáveis). */
 export const SOUND_FEEL = {
@@ -125,6 +126,8 @@ export function lowMagPitch(clip: number, clipSize: number): number {
  * as pesadas mais graves (LMG, sniper e escopetas: 0,88).
  */
 export function foleyPitch(weapon: number): number {
+  const m14 = feelM14(weapon);
+  if (m14 !== undefined) return m14.foley;
   const def = weaponDef(weaponBase(weapon));
   if (weapon === WEAPON_BIG_BRRT) return 0.8;
   if (def === null) return 1;
@@ -148,8 +151,10 @@ export function foleyPitch(weapon: number): number {
   }
 }
 
-/** A arma engatilha depois do tiro (o pump da escopeta e o ferrolho da sniper, 0,3 s depois)? */
+/** A arma engatilha depois do tiro (o pump da escopeta e o ferrolho da sniper, 0,3 s depois; M14: as com `boltS`)? */
 export function cyclesAfterShot(weapon: number): boolean {
+  const m14 = feelM14(weapon);
+  if (m14 !== undefined) return m14.boltS !== undefined;
   const base = weaponBase(weapon);
   return base === WEAPON_CODE.shotgun || base === WEAPON_CODE.sniper;
 }

@@ -369,8 +369,8 @@ export function synthRicochet(sampleRate = SYNTH_SAMPLE_RATE): Float32Array {
  * harmônicos custa uma leitura, sem `Math.sin`/`Math.exp` por amostra. A leitura fica escrita dentro de cada laço (sem
  * chamar função por amostra: no V8 sem JIT, e no Switch, que interpreta o JS, a chamada é o que pesa).
  */
-const TABLE = 2048;
-function waveTable(harmonics: readonly number[]): Float32Array {
+export const TABLE = 2048;
+export function waveTable(harmonics: readonly number[]): Float32Array {
   const t = new Float32Array(TABLE + 1);
   for (let i = 0; i <= TABLE; i++) {
     let v = 0;
@@ -383,9 +383,9 @@ let sineTable: Float32Array | null = null;
 let toyTable: Float32Array | null = null;
 let hornTable: Float32Array | null = null;
 /** Seno puro; o brinquedo (seno + 3ª e 5ª); a corneta (as 4 primeiras). */
-const sineT = (): Float32Array => (sineTable ??= waveTable([1]));
-const toyT = (): Float32Array => (toyTable ??= waveTable([1, 0, 0.22, 0, 0.08]));
-const hornT = (): Float32Array => (hornTable ??= waveTable([1, 0.5, 0.3, 0.12]));
+export const sineT = (): Float32Array => (sineTable ??= waveTable([1]));
+export const toyT = (): Float32Array => (toyTable ??= waveTable([1, 0, 0.22, 0, 0.08]));
+export const hornT = (): Float32Array => (hornTable ??= waveTable([1, 0.5, 0.3, 0.12]));
 
 /** Tom de brinquedo (seno + 3ª e 5ª harmônicas): bipe da contagem e notas das vinhetas. */
 function toyNote(out: Float32Array, startS: number, hz: number, lenS: number, level: number, rate: number): void {

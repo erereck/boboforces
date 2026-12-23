@@ -1,6 +1,7 @@
 import { ARSENAL, WEAPON_CODE, WEAPON_DESMONTADOR, weaponDef, weaponFamily, type WeaponDef } from '@boboforces/sim';
 import { describe, expect, it } from 'vitest';
-import { VIEW_KICK, VIEW_KICK_BY_CODE, viewKickOf } from './view-feel.ts';
+import { VIEW_KICK, viewKick } from './view-feel.ts';
+import { FEEL_M14 } from './view-feel-m14.ts';
 import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook } from './weapon-models.ts';
 
 const NONE = 255;
@@ -68,6 +69,6 @@ describe('modelos das armas com a reserva pela arma-base (M14)', () => {
   });
 
   it('o coice da mão: a linha da arma, ou a da categoria', () => {
-    for (const w of ARSENAL) expect(viewKickOf(w), w.id).toBe(VIEW_KICK_BY_CODE[w.code] ?? VIEW_KICK[w.category]);
+    for (const w of ARSENAL) expect(viewKick(w), w.id).toBe(FEEL_M14[w.code] ?? VIEW_KICK[w.category]);
   });
 });
