@@ -55,7 +55,7 @@ import {
   m4Translate,
   MAT4,
 } from './math.ts';
-import { buildModelBinding, type LayerRef, type ModelBinding, type SocketM } from './model-geometry.ts';
+import { buildModelBinding, type LayerRef, type ModelBinding, type PartRange, type SocketM } from './model-geometry.ts';
 import {
   buildPropGroups,
   doseIndex,
@@ -82,7 +82,7 @@ import {
   type ParticleMesh,
   type VertexBuffers,
 } from './three-objects.ts';
-import { buildViewmodelGeometry, VIEWMODEL_POSE } from './viewmodel.ts';
+import { buildViewmodelGeometry, loosePartLast, loosePartOf, VIEWMODEL_POSE } from './viewmodel.ts';
 
 /** Vistas pequenas (3–4P): teto de 8 draw calls de props (tecnico.md §6.6). */
 const SMALL_VIEW_COUNT = 3;
@@ -154,6 +154,8 @@ interface ViewmodelMeshes {
   readonly vertex: VertexBuffers;
   readonly handR: SocketM;
   readonly muzzle: SocketM | null;
+  /** M14 (frente V): a peça solta (2º draw, nos mesmos vértices e dados de instância) e o pivô dela. */
+  readonly loose: { readonly mesh: InstancedMesh; readonly part: PartRange } | null;
 }
 
 interface PropMeshes {
@@ -233,6 +235,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
   let figureHalfRate = false;
 
   const vmMatrix = new Float32Array(MAT4);
+  const partMatrix = new Float32Array(MAT4);
   const sphere = new Sphere();
 
   /**
@@ -274,6 +277,8 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       if (!vm) continue;
       vm.mesh.removeFromParent();
       vm.mesh.geometry.dispose();
+      vm.loose?.mesh.removeFromParent();
+      vm.loose?.mesh.geometry.dispose();
     }
     weapons = [];
     viewmodels = [];
@@ -334,7 +339,9 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
     viewmodels = bindings.map((binding) => {
       const handR = binding?.sockets.get('hand_r');
       if (!binding || binding.kind !== 'weapon' || !handR) return null;
-      const vertex = createVertexBuffers(buildViewmodelGeometry(binding));
+      const part = loosePartOf(binding);
+      const whole = buildViewmodelGeometry(binding);
+      const vertex = createVertexBuffers(part ? loosePartLast(whole, part) : whole);
       const set = createInstanceSet(1);
       m4Identity(set.matrices, 0);
       writeInstanceDefaults(set.data, 0);
@@ -347,7 +354,18 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       );
       mesh.count = 1;
       vmScene.add(mesh);
-      return { set, mesh, vertex, handR, muzzle: binding.sockets.get('muzzle') ?? null };
+      let loose: ViewmodelMeshes['loose'] = null;
+      if (part) {
+        const main = whole.indexCount - part.count;
+        mesh.geometry.setDrawRange(0, main);
+        const geometry = instancedGeometry(vertex, set.dataBuffer);
+        geometry.setDrawRange(main, part.count);
+        const piece = instancedMesh(geometry, material, set.matrixAttribute, `viewmodel-${binding.id}-${part.name}`);
+        piece.count = 1;
+        vmScene.add(piece);
+        loose = { mesh: piece, part };
+      }
+      return { set, mesh, vertex, handR, muzzle: binding.sockets.get('muzzle') ?? null, loose };
     });
   }
 
@@ -470,7 +488,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       shadows.shadow.mesh,
       ...props.map((p) => p.mesh),
       ...weapons.flatMap((w) => (w ? [w.mesh] : [])),
-      ...viewmodels.flatMap((v) => (v ? [v.mesh] : [])),
+      ...viewmodels.flatMap((v) => (v ? (v.loose ? [v.mesh, v.loose.mesh] : [v.mesh]) : [])),
     ];
   }
 
@@ -480,7 +498,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       shadows.shadow.mesh,
       ...props.map((p) => p.mesh),
       ...weapons.flatMap((w) => (w ? [w.mesh] : [])),
-      ...viewmodels.flatMap((v) => (v ? [v.mesh] : [])),
+      ...viewmodels.flatMap((v) => (v ? (v.loose ? [v.mesh, v.loose.mesh] : [v.mesh]) : [])),
     ];
     meshes.forEach((mesh, k) => {
       if (visible === null) mesh.visible = saved[k] ?? false;
@@ -704,6 +722,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
         weapon.set.data[d + INST.sky] = pj.light[i * 3]!;
         weapon.set.data[d + INST.sun] = pj.light[i * 3 + 1]!;
         weapon.set.data[d + INST.emissive] = pj.light[i * 3 + 2]!;
+        weapon.set.data[d + INST.flash] = pj.flash[i]!;
         weapon.count++;
         // M12 (fase 5): a arma, a caixinha e a granada no chão (ou no ar, até 3 m) com a sombra-blob do modelo.
         const binding = bindings[model];
@@ -838,7 +857,26 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       uploadRange(set.set.dataBuffer, set.set.dataRange, INSTANCE_FLOATS, 0, 0);
       for (let k = 0; k < viewmodels.length; k++) {
         const other = viewmodels[k];
-        if (other) other.mesh.visible = other === set;
+        if (!other) continue;
+        other.mesh.visible = other === set;
+        if (other.loose) other.loose.mesh.visible = false;
+      }
+      const loose = set.loose;
+      const pose = vm.part;
+      if (loose && pose?.visible !== false) {
+        for (let k = 0; k < 16; k++) partMatrix[k] = vmMatrix[k]!;
+        if (pose) {
+          const o = loose.part;
+          m4Translate(partMatrix, o.x + pose.x, o.y + pose.y, o.z + pose.z);
+          m4RotateY(partMatrix, pose.yaw);
+          m4RotateX(partMatrix, pose.pitch);
+          m4RotateZ(partMatrix, pose.roll);
+          m4Scale(partMatrix, pose.scaleX, pose.scaleY, pose.scaleZ);
+          m4Translate(partMatrix, -o.x, -o.y, -o.z);
+        }
+        loose.mesh.matrix.fromArray(partMatrix);
+        loose.mesh.matrixWorldNeedsUpdate = true;
+        loose.mesh.visible = true;
       }
 
       const three = ctx.three;
@@ -848,6 +886,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       three.render(vmScene, vmCamera);
       three.autoClear = autoClear;
       set.mesh.visible = false;
+      if (loose) loose.mesh.visible = false;
     },
 
     warmDraw(camera) {

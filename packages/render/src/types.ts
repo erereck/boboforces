@@ -254,6 +254,8 @@ export interface ProjectileBuffer {
    * O `game` zera a cada quadro.
    */
   readonly noShadow: Uint8Array;
+  /** M14 (frente V): quanto o item pisca de branco (0..1; o chiclete antes de explodir). O `game` zera a cada quadro. */
+  readonly flash: Float32Array;
 }
 
 export function createProjectileBuffer(capacity: number): ProjectileBuffer {
@@ -267,6 +269,7 @@ export function createProjectileBuffer(capacity: number): ProjectileBuffer {
     roll: new Float32Array(capacity),
     light: new Float32Array(capacity * 3).fill(1),
     noShadow: new Uint8Array(capacity),
+    flash: new Float32Array(capacity),
   };
 }
 
@@ -315,6 +318,30 @@ export interface ViewmodelDesc {
    * ausente) = a amostra da skin, como antes.
    */
   glove?: number;
+  /**
+   * M14 (frente V): a pose da peça solta da arma (`VIEWMODEL_LOOSE_PART`: os canos do Blender, as torradas…), que vai num
+   * 2º draw. Ausente, ou numa arma sem peça solta = o modelo inteiro na pose de repouso.
+   */
+  part?: ViewmodelPartPose;
+}
+
+/** M14 (frente V): a peça solta em volta do pivô dela, no espaço do modelo (m e rad), por cima da pose da arma. */
+export interface ViewmodelPartPose {
+  /** `false` = a peça não é desenhada (o bumerangue que voou, a torrada que saiu). */
+  visible: boolean;
+  x: number;
+  y: number;
+  z: number;
+  pitch: number;
+  yaw: number;
+  roll: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+}
+
+export function createViewmodelPartPose(): ViewmodelPartPose {
+  return { visible: true, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, scaleX: 1, scaleY: 1, scaleZ: 1 };
 }
 
 /**

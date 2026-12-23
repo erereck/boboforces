@@ -6891,3 +6891,13 @@ Plano em `docs/PLANO_M14.md` (#91): 16 armas novas (códigos 32 a 47) e o Gun Ga
 - **A tira `modelos64-modelos.png`** passou a PNG de paleta (`strip-png.ts`, 61 cores): 26,8 → 11,4 KB, menos que os 15,5 KB de antes do M14. O leitor de PNG do jogo já lia esse formato.
 - **A 1ª pessoa** está em `game/src/scene/viewmodel-m14.ts` (escala, posição e o giro da marreta e do bumerangue na mão, só fora do ADS e só quando o modelo mostrado é o da arma); a mira do ADS vem do soquete `sight` de cada modelo, acima da peça mais alta.
 - **Revisão (Opus):** a armadilha era da junção (os nomes dos projéteis não batiam com os da base, com os testes verdes); a mira tapada de três armas, o cabo da marreta no antebraço e quatro detalhes de textura, corrigidos antes.
+
+### 26.4 As animações do arsenal novo (23/12/2026)
+
+- **A peça solta:** 12 armas têm uma parte que se mexe (os canos do Blender, as torradas, a tampa da chaleira, a dentadura, o fole, a manivela…). Ela vai num 2º draw com os mesmos vértices, o mesmo material e o mesmo programa (`VIEWMODEL_LOOSE_PART` no `render`, `ViewmodelDesc.part?`, `ModelBinding.parts`): +1 draw por vista, só nessas armas. As outras 18 seguem com um draw só.
+- **A pose** vem de `game/src/scene/viewmodel-anim-m14.ts`, em função do tempo e sem alocar por quadro. O giro e a carga chegam de 0 a 1; −1 quer dizer "a sim não diz" (é o que vale até a frente dos tiros especiais entrar: o giro sai dos tiros e a chaleira não ferve).
+- **A recarga da animação segue a flag `reloading`**, não o evento: a sim zera a recarga na troca de arma sem emitir `reloadEnd`, e a pose da arma seguinte ficava presa. Morrer ou trocar de bobo observado zera a animação (`resetAnimM14`).
+- **`reloadSeconds(def, speedy)`** (`weapon-models.ts`) é o tempo de recarga que a tela usa, com o Speedy do Zombies, na 1ª e na 3ª pessoa.
+- **Reduzir efeitos:** nada treme, o giro cai a um terço, os pulos vão pela metade e o chiclete clareia sem piscar. Sem o ajuste, ele pisca 3 vezes antes de explodir.
+- **Mirando,** nenhuma peça chega ao centro da tela (a revisão mediu: a dentadura cobria o alvo em 23 de 90 quadros).
+- **A Kettle** ganhou 2 pés sob a luneta, 1,5 texel mais alta (a tampa a atravessava com a carga cheia); no teto de 20 caixas, saíram o gatilho e o guarda-mato.

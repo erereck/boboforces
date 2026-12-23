@@ -689,7 +689,8 @@ export function chatterbox(layers: M14Layers): BuiltModel {
   const m = weapon('pistol.auto', RED_LIGHT);
   const L = m.useLayer(layers.g);
   const body = m.part('body');
-  const jaw = m.part('bolt', body.index);
+  // O pivô é a dobradiça, no fundo da boca (a arcada abre em volta dela na 1ª pessoa).
+  const jaw = m.part('bolt', body.index, [0, 2, -3]);
   const mag = m.part('mag', body.index, [0, -5, 0.5]);
 
   const teeth: BoxPaint = (face, p) => {
@@ -720,14 +721,14 @@ export function chatterbox(layers: M14Layers): BuiltModel {
     }
   });
 
-  jaw.box([-2, 2, -9], [4, 2, 6], L, teeth);
-  jaw.box([-2.5, 4, -9.5], [5, 2, 7], L, shaded(RED_LIGHT));
-  const eye = jaw.box([-3, 6, -5], [2, 2, 2], L, (face, p) => {
+  jaw.box([-2, 0, -6], [4, 2, 6], L, teeth);
+  jaw.box([-2.5, 2, -6.5], [5, 2, 7], L, shaded(RED_LIGHT));
+  const eye = jaw.box([-3, 4, -2], [2, 2, 2], L, (face, p) => {
     p.fill(face === 'bottom' ? CREAM_DARK : WHITE);
     if (face === 'front') p.px(1, 1, BLACK);
     if (SIDE(face)) side(face, p, 0, 1, 1, 1, BLACK);
   });
-  jaw.boxLike([1, 6, -5], eye);
+  jaw.boxLike([1, 4, -2], eye);
 
   mag.box([-0.5, 0, -1.5], [1, 3, 2], L, shaded(GUNMETAL));
   mag.box([-1, -1, -1.5], [2, 1, 3], L, shaded(YELLOW));
@@ -881,7 +882,7 @@ export function bigSneeze(layers: M14Layers): BuiltModel {
   const m = weapon('shotgun.air', SKIN);
   const L = m.useLayer(layers.g);
   const body = m.part('body');
-  const bellows = m.part('bolt', body.index);
+  const bellows = m.part('bolt', body.index, [0, 2.5, -10.5]);
   const tissues = m.part('mag', body.index, [0, 0, -5]);
 
   body.box([-2.5, 0, -9], [5, 5, 12], L, (face, p) => {
@@ -894,7 +895,7 @@ export function bigSneeze(layers: M14Layers): BuiltModel {
     }
     ring(face, p, 11, 1, GREEN);
   });
-  bellows.box([-2, 0.5, -12], [4, 4, 3], L, (face, p) => {
+  bellows.box([-2, -2, -1.5], [4, 4, 3], L, (face, p) => {
     p.fill(GUNMETAL);
     ring(face, p, 1, 1, NAVY);
   });
@@ -975,7 +976,8 @@ export function kettle(layers: M14Layers): BuiltModel {
   const body = m.part('body');
   const lid = m.part('bolt', body.index, [0, 6, -4]);
   const gas = m.part('mag', body.index, [0, -3, -4]);
-  const scope = m.part('scope', body.index, [0, 8, -4]);
+  // Alta o bastante para a tampa bater embaixo sem atravessar o tubo.
+  const scope = m.part('scope', body.index, [0, 9.5, -4]);
 
   const copper = shaded(COPPER);
   body.box([-3, -1, -8], [6, 7, 7], L, copper);
@@ -1008,7 +1010,8 @@ export function kettle(layers: M14Layers): BuiltModel {
   const iron = body.box([-1, 3, 0], [2, 1, 9], L, shaded(NAVY));
   body.boxLike([-1, -1, 0], iron);
   body.box([-1.5, -2, 9], [3, 7, 2], L, combine(shaded(WOOD), grooves(WOOD_DARK)));
-  gripAt(body, L, -1, 1, WOOD, WOOD_DARK);
+  // Só o cabo: o gatilho e o guarda-mato (escondidos sob a alça) deram lugar aos pés da luneta, no teto de 20 caixas.
+  body.box([-1, -6, 1], [2, 5, 3], L, combine(shaded(WOOD), grooves(WOOD_DARK)));
 
   body.box([-3, -2, -7], [6, 1, 6], G, (face, p) => {
     p.fill(GLOW_GAS);
@@ -1023,6 +1026,9 @@ export function kettle(layers: M14Layers): BuiltModel {
     }
   });
 
+  // Os pés: um na frente da tampa, na chaleira, e um atrás, no ferro da alça.
+  scope.box([-0.5, -3.5, -4], [1, 4, 1], L, shaded(NAVY));
+  scope.box([-0.5, -5.5, 4.5], [1, 6, 1], L, shaded(NAVY));
   scope.box([-1, 0.5, -4], [2, 2, 8], L, shaded(NAVY));
   scope.box([-1.5, 0, -6], [3, 3, 2], L, (face, p) => (face === 'front' ? lens(p) : shaded(NAVY)(face, p)));
   scope.box([-1.5, 0, 4], [3, 3, 2], L, (face, p) => (face === 'back' ? lens(p) : shaded(NAVY)(face, p)));
@@ -1083,7 +1089,8 @@ export function blender(layers: M14Layers): BuiltModel {
     side(face, p, 4, 4, 1, 1, RED_LIGHT);
     if (face === 'top') p.px(3, 1, YELLOW);
   });
-  jar.box([-3.5, -3.5, -13], [7, 7, 2], L, (face, p) => {
+  // A tampa gira com os canos: em 1ª pessoa o copo esconde os canos, e são os cantos dela que mostram o giro.
+  barrels.box([-3.5, -3.5, 0], [7, 7, 2], L, (face, p) => {
     shaded(NAVY)(face, p);
     ring(face, p, 1, 1, GUNMETAL);
   });
@@ -1214,7 +1221,7 @@ export function gumdrop(layers: M14Layers): BuiltModel {
   const m = weapon('rocket.sticky', PURPLE);
   const L = m.useLayer(layers.h);
   const body = m.part('body');
-  const crank = m.part('bolt', body.index);
+  const crank = m.part('bolt', body.index, [0, 1, 3.5]);
   const globe = m.part('mag', body.index, [0, 3, -5]);
 
   body.box([-2.5, -1, -9], [5, 4, 11], L, (face, p) => {
@@ -1255,7 +1262,7 @@ export function gumdrop(layers: M14Layers): BuiltModel {
     shaded(CHROME)(face, p);
     if (face === 'back') p.px(0, 0, NAVY);
   });
-  crank.box([-0.5, -0.5, 3], [1, 3, 1], L, shaded(YELLOW));
+  crank.box([-0.5, -1.5, -0.5], [1, 3, 1], L, shaded(YELLOW));
   const rod = body.box([-2.5, -0.5, 2], [1, 1, 6], L, shaded(CHROME));
   body.boxLike([1.5, -0.5, 2], rod);
   body.box([-2.5, -2, 8], [5, 3, 1], L, combine(shaded(RED), stripeRow(1, YELLOW)));
@@ -1283,9 +1290,12 @@ export function squeakyHammer(layers: M14Layers): BuiltModel {
   const m = weapon('knife.hammer', YELLOW);
   const L = m.useLayer(layers.c);
   const body = m.part('body');
+  // A cabeça é a peça que achata na batida: o pivô no meio dela, e a inclinação em volta da mão, como o cabo.
+  const head = m.part('bolt', body.index, [0, 10, -8]);
   const O: TexelVec3 = [0, 0, 0];
+  const fromHead: TexelVec3 = [0, -10, 8];
 
-  tilted(body, L, O, [-3, 10, -6], [6, 5, 12], (face, p) => {
+  tilted(head, L, fromHead, [-3, 10, -6], [6, 5, 12], (face, p) => {
     shaded(RED)(face, p);
     if (SIDE(face)) p.rect(1, 1, p.w - 2, 1, RED_LIGHT);
     ring(face, p, 5, 2, CREAM);
@@ -1300,8 +1310,8 @@ export function squeakyHammer(layers: M14Layers): BuiltModel {
     p.rect(1, 3, 6, 1, RED_LIGHT);
     p.rect(2, 2, 4, 3, RED_LIGHT);
   };
-  tilted(body, L, O, [-4, 9, -9], [8, 7, 4], cap);
-  tilted(body, L, O, [-4, 9, 5], [8, 7, 4], cap);
+  tilted(head, L, fromHead, [-4, 9, -9], [8, 7, 4], cap);
+  tilted(head, L, fromHead, [-4, 9, 5], [8, 7, 4], cap);
   // O cabo: amarelo em cima e a borracha vermelha com sulcos onde a mão fecha, com a ponta creme (fino assim, não fura
   // o antebraço em 1ª pessoa).
   tilted(body, L, O, [-1, 4, -1], [2, 7, 2], (face, p) => {
@@ -1312,7 +1322,7 @@ export function squeakyHammer(layers: M14Layers): BuiltModel {
     combine(shaded(RED), grooves(RED_DARK))(face, p);
     if (face !== 'top' && face !== 'bottom') p.rect(0, p.h - 1, p.w, 1, CREAM);
   });
-  tilted(body, L, O, [-1, 14, -1], [2, 3, 2], shaded(CREAM)); // o apito
+  tilted(head, L, fromHead, [-1, 14, -1], [2, 3, 2], shaded(CREAM)); // o apito
 
   m.socket('hand_r', body.index, O, FORWARD);
   m.socket('hand_l', body.index, LEFT_HAND_AWAY, FORWARD);

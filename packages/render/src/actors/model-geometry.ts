@@ -27,11 +27,22 @@ export interface SocketM {
   readonly dz: number;
 }
 
+/** M14 (frente V): uma peça do modelo: a faixa dela nos índices da geometria e o pivô na pose de repouso (m). */
+export interface PartRange {
+  readonly name: string;
+  readonly start: number;
+  readonly count: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
 export interface ModelBinding {
   readonly id: string;
   readonly kind: ModelKind;
   readonly flags: number;
   readonly geometry: GeometryArrays;
+  readonly parts: readonly PartRange[];
   /** Esfera envolvente no espaço do modelo (m). */
   readonly bounds: { readonly x: number; readonly y: number; readonly z: number; readonly radius: number };
   readonly sockets: ReadonlyMap<string, SocketM>;
@@ -84,7 +95,9 @@ export function buildModelBinding(model: ModelDocument, lookup: LayerLookup): Mo
     (ref.cutout ? VERTEX_FLAG.alphaTest : 0) | (ref.emissive ? VERTEX_FLAG.emissive : 0);
 
   const b = new GeometryBuilder();
+  const parts: PartRange[] = [];
   model.parts.forEach((part, pi) => {
+    const start = b.indices.length;
     const px = pivots[pi * 3]!;
     const py = pivots[pi * 3 + 1]!;
     const pz = pivots[pi * 3 + 2]!;
@@ -128,6 +141,14 @@ export function buildModelBinding(model: ModelDocument, lookup: LayerLookup): Mo
       }
       for (const index of mesh.indices) b.indices.push(base + index);
     }
+    parts.push({
+      name: part.name,
+      start,
+      count: b.indices.length - start,
+      x: px * TEXEL,
+      y: py * TEXEL,
+      z: pz * TEXEL,
+    });
   });
   const geometry = b.build();
 
@@ -164,6 +185,7 @@ export function buildModelBinding(model: ModelDocument, lookup: LayerLookup): Mo
     kind: model.kind,
     flags: model.flags,
     geometry,
+    parts,
     bounds: boundingSphere(geometry),
     sockets,
     debrisColor: model.debrisColor,

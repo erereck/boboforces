@@ -22,6 +22,7 @@ import {
   Scene,
   ShaderMaterial,
   Vector2,
+  Vector3,
   Vector4,
   type InstancedMesh,
   type Object3D,
@@ -56,6 +57,7 @@ import {
   createProjectileBuffer,
   createRenderDebug,
   createViewDesc,
+  createViewmodelPartPose,
   NO_MODEL,
   type RenderMap,
   type ViewDesc,
@@ -216,6 +218,60 @@ describe('passe dos atores (three sem GPU)', () => {
     expect(calls).toContain('compile:principal');
     pass.dispose();
     expect(ctx.scene.getObjectByName('render-atores')).toBeUndefined();
+  });
+
+  it('M14: a peça solta do viewmodel vai num 2º draw, com a pose dela; as outras armas seguem com um só', () => {
+    const { ctx } = fakeContext();
+    const shown: { name: string; start: number; count: number; matrix: Matrix4 }[] = [];
+    (ctx.three as unknown as { render: (scene: Scene) => void }).render = (scene) => {
+      for (const o of scene.children as InstancedMesh[]) {
+        if (!o.visible) continue;
+        const { start, count } = o.geometry.drawRange;
+        shown.push({ name: o.name, start, count, matrix: o.matrix.clone() });
+      }
+    };
+    const pass = createActorPass(ctx);
+    const barrels: ModelDocument['parts'][number] = {
+      name: 'bolt',
+      parent: 0,
+      pivot: [0, 2, -16],
+      boxes: [{ origin: [-1, -1, -8], size: [2, 2, 8], uv: [0, 32], layer: 'metal', inflate: 0, mirror: false }],
+      meshes: [],
+    };
+    const blender: ModelDocument = { ...rifle, id: 'lmg.minigun', parts: [barrels, rifle.parts[0]!].reverse() };
+    pass.setModels([rifle, blender]);
+    pass.setActors(figureActors());
+    pass.update(frame(0));
+    const view = createViewDesc();
+    view.viewmodel.visible = true;
+    const draw = (model: number): typeof shown => {
+      shown.length = 0;
+      view.viewmodel.model = model;
+      pass.beforeView(viewContext(view));
+      pass.afterView(viewContext(view));
+      return [...shown];
+    };
+    expect(draw(0).map((d) => d.name)).toEqual(['viewmodel-rifle']);
+    // Sem pose, a peça fica no repouso: a mesma matriz da arma; as faixas não se cruzam e fecham o total.
+    const rest = draw(1);
+    expect(rest.map((d) => d.name)).toEqual(['viewmodel-lmg.minigun', 'viewmodel-lmg.minigun-bolt']);
+    expect(rest[1]!.matrix.elements).toEqual(rest[0]!.matrix.elements);
+    expect(rest[0]!.start).toBe(0);
+    expect(rest[1]!.start).toBe(rest[0]!.count);
+    expect(rest[1]!.count).toBe(36);
+    const part = createViewmodelPartPose();
+    view.viewmodel.part = part;
+    // Meia volta em torno do pivô (16 texels à frente, 2 acima): o eixo não sai do lugar, o resto vira.
+    part.roll = Math.PI;
+    const spun = draw(1);
+    const axis = [0, 2 / 32, -0.75] as const;
+    const off = [1 / 32, 3 / 32, -0.75] as const;
+    const at = (m: Matrix4, p: readonly [number, number, number]) => new Vector3(...p).applyMatrix4(m);
+    expect(at(spun[1]!.matrix, axis).distanceTo(at(spun[0]!.matrix, axis))).toBeLessThan(1e-5);
+    expect(at(spun[1]!.matrix, off).distanceTo(at(spun[0]!.matrix, [-1 / 32, 1 / 32, -0.75]))).toBeLessThan(1e-5);
+    part.visible = false;
+    expect(draw(1).map((d) => d.name)).toEqual(['viewmodel-lmg.minigun']);
+    pass.dispose();
   });
 
   it('props por grupo: dose da depuração, luz da grade e culling por vista', () => {

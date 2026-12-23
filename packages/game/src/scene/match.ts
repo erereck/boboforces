@@ -487,8 +487,17 @@ import {
   type ViewFeel,
 } from './view-feel.ts';
 import { VIEWMODEL_TWEAK_M14, viewmodelYawM14 } from './viewmodel-m14.ts';
+import {
+  animM14,
+  boomerangSpin,
+  createAnimM14,
+  createAnimM14Sample,
+  gumdropFlash,
+  resetAnimM14,
+  type AnimM14,
+} from './viewmodel-anim-m14.ts';
 import { weaponLabel } from '../bot-card.ts';
-import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook } from './weapon-models.ts';
+import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook, reloadSeconds } from './weapon-models.ts';
 import { createSamples } from './stats.ts';
 import { cleanTypedName } from '../names.ts';
 import { teamColorTable } from '../team-colors.ts';
@@ -742,6 +751,9 @@ const VIEWMODEL_TWEAK_M10: ReadonlyMap<number, ViewmodelTweak> = new Map([
   [WEAPON_CODE.crossbow, { scale: 0.82, x: 0.04, y: -0.02, z: -0.06 }],
   [WEAPON_CODE.grenadeLauncher, { scale: 0.82, x: 0.06, y: -0.03, z: -0.06 }],
 ]);
+
+/** M14 (frente V): o pavio do chiclete grudado (s). */
+const GUMDROP_FUSE_S = weaponDef(WEAPON_CODE.stickyLauncher)!.stickFuseS;
 
 /** Primárias em rodízio do `weapons=mix` do bench. */
 const MIX_PRIMARIES = [
@@ -1002,6 +1014,8 @@ interface ViewSlot {
    * com curva, o tremor por trauma (era o `shake` do M2), o ombro da 3ª pessoa.
    */
   readonly feel: ViewFeel;
+  /** M14 (frente V): o que a arma nova faz na mão desta vista. */
+  readonly anim: AnimM14;
   /** M2 (fase 2c): a tela de morte desta vista (câmera, faixa, radial). */
   readonly death: DeathState;
   /** M12 (fase 2): os tempos da HUD com peso desta vista (`scene/hud-feel.ts`). */
@@ -1613,6 +1627,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       adsBlend: 0,
       flash: 0,
       feel: createViewFeel(),
+      anim: createAnimM14(),
       death: createDeathState(),
       hudFeel: hf.createHudFeel(),
       ammoGain: ag.createAmmoGain(),
@@ -2936,8 +2951,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           }
           if (ev.action === 'reloadStart') {
             reloadStart[i] = timeS;
-            const def = weaponDef(ev.weapon);
-            reloadDur[i] = def ? (def.reloadPerRoundS > 0 ? def.reloadPerRoundS : def.reloadS) : 2;
+            reloadDur[i] = reloadSeconds(weaponDef(ev.weapon), zombiesMode && (v.perks[i]! & PERK.speedy) !== 0);
           } else if (ev.action === 'reloadEnd') {
             reloadStart[i] = -1;
           }
@@ -5811,6 +5825,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     return layout;
   }
 
+  /** M14 (frente V): quando cada chiclete do pool parou (grudou), no `timeS`. */
+  let gumStuckAt = new Float64Array(0);
   /**
    * M2: foguetes e granadas em voo, da `SimView.projectiles` (posição interpolada). O foguete aponta para a velocidade e
    * gira em volta dela, soltando o rastro; a granada rola enquanto voa e fica em pé parada.
@@ -5821,6 +5837,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     let n = 0;
     // M12 (fase 5): todo item com sombra, salvo os que a cena marca (arma na parede, arma da Caixa Misteriosa).
     projectiles.noShadow.fill(0);
+    projectiles.flash.fill(0);
+    if (gumStuckAt.length < pv.alive.length) gumStuckAt = new Float64Array(pv.alive.length);
     for (let p = 0; p < pv.count && n < projectiles.capacity; p++) {
       if (pv.alive[p] !== 1) continue;
       const code = pv.weapon[p]!;
@@ -5885,9 +5903,19 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         // O virote aponta para onde voa (o arco), sem girar.
         projectiles.pitch[n] = Math.atan2(vy, Math.max(flat, 1e-6));
         projectiles.roll[n] = 0;
+      } else if (look === PROJECTILE_LOOK.spin) {
+        // M14 (frente V): o bumerangue voa deitado, girando em volta do eixo de pé.
+        projectiles.yaw[n] = boomerangSpin(timeS, reducedFx) + p;
+        projectiles.pitch[n] = 0;
+        projectiles.roll[n] = 0;
       } else {
         projectiles.pitch[n] = speed > 0.5 ? timeS * 9 + p : 0;
         projectiles.roll[n] = 0;
+        // M14 (frente V): o chiclete grudado (parado) pisca até explodir.
+        if (code === WEAPON_CODE.stickyLauncher) {
+          if (speed > 0.5) gumStuckAt[p] = timeS;
+          else projectiles.flash[n] = gumdropFlash(timeS - gumStuckAt[p]!, GUMDROP_FUSE_S, reducedFx);
+        }
       }
       sampleLightGrid(loaded.lightGrid, x, y, z, lightScratch, 0);
       projectiles.light[n * 3] = lightScratch[0]!;
@@ -7457,6 +7485,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
    */
   let feelTicks = 0;
   const feelSample = createFeelFrameSample();
+  const animSample = createAnimM14Sample();
   const feelOut = createFeelOutput();
   /** O soquete `mag` de cada modelo em relação ao `hand_r` (m), para o pente que cai na recarga. */
   const magOffsets = loaded.modelDocs.map((m) => viewmodelSocketOffset(m, 'mag'));
@@ -7516,6 +7545,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (threw) feelThrow(feel, feel.cooking === 2);
     feel.cooking = cook;
     const at = e < shotAt.length ? shotAt[e]! : -1e9;
+    animSample.shot = at !== feel.shotAt && !threw;
     if (at !== feel.shotAt) {
       feel.shotAt = at;
       if (!threw && held !== null) {
@@ -7540,12 +7570,23 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     fs.weapon = v.weapon[e]!;
     const r0 = e < reloadStart.length ? reloadStart[e]! : -1;
     fs.reload = r0 >= 0 ? clamp((timeS - r0) / Math.max(0.1, reloadDur[e]!), 0, 1) : -1;
+    // Trocar de arma no meio da recarga zera a da sim sem `reloadEnd`: quem diz se ainda recarrega é a flag.
+    animSample.reload = (flags & ENTITY_FLAG.reloading) !== 0 ? fs.reload : -1;
     fs.quietSwitch = slots[s]!.buyOpen;
     fs.reduced = reducedFx;
     // M13 (Q4): o "Balanço da câmera" desligado (a passada e o FOV da corrida), sem mexer no resto do Reduzir efeitos.
     fs.noBob = host.settings.current.accessibility.cameraBob === false;
     feelFrame(feel, fs, yaw, feelOut);
     return feelOut;
+  }
+
+  /** M14 (frente V): o bumerangue da entidade `e` está voando (há um projétil dele no ar)? */
+  function boomerangOut(v: SimView, e: number): boolean {
+    const pv = v.projectiles;
+    for (let p = 0; p < pv.count; p++) {
+      if (pv.alive[p] === 1 && pv.weapon[p] === WEAPON_CODE.boomerang && entityIndex(pv.owner[p]!) === e) return true;
+    }
+    return false;
   }
 
   /**
@@ -7788,6 +7829,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M12 (fase 1): a câmera e a arma na mão (`view-feel.ts`); o tick novo anda o degrau, o pouso, o recuo e a
     // velocidade da entidade seguida.
     const feel = slot.feel;
+    if (dead || entity !== feel.entity) resetAnimM14(slot.anim);
     if (dead) resetViewFeel(feel);
     else if (feelTicks !== feel.tick || entity !== feel.entity) feelTickFrom(feel, v, e, entity);
     const targetEye = viewEyeHeight(v, e, dead ? 0 : flags);
@@ -7997,8 +8039,20 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     vm.offsetZ = (tweak ? tweak.z * away : 0) + fo.vmZ;
     vm.pitch = fo.vmPitch;
     // M14: o giro fixo é da arma da mão: a granada do arremesso rápido aparece no lugar dela e fica reta.
-    vm.yaw = fo.vmYaw + (model === modelOf(v.weapon[e]!) ? viewmodelYawM14(vmCode, away) : 0);
+    const inHand = model === modelOf(v.weapon[e]!);
+    vm.yaw = fo.vmYaw + (inHand ? viewmodelYawM14(vmCode, away) : 0);
     vm.roll = fo.vmRoll;
+    // M14 (frente V): o que a arma nova faz na mão, por cima do `feelFrame`. O tiro e a recarga vêm do `feelFrameFor`.
+    // O giro e a carga (0..1) são da frente C: até a sim dizer, -1 (o giro sai dos tiros).
+    const an = animSample;
+    an.dt = dt;
+    an.code = inHand && vmCode === vmBase ? vmBase : -1;
+    an.ads = ads;
+    an.spin = -1;
+    an.charge = -1;
+    an.away = vmBase === WEAPON_CODE.boomerang && boomerangOut(v, e);
+    an.reduced = reducedFx;
+    animM14(slot.anim, an, vm);
     // Braços do viewmodel com a skin do boneco do dono (1ª das 2 camadas, a mesma do `ActorBuffer.skin`). M12 (fase 1):
     // no FFA e no Royale (sem time na roupa), a luva na cor do jogador da vista (P1–P4).
     vm.skin = skinLayer[e] !== 0xffff ? skinLayer[e]! : 0;

@@ -13,6 +13,8 @@ import { buildModelBinding } from './model-geometry.ts';
 import {
   buildFigureArmGeometry,
   buildViewmodelGeometry,
+  loosePartLast,
+  loosePartOf,
   VIEWMODEL_FIGURE_ARM,
   VIEWMODEL_POSE,
   viewmodelAimOffset,
@@ -145,6 +147,23 @@ describe('modelo .bfmodel', () => {
     expect(nearestToHand).toBeLessThan(0.15);
     // Caixas viradas para fora (a ordem dos índices bate com a normal).
     for (const t of triangles(arm)) expect(dot(t.geometric, t.vertex)).toBeGreaterThan(0);
+  });
+
+  it('M14: os índices da peça solta vão para o fim, sem perder nem repetir triângulo', () => {
+    const weapon = buildModelBinding(synthModel({ id: 'lmg.minigun' }), lookup);
+    expect(weapon.parts.map((p) => p.count).reduce((a, b) => a + b, 0)).toBe(weapon.geometry.indexCount);
+    const vm = buildViewmodelGeometry(weapon);
+    for (const part of weapon.parts) {
+      const last = loosePartLast(vm, part);
+      expect(last.indexCount).toBe(vm.indexCount);
+      expect([...last.indices.subarray(vm.indexCount - part.count)]).toEqual([
+        ...weapon.geometry.indices.subarray(part.start, part.start + part.count),
+      ]);
+      const tri = (g: typeof vm): string[] =>
+        Array.from({ length: g.indexCount / 3 }, (_, t) => g.indices.subarray(t * 3, t * 3 + 3).join()).sort();
+      expect(tri(last)).toEqual(tri(vm));
+    }
+    expect(loosePartOf(buildModelBinding(synthModel(), lookup))).toBeNull();
   });
 
   it('viewmodel do boneco do FutBobo (#56): manga, antebraço e mão por braço, na amostra da paleta, 0,596 m', () => {

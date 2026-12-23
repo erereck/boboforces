@@ -1,8 +1,16 @@
-import { ARSENAL, WEAPON_CODE, WEAPON_DESMONTADOR, weaponDef, weaponFamily, type WeaponDef } from '@boboforces/sim';
+import {
+  ARSENAL,
+  WEAPON_CODE,
+  WEAPON_DESMONTADOR,
+  weaponDef,
+  weaponFamily,
+  ZOMBIE_PERKS,
+  type WeaponDef,
+} from '@boboforces/sim';
 import { describe, expect, it } from 'vitest';
 import { VIEW_KICK, viewKick } from './view-feel.ts';
 import { FEEL_M14 } from './view-feel-m14.ts';
-import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook } from './weapon-models.ts';
+import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook, reloadSeconds } from './weapon-models.ts';
 
 const NONE = 255;
 const BASE = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'rocket', 'lmg', 'knife', 'grenade', 'rocket-shell'];
@@ -44,7 +52,8 @@ describe('modelos das armas com a reserva pela arma-base (M14)', () => {
     expect(m.projectile[WEAPON_CODE.rifle]).toBe(NONE);
   });
 
-  it('o foguetinho aponta e solta rastro como o foguete; o virote só aponta; o resto rola', () => {
+  it('o foguetinho aponta e solta rastro como o foguete; o virote só aponta; o bumerangue gira; o resto rola', () => {
+    expect(projectileLook(WEAPON_CODE.boomerang)).toBe(PROJECTILE_LOOK.spin);
     expect(projectileLook(WEAPON_CODE.rocket)).toBe(PROJECTILE_LOOK.rocket);
     expect(projectileLook(WEAPON_CODE.miniRocket)).toBe(PROJECTILE_LOOK.rocket);
     expect(projectileLook(WEAPON_CODE.crossbow)).toBe(PROJECTILE_LOOK.bolt);
@@ -69,6 +78,16 @@ describe('modelos das armas com a reserva pela arma-base (M14)', () => {
     }
     expect(scoped).toBeGreaterThan(3);
     expect(hasScope(weaponDef(WEAPON_CODE.crossbow)!)).toBe(false);
+  });
+
+  it('a recarga na tela dura a da sim: por cartucho, por pente e na metade com a Speedy', () => {
+    const rifle = weaponDef(WEAPON_CODE.rifle)!;
+    const pump = weaponDef(WEAPON_CODE.shotgun)!;
+    expect(pump.reloadPerRoundS).toBeGreaterThan(0);
+    expect(reloadSeconds(rifle, false)).toBe(rifle.reloadS);
+    expect(reloadSeconds(pump, false)).toBe(pump.reloadPerRoundS);
+    expect(reloadSeconds(rifle, true)).toBe(rifle.reloadS * ZOMBIE_PERKS.speedyReloadMul);
+    expect(reloadSeconds(null, false)).toBe(2);
   });
 
   it('o coice da mão: a linha da arma, ou a da categoria', () => {

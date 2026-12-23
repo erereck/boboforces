@@ -7,7 +7,7 @@
 import { FIGURE_PX_M, FIGURE_SWATCH, figureSwatchCorner, type ModelDocument } from '@boboforces/format';
 import { addTexturedBox, affine, GeometryBuilder, type GeometryArrays } from './geometry.ts';
 import { LAYER_FROM_INSTANCE, VERTEX_FLAG } from './layout.ts';
-import { modelSocket, type ModelBinding, type SocketM } from './model-geometry.ts';
+import { modelSocket, type ModelBinding, type PartRange, type SocketM } from './model-geometry.ts';
 
 /**
  * Pose de repouso no espaço da câmera (m; X direita, Y cima, -Z frente): onde fica o soquete `hand_r` da arma e os
@@ -21,6 +21,46 @@ export const VIEWMODEL_POSE = {
   /** Espessura do braço na 1ª pessoa (fração da caixa da skin): o braço inteiro perto do olho tamparia a tela. */
   armThickness: 0.7,
 } as const;
+
+/**
+ * M14 (frente V): a peça que se mexe sozinha na 1ª pessoa, por modelo (o nome dela na receita). Só estas armas gastam o 2º
+ * draw da vista; quem anima é o `game` (`ViewmodelDesc.part`, `scene/viewmodel-anim-m14.ts`). No bumerangue é a arma toda:
+ * o que sobra são os braços, com a mão vazia enquanto ele voa.
+ */
+export const VIEWMODEL_LOOSE_PART: Readonly<Record<string, string>> = {
+  'rifle.ricochet': 'bolt',
+  'smg.rapid': 'mag',
+  'smg.drum': 'bolt',
+  'pistol.auto': 'bolt',
+  'pistol.pocket': 'bolt',
+  'shotgun.double': 'mag',
+  'shotgun.air': 'bolt',
+  'sniper.charge': 'bolt',
+  'lmg.minigun': 'bolt',
+  'rocket.sticky': 'bolt',
+  'knife.hammer': 'bolt',
+  'knife.boomerang': 'body',
+};
+
+/** A peça solta do modelo (`VIEWMODEL_LOOSE_PART`), ou `null`. */
+export function loosePartOf(weapon: ModelBinding): PartRange | null {
+  const name = VIEWMODEL_LOOSE_PART[weapon.id];
+  if (name === undefined) return null;
+  const part = weapon.parts.find((p) => p.name === name);
+  return part !== undefined && part.count > 0 ? part : null;
+}
+
+/**
+ * Os índices do viewmodel com os da peça solta no fim: os vértices são os mesmos, e cada malha desenha a faixa dela (a
+ * arma com os braços, `[0, total − part.count)`; a peça, o resto). Os da arma vêm primeiro no `buildViewmodelGeometry`.
+ */
+export function loosePartLast(vm: GeometryArrays, part: PartRange): GeometryArrays {
+  const indices = vm.indices.slice();
+  const end = part.start + part.count;
+  indices.set(vm.indices.subarray(end), part.start);
+  indices.set(vm.indices.subarray(part.start, end), vm.indexCount - part.count);
+  return { ...vm, indices };
+}
 
 /**
  * Deslocamento (m, espaço da câmera) que põe o soquete `sight` no centro da tela: é o alvo do ADS do viewmodel (o

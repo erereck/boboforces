@@ -5,6 +5,7 @@ import {
   weaponDef,
   weaponFamily,
   weaponSlotOf,
+  ZOMBIE_PERKS,
   type WeaponDef,
 } from '@boboforces/sim';
 
@@ -71,12 +72,22 @@ export function hasScope(def: WeaponDef): boolean {
   return def.adsZoom >= 3 || def.category === 'sniper' || def.code === WEAPON_CODE.dmr;
 }
 
-/** Como o projétil se move na tela: o foguete aponta, gira no eixo e deixa rastro; o virote só aponta; o resto rola. */
-export const PROJECTILE_LOOK = { tumble: 0, rocket: 1, bolt: 2 } as const;
+/** Quanto dura a recarga na tela (s): a do cartucho ou a do pente; com a Speedy do Bobo Zombies, a metade, como na sim. */
+export function reloadSeconds(def: WeaponDef | null, speedy: boolean): number {
+  const s = def === null ? 2 : def.reloadPerRoundS > 0 ? def.reloadPerRoundS : def.reloadS;
+  return speedy ? s * ZOMBIE_PERKS.speedyReloadMul : s;
+}
+
+/**
+ * Como o projétil se move na tela: o foguete aponta, gira no eixo e deixa rastro; o virote só aponta; o bumerangue gira
+ * deitado; o resto rola.
+ */
+export const PROJECTILE_LOOK = { tumble: 0, rocket: 1, bolt: 2, spin: 3 } as const;
 
 export function projectileLook(code: number): number {
   // As de modo (o Desmontador, o cuspe) são cópias do lança-foguetes na tabela, mas rolam.
   const def = weaponSlotOf(code) < 0 ? null : weaponDef(code);
   if (def?.fire === WEAPON_FIRE.bolt) return PROJECTILE_LOOK.bolt;
+  if (def?.returns === true) return PROJECTILE_LOOK.spin;
   return def?.category === 'explosive' ? PROJECTILE_LOOK.rocket : PROJECTILE_LOOK.tumble;
 }

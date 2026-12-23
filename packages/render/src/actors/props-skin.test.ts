@@ -42,6 +42,7 @@ function boxBinding(id: string): ModelBinding {
     kind: 'prop',
     flags: 0,
     geometry,
+    parts: [],
     bounds: { x: 0, y: 0.5, z: 0, radius: Math.sqrt(0.75) },
     sockets: new Map(),
     debrisColor: 0x884422,

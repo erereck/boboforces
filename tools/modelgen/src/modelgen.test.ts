@@ -256,6 +256,22 @@ describe('modelgen', () => {
     }
   });
 
+  it('M14: a tampa da chaleira tem 2 texels de folga até o tubo da luneta (ela sobe até 1,6 fervendo)', () => {
+    const kettle = byId.get('sniper.charge')!;
+    const part = (name: string): ModelDocument['parts'][number] => kettle.parts.find((p) => p.name === name)!;
+    const lid = part('bolt');
+    const top = Math.max(...lid.boxes.map((b) => lid.pivot[1] + b.origin[1] + b.size[1]));
+    const scope = part('scope');
+    // Só o que passa em cima da tampa: os pés e as lentes ficam na frente e atrás dela.
+    const [z0, z1] = [lid.pivot[2] - 2.5, lid.pivot[2] + 2.5];
+    const over = scope.boxes.filter((b) => {
+      const z = scope.pivot[2] + b.origin[2];
+      return z < z1 && z + b.size[2] > z0;
+    });
+    expect(over).toHaveLength(1);
+    expect(scope.pivot[1] + over[0]!.origin[1] - top).toBe(2);
+  });
+
   it('modelo pronto com ID não registrado fica fora do pacote', () => {
     for (const m of build.pending) expect(byId.has(m.doc.id)).toBe(false);
   });
