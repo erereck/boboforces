@@ -146,7 +146,7 @@ export class EventQueue {
     16,
   );
   private readonly melees = new EventPool<Mutable<MeleeEvent>>(
-    () => ({ type: 'melee', tick: 0, attacker: 0, target: 0 }),
+    () => ({ type: 'melee', tick: 0, attacker: 0, target: 0, weapon: 0 }),
     16,
   );
   private readonly phases = new EventPool<Mutable<MatchPhaseEvent>>(
@@ -478,11 +478,12 @@ export class EventQueue {
     this.push(e);
   }
 
-  melee(tick: number, attacker: EntityId, target: EntityId): void {
+  melee(tick: number, attacker: EntityId, target: EntityId, weapon: number): void {
     const e = this.melees.acquire();
     e.tick = tick;
     e.attacker = attacker;
     e.target = target;
+    e.weapon = weapon;
     this.push(e);
   }
 

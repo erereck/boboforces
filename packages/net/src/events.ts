@@ -83,6 +83,7 @@ export const EVENT_SCHEMA: { readonly [T in NetEventType]: readonly EvField<T>[]
   melee: [
     ['attacker', 'u32'],
     ['target', 'u32'],
+    ['weapon', 'u8'],
   ],
   matchPhase: [['phase', ['warmup', 'playing', 'ended', 'suddenDeath']]],
   wave: [

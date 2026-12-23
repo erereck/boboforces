@@ -178,6 +178,10 @@ export interface MeleeEvent extends EventBase {
   readonly attacker: EntityId;
   /** `NULL_ENTITY` quando errou. */
   readonly target: EntityId;
+  /**
+   * M14: o código da arma que golpeou (no Gun Game a da mão pode trocar no mesmo tick); `WEAPON_NONE` = o golpe do zumbi.
+   */
+  readonly weapon: number;
 }
 
 /**

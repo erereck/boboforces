@@ -11,14 +11,7 @@ import type { NavGrid } from '@boboforces/nav';
 import { u16ToYaw, yawToU16 } from '@boboforces/shared';
 import { METRICS } from '../config/metrics.ts';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
-import {
-  isPrimaryWeapon,
-  loadoutSecondary,
-  paintPrimaryFor,
-  WEAPON_SLOT,
-  weaponDef,
-  weaponMaskBit,
-} from '../config/weapons.ts';
+import { paintPrimaryFor, WEAPON_SLOT, weaponDef, weaponMaskBit, weaponSlotOf } from '../config/weapons.ts';
 import {
   BOT_CONTROLLER_BASE,
   MAX_BOTS,
@@ -29,6 +22,7 @@ import {
 } from '../constants.ts';
 import { isBody, WEAPON_NONE, type SimContext } from '../context.ts';
 import { lockStaleRequest } from './hand.ts';
+import { chooseWeapon, sideWeapon } from './loadout.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY, type EntityId } from '../entity.ts';
 import { expandRecipe, type ControllerSlot } from '../recipe.ts';
 import type { StateField } from '../state.ts';
@@ -218,7 +212,7 @@ export class OwnerState implements OwnerView {
    */
   teamRules: ((e: number, team: number) => void) | null = null;
 
-  constructor(reserve: number, reserveBase: number, teams: number, weaponMask: Uint16Array) {
+  constructor(reserve: number, reserveBase: number, teams: number, weaponMask: Uint32Array) {
     this.reserve = reserve;
     this.reserveBase = reserveBase;
     this.teams = teams;
@@ -286,8 +280,10 @@ function applyCommand(ctx: SimContext, o: OwnerState, cmd: OwnerCommand, seq: nu
     else if (cmd.kind === 'setTeam') {
       if (validTeam(o, cmd.team)) setTeam(ctx, o, e, cmd.team);
       else reason = 'team';
-    } else if (Number.isInteger(cmd.weapon) && isPrimaryWeapon(cmd.weapon)) givePrimary(ctx, e, cmd.weapon);
-    else reason = 'weapon';
+    } else if (weaponSlotOf(cmd.weapon) >= 0 && weaponSlotOf(cmd.weapon) !== WEAPON_SLOT.throwable) {
+      // M14: qualquer arma do arsenal menos a granada (o slot sai da arma).
+      giveWeapon(ctx, e, cmd.weapon);
+    } else reason = 'weapon';
   }
   // A recusa com alvo diz qual era (a UI mostra em quem); o `spawnBot` recusado e o `setModifier` não têm.
   const entity = e >= 0 ? s.idOf(e) : 'entity' in cmd ? cmd.entity : NULL_ENTITY;
@@ -398,7 +394,8 @@ function setTeam(ctx: SimContext, o: OwnerState, e: number, team: number): void 
 
 /**
  * As armas do loadout que as regras de agora não liberam: a primária vira a 1ª liberada (cheia), a secundária a
- * liberada (M10: o revólver, se a lista o cita), as outras saem; a mão vai para o 1º slot que sobrou se a dela saiu.
+ * liberada (M10: o revólver, se a lista o cita; M14: a escolhida, e o corpo a corpo também), as outras saem; a mão vai
+ * para o 1º slot que sobrou se a dela saiu.
  * Sem restrição (máscara 0), nada muda.
  */
 function reequip(ctx: SimContext, e: number): void {
@@ -410,12 +407,12 @@ function reequip(ctx: SimContext, e: number): void {
   for (let slot = 0; slot < WEAPON_SLOT_COUNT; slot++) {
     const code = s.loadout[k + slot]!;
     if (code === WEAPON_NONE || (mask & weaponMaskBit(code)) !== 0) continue;
-    const second = loadoutSecondary(mask);
+    const side = slot === WEAPON_SLOT.secondary || slot === WEAPON_SLOT.melee ? sideWeapon(ctx, e, slot, mask) : -1;
     const next =
       slot === WEAPON_SLOT.primary
         ? allowedPrimaryOrNone(mask)
-        : slot === WEAPON_SLOT.secondary && (mask & weaponMaskBit(second)) !== 0
-          ? second
+        : (mask & weaponMaskBit(side)) !== 0
+          ? side
           : WEAPON_NONE;
     const def = weaponDef(next);
     s.loadout[k + slot] = next;
@@ -597,17 +594,20 @@ function removeBot(ctx: SimContext, o: OwnerState, e: number): void {
 }
 
 /**
- * Dá a primária `code` (cheia, na mão; a mesma troca da parede do Zombies) e faz ela ficar: vira a escolha do próximo
- * spawn e entra nas armas liberadas do bot (quando a regra dele restringe). No Paintball vai a versão de tinta dela
- * (a escolha fica com a de verdade: o renascer dá a de tinta de novo, `paintLoadout`). M13 (Q1b): também o "Trocar
- * arma" do Treino (`training.ts`).
+ * Dá a arma `code` do arsenal (cheia, na mão; a mesma troca da parede do Zombies) no slot dela e faz ela ficar: vira a
+ * escolha do próximo spawn (`chooseWeapon`) e entra nas armas liberadas do bot (quando a regra dele restringe). No
+ * Paintball a primária vai na versão de tinta (a escolha fica com a de verdade: o renascer dá a de tinta de novo,
+ * `paintLoadout`). M13 (Q1b): também o "Trocar arma" do Treino (`training.ts`). M14: era `givePrimary`; agora serve
+ * também à secundária e ao corpo a corpo.
  */
-export function givePrimary(ctx: SimContext, e: number, code: number): void {
+export function giveWeapon(ctx: SimContext, e: number, code: number): void {
   const s = ctx.s;
-  const live = ctx.paintHits > 0 ? paintPrimaryFor(code) : code;
+  const slot = weaponSlotOf(code);
+  if (slot < 0) return;
+  const live = ctx.paintHits > 0 && slot === WEAPON_SLOT.primary ? paintPrimaryFor(code) : code;
   const def = weaponDef(live)!;
-  const k = e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary;
-  s.primaryChoice[e] = code;
+  const k = e * WEAPON_SLOT_COUNT + slot;
+  chooseWeapon(ctx, e, code);
   const mask = ctx.rules.weaponMask[e]!;
   if (mask !== 0) ctx.rules.weaponMask[e] = mask | weaponMaskBit(code);
   if ((s.flags[e]! & F.dead) !== 0) return;
@@ -615,8 +615,8 @@ export function givePrimary(ctx: SimContext, e: number, code: number): void {
   s.slotClip[k] = def.clipSize;
   s.slotReserve[k] = def.reserve;
   // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
-  lockStaleRequest(ctx, e, WEAPON_SLOT.primary);
-  s.slot[e] = WEAPON_SLOT.primary;
+  lockStaleRequest(ctx, e, slot);
+  s.slot[e] = slot;
   s.weapon[e] = live;
   s.reloadTicks[e] = 0;
   s.burstShots[e] = 0;

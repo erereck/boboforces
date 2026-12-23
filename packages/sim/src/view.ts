@@ -173,7 +173,15 @@ export interface SimView {
    * (o grupo `rules`, protocolo 14): as Ferramentas do Dono mudam a máscara no host, e a dica da troca e o radial do
    * amigo leem daqui.
    */
-  readonly weaponMask: Uint16Array;
+  readonly weaponMask: Uint32Array;
+  /**
+   * M14: a arma que cada entidade escolheu para o PRÓXIMO renascer, por slot (código; `NO_WEAPON_CHOICE`, 255 = nenhuma na
+   * secundária e no corpo a corpo: a pistola e a faca de sempre, ou a que as armas permitidas citarem: `loadoutWeapon`).
+   * É o que o seletor destaca em cada slot; a arma de AGORA está no `loadout`. Viaja na rede (o grupo `rules`).
+   */
+  readonly primaryChoice: Uint8Array;
+  readonly secondaryChoice: Uint8Array;
+  readonly meleeChoice: Uint8Array;
 }
 
 /** M11 (fase 4): os pontos das armas no mapa (metros nos pés; o código da arma) e os ticks até a arma pega voltar. */
@@ -214,13 +222,14 @@ export const PICKUP_KIND = {
   weaponBase: 32,
   /**
    * M11 (fase 4): o ponto vazio de uma arma no mapa (`spotBase` + código da arma que volta), com o `ticksLeft` até ela
-   * voltar. A arma no ponto é a do Royale (`weaponBase` + código).
+   * voltar. A arma no ponto é a do Royale (`weaponBase` + código). M14: 128 (era 64), para caberem os códigos acima do
+   * 31: as armas ocupam de 32 a 127 e os pontos vazios de 128 a 223.
    */
-  spotBase: 64,
+  spotBase: 128,
 } as const;
 /** M11 (fase 4): a arma que volta a um ponto vazio de arma no mapa (255, o `WEAPON_NONE`, se o pickup não for um). */
 export function spotWeapon(kind: number): number {
-  return kind >= PICKUP_KIND.spotBase && kind < PICKUP_KIND.spotBase + 32 ? kind - PICKUP_KIND.spotBase : 255;
+  return kind >= PICKUP_KIND.spotBase ? kind - PICKUP_KIND.spotBase : 255;
 }
 /** M3 (fase 4d): quantos tipos de drop do Bobo Zombies (de `maxAmmo` a `carpenter`). */
 export const DROP_KINDS = 5;

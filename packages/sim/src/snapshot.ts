@@ -24,7 +24,8 @@ const SNAPSHOT_MAGIC = 0x50414e53; // 'SNAP'
 // 19 (M8, fase 7): os campos do Arcade (só com ele).
 // 20 (M9, fase 4): os campos do dono (só com as Ferramentas do Dono).
 // 21 (M12, fase 6): o agachar guardado para o deslize no pouso (`slideBufferTicks`).
-const SNAPSHOT_VERSION = 21;
+// 22 (M14): a máscara de armas do dono em 32 bits e as escolhas de secundária e de corpo a corpo (`choiceFields`).
+const SNAPSHOT_VERSION = 22;
 
 const PHASES: readonly MatchPhase[] = ['warmup', 'playing', 'ended', 'suddenDeath'];
 
@@ -112,6 +113,8 @@ export function hashState(ctx: SimContext, h: StateHasher): number {
   if (ctx.arcade) for (const f of s.arcadeFields) h.bytes(f.array.subarray(0, s.count * f.stride));
   // M9 (fase 4): o dono (só com ele: o hash das partidas sem as ferramentas não muda).
   if (ctx.owner !== null) for (const f of ctx.owner.fields) h.bytes(f.array.subarray(0, s.count * f.stride));
+  // M14: as escolhas de secundária e de corpo a corpo (só quando alguém escolheu: o hash dos outros não muda).
+  if (s.anyChoice()) for (const f of s.choiceFields) h.bytes(f.array.subarray(0, s.count * f.stride));
   return h.digest();
 }
 
@@ -235,6 +238,7 @@ export function writeState(ctx: SimContext, w: BitWriter): void {
     }
     if (ctx.arcade) for (const f of s.arcadeFields) writeArray(w, f.array, s.count * f.stride);
     if (ctx.owner !== null) for (const f of ctx.owner.fields) writeArray(w, f.array, s.count * f.stride);
+    for (const f of s.choiceFields) writeArray(w, f.array, s.count * f.stride);
   }
 }
 
@@ -355,5 +359,6 @@ export function readState(ctx: SimContext, r: BitReader): void {
     }
     if (ctx.arcade) for (const f of s.arcadeFields) readArray(r, f.array, s.count * f.stride);
     if (ctx.owner !== null) for (const f of ctx.owner.fields) readArray(r, f.array, s.count * f.stride);
+    for (const f of s.choiceFields) readArray(r, f.array, s.count * f.stride);
   }
 }

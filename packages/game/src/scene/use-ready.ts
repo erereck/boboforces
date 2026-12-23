@@ -1,5 +1,5 @@
 import { USE_READY, WEAPON_SLOT_COUNT, type UseReadyMode } from '@boboforces/input';
-import { ROYALE, WEAPON_BIG_BRRT, WEAPON_FIRE, weaponDef, type SimView, type WeaponDef } from '@boboforces/sim';
+import { ROYALE, WEAPON_FIRE, weaponDef, type SimView, type WeaponDef } from '@boboforces/sim';
 import { HUD_DOWNED, HUD_INTERACT, type HudModel } from '@boboforces/ui';
 
 /**
@@ -17,11 +17,11 @@ export function hudUseNear(m: Readonly<HudModel>, revivePrompt: string): boolean
 
 /**
  * O botão de recarregar faria algo agora (a conta da sim, `weapons.ts`): uma arma de pente na mão (não a faca, a
- * granada nem a Big Brrt, que esfria sozinha), com o pente incompleto, reserva e sem recarregar já. `m.clip` e
+ * granada nem a de calor, que esfria sozinha: a Big Brrt, a Hair Dryer, a Blender), com o pente incompleto, reserva e sem recarregar já. `m.clip` e
  * `m.reserve` são os da arma da mão.
  */
 export function reloadWouldAct(m: Readonly<HudModel>, held: WeaponDef | null, reloading: boolean): boolean {
-  if (held === null || reloading || held.clipSize <= 0 || held.code === WEAPON_BIG_BRRT) return false;
+  if (held === null || reloading || held.clipSize <= 0 || held.heatPerShot > 0) return false;
   if (held.fire === WEAPON_FIRE.thrown || held.fire === WEAPON_FIRE.melee) return false;
   return m.reserve > 0 && m.clip < held.clipSize;
 }

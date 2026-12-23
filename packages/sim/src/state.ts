@@ -1,5 +1,6 @@
 import { IndexAllocator } from '@boboforces/shared';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
+import { NO_WEAPON_CHOICE } from './config/weapons.ts';
 import {
   MAX_CONTROLLERS_WITH_ZOMBIES,
   MAX_ENTITIES,
@@ -77,6 +78,12 @@ export class SimState {
   readonly staleWeapon = new Int16Array(MAX_ENTITIES).fill(-1);
   /** Primária escolhida para o PRÓXIMO spawn (código; vem de `InputFrame.primary` ou de `SimConfig.primaries`). */
   readonly primaryChoice = new Uint8Array(MAX_ENTITIES);
+  /**
+   * M14: a secundária e o corpo a corpo escolhidos para o PRÓXIMO spawn (código; `NO_WEAPON_CHOICE` = nenhum: a pistola e
+   * a faca de sempre). No hash só quando alguém escolheu (`choiceFields`): as partidas sem escolha não mudam.
+   */
+  readonly secondaryChoice = new Uint8Array(MAX_ENTITIES).fill(NO_WEAPON_CHOICE);
+  readonly meleeChoice = new Uint8Array(MAX_ENTITIES).fill(NO_WEAPON_CHOICE);
   /** Movimento. */
   readonly coyoteTicks = new Int16Array(MAX_ENTITIES);
   readonly jumpBufferTicks = new Int16Array(MAX_ENTITIES);
@@ -214,6 +221,8 @@ export class SimState {
   readonly royaleFields: readonly StateField[];
   /** M8 (fase 7): os campos do Arcade (só no hash e no snapshot com ele). */
   readonly arcadeFields: readonly StateField[];
+  /** M14: as escolhas de secundária e de corpo a corpo (sempre no snapshot; no hash, só com alguma: `anyChoice`). */
+  readonly choiceFields: readonly StateField[];
 
   constructor() {
     const f = (name: string, array: StateArray, stride = 1): StateField => ({ name, array, stride });
@@ -316,6 +325,15 @@ export class SimState {
       f('slideSpeed', this.slideSpeed),
       f('wallKeys', this.wallKeys, 2),
     ];
+    this.choiceFields = [f('secondaryChoice', this.secondaryChoice), f('meleeChoice', this.meleeChoice)];
+  }
+
+  /** M14: alguém escolheu a secundária ou o corpo a corpo? */
+  anyChoice(): boolean {
+    for (let e = 0; e < this.count; e++) {
+      if (this.secondaryChoice[e] !== NO_WEAPON_CHOICE || this.meleeChoice[e] !== NO_WEAPON_CHOICE) return true;
+    }
+    return false;
   }
 
   /** Projétil num slot livre (`projAlive` ligado); -1 = pool cheio. */
@@ -366,6 +384,8 @@ export class SimState {
     this.controller[i] = controller;
     this.flags[i] = 0;
     this.staleWeapon[i] = -1;
+    this.secondaryChoice[i] = NO_WEAPON_CHOICE;
+    this.meleeChoice[i] = NO_WEAPON_CHOICE;
     if (i + 1 > this.count) this.count = i + 1;
     return makeEntityId(i, gen);
   }

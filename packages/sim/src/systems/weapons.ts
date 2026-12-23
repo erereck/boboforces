@@ -5,11 +5,9 @@ import { clamp, DEG_TO_RAD, HALF_PI, TAU } from '@boboforces/shared';
 import { BLOCK_FLAG, cellBlock, createRayHit, raycastGrid } from '@boboforces/world';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
 import {
-  BIG_BRRT_COOL,
   GRENADE_THROW,
   SPREAD_STATE_MULTIPLIER,
   SPREAD_WALKING_SPEED,
-  WEAPON_BIG_BRRT,
   WEAPON_FIRE,
   WEAPON_SLOT,
   weaponDef,
@@ -121,7 +119,7 @@ export function weaponSystem(ctx: SimContext): void {
     if (s.switchTicks[e]! > 0) s.switchTicks[e]!--;
     // M2 (fase 3b): munição infinita (regra do bot): pente ou reserva voltam ao cheio a cada tick.
     // M6 (fase 4): o modificador "munição infinita sem recarga" vale como pente infinito nas armas de tiro (a granada e
-    // a Big Brrt, que usa o pente como calor, ficam com a regra de cada um).
+    // as de calor, como a Big Brrt, em que o pente é o calor, ficam com a regra de cada uma).
     const ruleAmmo = ctx.rules.ammo[e]!;
     const chaosAmmo = modOn(ctx, MOD.infiniteAmmo);
     if (ruleAmmo !== AMMO_RULE.normal || chaosAmmo) {
@@ -129,7 +127,7 @@ export function weaponSystem(ctx: SimContext): void {
         const d = weaponDef(s.loadout[base + q]!);
         if (d === null) continue;
         const ammoRule =
-          chaosAmmo && d.fire !== WEAPON_FIRE.thrown && d.code !== WEAPON_BIG_BRRT ? AMMO_RULE.infiniteClip : ruleAmmo;
+          chaosAmmo && d.fire !== WEAPON_FIRE.thrown && d.heatPerShot === 0 ? AMMO_RULE.infiniteClip : ruleAmmo;
         if (ammoRule === AMMO_RULE.infiniteClip) s.slotClip[base + q] = d.clipSize;
         else if (ammoRule === AMMO_RULE.infiniteReserve) s.slotReserve[base + q] = d.reserve;
       }
@@ -220,10 +218,11 @@ export function weaponSystem(ctx: SimContext): void {
     } else if (
       s.switchTicks[e] === 0 &&
       def.clipSize > 0 &&
-      s.slotReserve[k]! > 0 &&
-      // M6 (fase 3): a Big Brrt não recarrega no botão (o pente é o calor: esfria sozinha; só o zero trava).
+      // M14: a arma de calor não gasta reserva (nunca acaba).
+      (s.slotReserve[k]! > 0 || def.heatPerShot > 0) &&
+      // M6 (fase 3): a de calor não recarrega no botão (o pente é o calor: esfria sozinha; só o zero trava).
       (s.slotClip[k] === 0 ||
-        ((pressed & BUTTON.reload) !== 0 && s.slotClip[k]! < def.clipSize && def.code !== WEAPON_BIG_BRRT))
+        ((pressed & BUTTON.reload) !== 0 && s.slotClip[k]! < def.clipSize && def.heatPerShot === 0))
     ) {
       s.reloadTicks[e] = Math.max(
         1,
@@ -232,13 +231,11 @@ export function weaponSystem(ctx: SimContext): void {
       ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'reloadStart');
     }
     if (s.reloadTicks[e]! > 0) fl |= F.reloading;
-    // M6 (fase 3): a Big Brrt esfria parada (o pente é o calor; no zero, a recarga acima é o superaquecimento).
-    else if (
-      def.code === WEAPON_BIG_BRRT &&
-      s.slotClip[k]! < def.clipSize &&
-      ctx.tick - s.lastShotTick[e]! > secondsToTicks(BIG_BRRT_COOL.delayS, hz)
-    ) {
-      s.slotClip[k] = Math.min(def.clipSize, s.slotClip[k]! + Math.max(1, Math.round(BIG_BRRT_COOL.perS / hz)));
+    // M6 (fase 3): a de calor (a Big Brrt; M14: a Hair Dryer, a Blender) esfria parada; no zero, a recarga acima é o
+    // superaquecimento.
+    else if (def.heatPerShot > 0 && s.slotClip[k]! < def.clipSize) {
+      const n = ctx.tick - s.lastShotTick[e]! - secondsToTicks(def.heatCoolDelayS, hz);
+      if (n > 0) s.slotClip[k] = Math.min(def.clipSize, s.slotClip[k]! + heatCooled(def, n, hz));
     }
 
     const ready =
@@ -340,11 +337,21 @@ export function weaponSystem(ctx: SimContext): void {
 const freeReserve = (ctx: SimContext, e: number): boolean =>
   ctx.zombiesMode && ctx.s.controller[e]! >= BOT_CONTROLLER_BASE;
 
+/**
+ * M14: quantos tiros a arma de calor esfria no `n`-ésimo tick depois da espera (`heatCoolDelayS`): a diferença dos
+ * totais arredondados, para a soma ser a do `heatCoolPerS` em qualquer `hz` (22,5 por segundo não vira 60).
+ */
+export function heatCooled(def: WeaponDef, n: number, hz: number): number {
+  const perS = def.heatCoolPerS * def.clipSize;
+  return Math.floor((n * perS) / hz) - Math.floor(((n - 1) * perS) / hz);
+}
+
 /** Fim de um ciclo de recarga: o pente inteiro, ou 1 cartucho (e o próximo ciclo, se ainda faltar). */
 function finishReload(ctx: SimContext, e: number, k: number, def: WeaponDef): void {
   const s = ctx.s;
   const spend = freeReserve(ctx, e) ? 0 : 1;
-  if (def.reloadPerRoundS > 0) {
+  if (def.heatPerShot > 0) s.slotClip[k] = def.clipSize;
+  else if (def.reloadPerRoundS > 0) {
     s.slotClip[k] = s.slotClip[k]! + 1;
     s.slotReserve[k] = s.slotReserve[k]! - spend;
     if (s.slotClip[k]! < def.clipSize && s.slotReserve[k]! > 0) {
@@ -716,7 +723,7 @@ function swingKnife(ctx: SimContext, e: number, def: WeaponDef): void {
   }
   const attacker = s.idOf(e);
   if (best < 0) {
-    ctx.events.melee(ctx.tick, attacker, NULL_ENTITY);
+    ctx.events.melee(ctx.tick, attacker, NULL_ENTITY, def.code);
     return;
   }
   const b3 = best * 3;
@@ -737,7 +744,7 @@ function swingKnife(ctx: SimContext, e: number, def: WeaponDef): void {
   const table = ctx.figures.table;
   if (table === null) throw new Error('sim: tabela de jogo solta (dispose)');
   aimPointWorldWith(table, s, best, false, knifePoint, s.chaosScale[best]!);
-  ctx.events.melee(ctx.tick, attacker, s.idOf(best));
+  ctx.events.melee(ctx.tick, attacker, s.idOf(best), def.code);
   const i = ctx.damage.push(
     best,
     attacker,

@@ -14,8 +14,9 @@ export const SNIPER_KILL_DAMAGE = 10_000;
  */
 export function partDamage(ctx: SimContext, def: WeaponDef, t: number, bone: FigurePart, target: number): number {
   const cat = FIGURE_PART_CATEGORY[bone]!;
-  // Só a sniper (a besta e o DMR têm categoria própria: a regra não vale para eles).
-  if (ctx.mods.sniperBodyKill && def.category === 'sniper') return SNIPER_KILL_DAMAGE;
+  // Só a sniper (a besta e o DMR têm categoria própria: a regra não vale para eles). M14: nem a de carga (a Kettle), que
+  // já mata no corpo com a carga cheia: sem isto, um toque sem carga mataria.
+  if (ctx.mods.sniperBodyKill && def.category === 'sniper' && def.chargeS === 0) return SNIPER_KILL_DAMAGE;
   if (ctx.mods.headshotOnly && cat !== PART_HEAD) return 0;
   const base = weaponDamageAt(def, t);
   if (cat === PART_HEAD) {

@@ -52,7 +52,7 @@ import {
   AI_SENSES,
   AI_SOLDIER,
   AI_SUPPORT,
-  AI_WEAPON_USE,
+  aiWeaponUse,
   type AiWeaponUse,
 } from './config.ts';
 import type { AiContext } from './context.ts';
@@ -137,7 +137,7 @@ import { aimErrorScale, burstAllows, burstLength, stepAimError, trackTarget } fr
  *   corpos. Sem navegação (M0, mapas de teste), anda reto com desvio simples por sondas de células;
  * - mira e tiro pelo modelo de habilidade dos 5 níveis (reação, giro, erro gaussiano que fecha na aquisição, recoil,
  *   cabeça), ADS de longe e o movimento em combate do nível;
- * - M2 (fase 1d): uso de cada arma (`AI_WEAPON_USE`): distância preferida (chega perto ou recua), ADS por arma, a
+ * - M2 (fase 1d): uso de cada arma (`aiWeaponUse`): distância preferida (chega perto ou recua), ADS por arma, a
  *   sniper só atira com o ADS completo, o foguete mira no pé com antecipação; troca para a pistola com a primária vazia
  *   ou com o alvo perto demais para o foguete e a sniper, e para a faca com o alvo colado. Nas semiautomáticas o
  *   gatilho solta um tick entre dois tiros (a sim só atira na borda). Granada: só com o N2 (fase 3).
@@ -1394,7 +1394,7 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
   // M2: slot pela distância e pela munição; a decisão de tiro vale para a arma NA MÃO (a troca leva 0,4 s).
   chooseSlot(view, b, e, dist);
   const held = weaponDef(view.weapon[e]!);
-  const use: AiWeaponUse = held ? AI_WEAPON_USE[held.category] : AI_WEAPON_USE.rifle;
+  const use: AiWeaponUse = aiWeaponUse(held);
   // M10 (fase 7): a besta e o lança-granadas sobem a mira pelo arco do projétil (a conta da granada, `throwPitch`).
   let arcPitch = Number.NaN;
   const t3 = tg * 3;
@@ -1541,15 +1541,14 @@ function slotEmpty(view: SimView, e: number, slot: number): boolean {
  */
 function chooseSlot(view: SimView, b: SoldierBrain, e: number, dist: number): void {
   const primary = weaponDef(view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary]!);
-  const primaryUse = primary ? AI_WEAPON_USE[primary.category] : AI_WEAPON_USE.rifle;
+  const primaryUse = aiWeaponUse(primary);
   const primaryEmpty = slotEmpty(view, e, WEAPON_SLOT.primary);
   const pistolEmpty = slotEmpty(view, e, WEAPON_SLOT.secondary);
   // M2 (fase 3g): loadout restrito (regra do bot): sem faca não troca para ela; sem nada além da primária, fica nela.
   const hasMelee = hasSlotWeapon(view, e, WEAPON_SLOT.melee);
   let want = b.wantSlot;
-  // As escopetas (M10: a automática também) matam de perto: com elas, nada de faca.
-  const shotgun = primary?.category === 'shotgun' || primary?.category === 'autoShotgun';
-  if (dist < AI_KNIFE.switchM && !shotgun && hasMelee) want = WEAPON_SLOT.melee;
+  // As escopetas (M10: a automática também) matam de perto: com elas, nada de faca (`closeKill`).
+  if (dist < AI_KNIFE.switchM && primaryUse.closeKill !== true && hasMelee) want = WEAPON_SLOT.melee;
   else if (want === WEAPON_SLOT.melee && (dist > AI_KNIFE.backM || !hasMelee)) want = WEAPON_SLOT.primary;
   if (want !== WEAPON_SLOT.melee) {
     const tooClose = primaryUse.pistolBelowM > 0 && dist < primaryUse.pistolBelowM;

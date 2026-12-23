@@ -72,7 +72,7 @@ const SAMPLES: SimEvent[] = [
   { type: 'move', tick: 12, entity: 0x10001, move: 'land', speed: 7.25 },
   { type: 'weapon', tick: 12, entity: 0x10001, weapon: 7, action: 'cook', forced: false },
   { type: 'weapon', tick: 12, entity: 0x10001, weapon: 0, action: 'switch', forced: true },
-  { type: 'melee', tick: 13, attacker: 0x10001, target: 0 },
+  { type: 'melee', tick: 13, attacker: 0x10001, target: 0, weapon: 46 },
   { type: 'matchPhase', tick: 13, phase: 'suddenDeath' },
   { type: 'wave', tick: 14, wave: 12, action: 'clear' },
   { type: 'down', tick: 14, entity: 0x10001, by: 0x30009, action: 'selfRevive' },

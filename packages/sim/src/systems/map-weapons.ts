@@ -1,15 +1,7 @@
 import { recipeWeaponPickups, type MatchRecipe } from '@boboforces/format';
 import { BUTTON, WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { MAP_WEAPONS, MATCH_DEFAULTS } from '../config/rules.ts';
-import {
-  ARSENAL,
-  isPrimaryWeapon,
-  WEAPON_CODE,
-  WEAPON_SLOT,
-  weaponCodeOf,
-  weaponDef,
-  weaponMaskBit,
-} from '../config/weapons.ts';
+import { ARSENAL, isPrimaryWeapon, WEAPON_SLOT, weaponCodeOf, weaponDef, weaponMaskBit } from '../config/weapons.ts';
 import { secondsToTicks } from '../constants.ts';
 import { WEAPON_NONE, type SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
@@ -49,9 +41,11 @@ export interface MapWeaponsState {
   readonly spotMask: number;
 }
 
-/** Revisão: as armas de mão de reserva (pistola, revólver e faca): com uma delas, nascer sem a primária não desarma. */
-const SIDEARMS =
-  weaponMaskBit(WEAPON_CODE.pistol) | weaponMaskBit(WEAPON_CODE.revolver) | weaponMaskBit(WEAPON_CODE.knife);
+/** Revisão: as armas de mão de reserva (as secundárias e as de corpo a corpo): com uma, nascer sem a primária não desarma. */
+const SIDEARMS = ARSENAL.reduce(
+  (m, w) => (w.slot === WEAPON_SLOT.secondary || w.slot === WEAPON_SLOT.melee ? m | weaponMaskBit(w.code) : m),
+  0,
+);
 
 /**
  * Revisão: com as armas no mapa, quem tem a regra de armas `mask` (a do bot, a do time e as permitidas da partida; 0 =
@@ -85,7 +79,7 @@ export function createMapWeapons(
   let mask = 0;
   for (const id of recipe.weapons?.allowed ?? []) {
     const code = weaponCodeOf(id);
-    if (code >= 0) mask |= weaponMaskBit(code);
+    if (code >= 0) mask = (mask | weaponMaskBit(code)) >>> 0;
   }
   const allowed: number[] = [];
   for (const w of ARSENAL)
@@ -101,7 +95,7 @@ export function createMapWeapons(
     if (!isPrimaryWeapon(code)) continue;
     if (mask !== 0 && (mask & weaponMaskBit(code)) === 0) code = allowed[swap++ % allowed.length]!;
     spots.push({ x: d.x, y: d.y, z: d.z, weapon: code });
-    spotMask |= weaponMaskBit(code);
+    spotMask = (spotMask | weaponMaskBit(code)) >>> 0;
   }
   if (spots.length === 0) return null;
   return { spots, respawnTicks: Math.max(1, secondsToTicks(MAP_WEAPONS.respawnS, hz)), spotMask };

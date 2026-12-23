@@ -42,6 +42,13 @@ export const MAX_PITCH = degToRad(89);
 export const MENU_REPEAT_DELAY_S = 0.4;
 export const MENU_REPEAT_INTERVAL_S = 0.1;
 
+/** M14: quantos quadros da sim cada pedido de arma fica no `InputFrame.primary` antes de dar a vez ao próximo (0,2 s). */
+export const PRIMARY_HOLD_FRAMES = 12;
+/** M14: os slots que aceitam pedido de arma: a primária (0), a secundária (1) e o corpo a corpo (2). */
+export const WEAPON_REQUEST_SLOTS = 3;
+/** M14: daqui para cima o `primary` não é uma arma: são as compras do BoboStrike (`STRIKE_BUY_BASE` da sim). */
+export const PRIMARY_DIRECT_BASE = 200;
+
 /** Estado do joystick de toque, para a UI desenhar (px reais da superfície). */
 export interface TouchJoystickState {
   readonly active: boolean;
@@ -110,10 +117,27 @@ export interface InputMapper {
    */
   setUsableSlots(mask: number): void;
   /**
-   * M2: primária do próximo spawn (código da arma + 1; 0 = manter). Vai em todo `InputFrame.primary` até mudar de
-   * novo; o menu radial da tela de morte chama.
+   * M2: primária do próximo spawn (código da arma + 1); o menu radial da tela de morte chama. M14: é o pedido do slot
+   * da primária (`requestWeapon(0, …)`). Só o 0 (manter: esquece todos os pedidos) e as compras do BoboStrike
+   * (`PRIMARY_DIRECT_BASE` para cima) valem na hora e ficam no `InputFrame.primary` até mudar.
    */
   setPrimary(codePlusOne: number): void;
+  /**
+   * M14 (A0): pede a arma (código + 1) do slot `slot` (0 a 2) para o próximo renascer. Há UM pedido por slot: o novo
+   * do mesmo slot substitui o velho, e os dos outros slots ficam. O `InputFrame.primary` leva um por vez, cada um por
+   * `PRIMARY_HOLD_FRAMES` quadros. Com o `confirmWeapons`, eles se repetem até a sim mostrar a escolha; sem ele, cada um
+   * sai uma vez e o último fica no quadro.
+   */
+  requestWeapon(slot: number, codePlusOne: number): void;
+  /** M14: o último pedido do slot (código + 1; 0 = nenhum desde o `setPrimary(0)`), confirmado ou não. */
+  requestedWeapon(slot: number): number;
+  /**
+   * M14: as escolhas que a sim (no online, o host) já tem (`SimView.primaryChoice`, `secondaryChoice` e `meleeChoice`):
+   * o pedido igual a ela para de ir no quadro, e o diferente vai (de novo, se preciso: um soluço da rede come quadros).
+   * Uma vez por quadro de render. NÃO chamar onde o pedido age na borda (o Treino troca a arma da mão e o BoboStrike
+   * compra): lá, repetir seria trocar de novo.
+   */
+  confirmWeapons(primary: number, secondary: number, melee: number): void;
   setProfile(profile: ControlProfile): void;
   /** Troca o dispositivo do slot (reconexão do controle em outro índice). Zera toques, alternâncias e travas. */
   setDevice(device: DeviceBinding): void;
@@ -321,6 +345,16 @@ class Mapper implements InputMapper {
   moveY = 0;
   weapon = 0;
   primary = 0;
+  /** M14: o pedido de cada slot (código + 1; 0 = nenhum), se ele já saiu uma vez e a escolha que a sim mostrou. */
+  private readonly wanted = new Uint8Array(WEAPON_REQUEST_SLOTS);
+  private readonly sent = new Uint8Array(WEAPON_REQUEST_SLOTS);
+  private readonly known = new Uint8Array(WEAPON_REQUEST_SLOTS);
+  private confirming = false;
+  /** M14: o slot cujo pedido está no quadro (o último, no começo: a vez é da primária) e quantos quadros faltam dele. */
+  private requestSlot = WEAPON_REQUEST_SLOTS - 1;
+  private requestHold = 0;
+  /** M14: uma compra no `primary`: os pedidos esperam. */
+  private direct = false;
   active = false;
   connected = true;
   readonly touchJoystick = { active: false, baseX: 0, baseY: 0, knobX: 0, knobY: 0 };
@@ -459,7 +493,64 @@ class Mapper implements InputMapper {
   }
 
   setPrimary(codePlusOne: number): void {
-    this.primary = clamp(Math.floor(codePlusOne), 0, 255);
+    const want = clamp(Math.floor(codePlusOne), 0, 255);
+    if (want > 0 && want < PRIMARY_DIRECT_BASE) {
+      this.requestWeapon(0, want);
+      return;
+    }
+    this.primary = want;
+    this.direct = want !== 0;
+    this.requestHold = 0;
+    if (want === 0) {
+      this.wanted.fill(0);
+      this.sent.fill(0);
+    }
+  }
+
+  requestWeapon(slot: number, codePlusOne: number): void {
+    if (slot < 0 || slot >= WEAPON_REQUEST_SLOTS) return;
+    this.wanted[slot] = clamp(Math.floor(codePlusOne), 0, PRIMARY_DIRECT_BASE - 1);
+    this.sent[slot] = 0;
+    // O do mesmo slot que estava saindo dá a vez já: o velho não segura o novo.
+    if (slot === this.requestSlot) this.requestHold = 0;
+  }
+
+  requestedWeapon(slot: number): number {
+    return this.wanted[slot] ?? 0;
+  }
+
+  confirmWeapons(primary: number, secondary: number, melee: number): void {
+    this.confirming = true;
+    this.known[0] = primary;
+    this.known[1] = secondary;
+    this.known[2] = melee;
+  }
+
+  /** M14: o pedido do slot ainda precisa ir (com a confirmação, até a sim mostrar; sem ela, uma vez). */
+  private pendingRequest(slot: number): boolean {
+    const w = this.wanted[slot]!;
+    return w !== 0 && (this.confirming ? this.known[slot] !== w - 1 : this.sent[slot] === 0);
+  }
+
+  /** M14: o pedido que vai neste quadro (`primary`): o da vez até acabar o tempo dele, e aí o do próximo slot. */
+  private stepRequests(): void {
+    if (this.direct) return;
+    if (this.requestHold > 0 && (!this.confirming || this.pendingRequest(this.requestSlot))) {
+      this.requestHold--;
+      return;
+    }
+    this.requestHold = 0;
+    for (let i = 1; i <= WEAPON_REQUEST_SLOTS; i++) {
+      const slot = (this.requestSlot + i) % WEAPON_REQUEST_SLOTS;
+      if (!this.pendingRequest(slot)) continue;
+      this.requestSlot = slot;
+      this.primary = this.wanted[slot]!;
+      this.sent[slot] = 1;
+      this.requestHold = PRIMARY_HOLD_FRAMES - 1;
+      return;
+    }
+    // Tudo confirmado: 0 (manter).
+    if (this.confirming) this.primary = 0;
   }
 
   setUsableSlots(mask: number): void {
@@ -517,6 +608,7 @@ class Mapper implements InputMapper {
     out.yaw = yawToU16(this.yaw);
     out.pitch = pitchToI16(this.pitch);
     out.weapon = this.weapon & 0xff;
+    this.stepRequests();
     out.primary = this.primary & 0xff;
     this.latchBits = 0;
   }

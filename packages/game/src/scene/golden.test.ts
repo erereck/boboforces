@@ -12,7 +12,15 @@ import {
 } from '@boboforces/format';
 import { hashToHex } from '@boboforces/shared';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
-import { ENTITY_FLAG, ENTITY_KIND, entityIndex, NULL_ENTITY, WEAPON_CODE, WEAPON_NONE } from '@boboforces/sim';
+import {
+  ENTITY_FLAG,
+  ENTITY_KIND,
+  entityIndex,
+  NULL_ENTITY,
+  PICKUP_KIND,
+  WEAPON_CODE,
+  WEAPON_NONE,
+} from '@boboforces/sim';
 import { parseBlockDefs } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 import { buildMapNav, buildMapWorld, buildSimMap } from './world.ts';
@@ -1514,8 +1522,11 @@ describe('golden do Arcade (M8, fechamento) com bots no Construto', () => {
  * M13 (Q5, 29/11/2026): o ponto de FFA de dentro da guarita do Porto foi para o pátio do portão e a lista dos pontos
  * sem time alterna os lados (a largada do FFA espalha nas duas metades); os rumos dos pontos de time são os da 7b:
  * `05f17f4c` (212 s, 75 abates, o 1º com 15; 45 armas pegas, 37 depois da volta).
+ * M14 (A0, 12/2026): só o número do ponto vazio mudou (`PICKUP_KIND.spotBase` 64 → 128: com os códigos 32 a 47, o
+ * `weaponBase` + código passava por cima dele), e ele mora no estado: `c0314ecc`, com a partida igual (os mesmos 212 s,
+ * 75 abates, 45 armas pegas e 37 depois da volta).
  */
-const GOLDEN_PICKUPS_HASH = '05f17f4c';
+const GOLDEN_PICKUPS_HASH = 'c0314ecc';
 
 interface PickupsGoldenRun {
   hash: string;
@@ -1554,11 +1565,17 @@ function runPickupsGolden(): PickupsGoldenRun {
     onEvents: (events) => {
       for (const ev of events) {
         if (ev.type === 'kill') kills++;
-        else if (ev.type === 'pickup' && ev.action === 'take' && ev.kind >= 32 && ev.kind < 64) {
+        else if (
+          ev.type === 'pickup' &&
+          ev.action === 'take' &&
+          ev.kind >= PICKUP_KIND.weaponBase &&
+          ev.kind < PICKUP_KIND.spotBase
+        ) {
           taken++;
           if (seen.has(ev.index)) again++;
           seen.add(ev.index);
-          byWeapon.set(ev.kind - 32, (byWeapon.get(ev.kind - 32) ?? 0) + 1);
+          const code = ev.kind - PICKUP_KIND.weaponBase;
+          byWeapon.set(code, (byWeapon.get(code) ?? 0) + 1);
         }
       }
     },

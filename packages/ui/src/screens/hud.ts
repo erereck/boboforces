@@ -326,9 +326,9 @@ export const PRIMARY_LAYOUT = { none: 0, ring: 1, row: 2, line: 3 } as const;
 
 /**
  * M2 (fase 2c): máximo de opções do menu da primária. M10: 16 (as 10 primárias do radial da morte e os 13 itens da
- * loja do BoboStrike).
+ * loja do BoboStrike). M14: 32 (o arsenal inteiro numa lista só).
  */
-export const MAX_PRIMARY_OPTIONS = 16;
+export const MAX_PRIMARY_OPTIONS = 32;
 
 /**
  * M10: até tantas opções o anel é um círculo (o de sempre); com mais, ele abre numa elipse larga (`PrimaryHit.wide`),

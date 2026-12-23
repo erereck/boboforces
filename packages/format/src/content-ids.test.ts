@@ -55,6 +55,22 @@ const LOCKED_IDS = [
   'weapon:shotgun.auto',
   'weapon:sniper.crossbow',
   'weapon:rocket.grenade-launcher',
+  'weapon:rifle.burst',
+  'weapon:rifle.heavy',
+  'weapon:rifle.ricochet',
+  'weapon:smg.rapid',
+  'weapon:smg.drum',
+  'weapon:smg.beam',
+  'weapon:pistol.auto',
+  'weapon:pistol.pocket',
+  'weapon:shotgun.double',
+  'weapon:shotgun.air',
+  'weapon:sniper.charge',
+  'weapon:lmg.minigun',
+  'weapon:rocket.mini',
+  'weapon:rocket.sticky',
+  'weapon:knife.hammer',
+  'weapon:knife.boomerang',
   'block:missing',
   'block:concrete',
   'block:crate',
@@ -213,6 +229,24 @@ const LOCKED_IDS = [
   'model:rocket.grenade-launcher',
   'model:crossbow-bolt',
   'model:grenade-launcher-shell',
+  'model:rifle.burst',
+  'model:rifle.heavy',
+  'model:rifle.ricochet',
+  'model:smg.rapid',
+  'model:smg.drum',
+  'model:smg.beam',
+  'model:pistol.auto',
+  'model:pistol.pocket',
+  'model:shotgun.double',
+  'model:shotgun.air',
+  'model:sniper.charge',
+  'model:lmg.minigun',
+  'model:rocket.mini',
+  'model:rocket.sticky',
+  'model:knife.hammer',
+  'model:knife.boomerang',
+  'model:bottle-rocket',
+  'model:gumdrop',
   'skin:recruit',
   'skin:mechanic',
   'skin:pilot',
@@ -323,7 +357,8 @@ describe('fallback de conteúdo (tecnico.md §14.5)', () => {
 
   it('M10 (revisão): o id que a lista de armas guarda: o conhecido, ou a categoria do prefixo; sem ela, nada', () => {
     expect(resolveWeaponId('rifle.dmr')).toBe('rifle.dmr');
-    expect(resolveWeaponId('shotgun.double')).toBe('shotgun');
+    expect(resolveWeaponId('shotgun.double')).toBe('shotgun.double');
+    expect(resolveWeaponId('shotgun.sawed')).toBe('shotgun');
     expect(resolveWeaponId('rifle.dmr.long')).toBe('rifle');
     expect(resolveWeaponId('minigun')).toBeNull();
     expect(resolveWeaponId('dmr.long')).toBeNull();

@@ -4,7 +4,15 @@ import { BUTTON, FRAME_HUMAN, MELEE_SLOT } from './actions.ts';
 import { SPRINT_ASSIST } from './sprint-assist.ts';
 import { createInputFrame, INPUT_FRAME_BITS, writeInputFrame, type InputFrame } from './frame.ts';
 import { keyIndex, type KeyCode } from './keys.ts';
-import { createInputMapper, MAX_PITCH, MENU_REPEAT_DELAY_S, MENU_REPEAT_INTERVAL_S, USE_READY } from './mapper.ts';
+import {
+  createInputMapper,
+  MAX_PITCH,
+  MENU_REPEAT_DELAY_S,
+  MENU_REPEAT_INTERVAL_S,
+  PRIMARY_DIRECT_BASE,
+  PRIMARY_HOLD_FRAMES,
+  USE_READY,
+} from './mapper.ts';
 import { pad as ctl } from './bindings.ts';
 import {
   createGamepadProfile,
@@ -54,6 +62,107 @@ describe('teclado e mouse', () => {
     press(raw, 'KeyS');
     m.update(raw, DT);
     expect(frameOf(m)).toMatchObject({ moveX: 0, moveY: -127 });
+  });
+
+  describe('M14: os pedidos de arma (um por slot)', () => {
+    const n = PRIMARY_HOLD_FRAMES;
+    /** Os valores do `primary` nos próximos `count` quadros, sem as repetições seguidas: [valor, quantos]. */
+    const runs = (m: ReturnType<typeof kbm>, count: number): [number, number][] => {
+      const out: [number, number][] = [];
+      for (let i = 0; i < count; i++) {
+        const p = frameOf(m, i).primary;
+        const last = out[out.length - 1];
+        if (last && last[0] === p) last[1]++;
+        else out.push([p, 1]);
+      }
+      return out;
+    };
+
+    it('sem confirmação: cada slot sai uma vez, na vez dele, e o último fica no quadro', () => {
+      const m = kbm();
+      m.requestWeapon(2, 47);
+      m.requestWeapon(0, 33);
+      m.requestWeapon(1, 39);
+      expect(runs(m, n * 5)).toEqual([
+        [33, n],
+        [39, n],
+        [47, n * 3],
+      ]);
+      expect([0, 1, 2].map((s) => m.requestedWeapon(s))).toEqual([33, 39, 47]);
+    });
+
+    it('o setPrimary no mesmo quadro ou no meio da fila é o pedido da primária: nenhum some', () => {
+      const m = kbm();
+      m.setPrimary(5);
+      m.requestWeapon(1, 39);
+      m.requestWeapon(2, 47);
+      expect(runs(m, n + 3)).toEqual([
+        [5, n],
+        [39, 3],
+      ]);
+      // No meio da vez da secundária: ela acaba, o corpo a corpo vai, e a primária nova depois.
+      m.setPrimary(33);
+      expect(runs(m, n * 3)).toEqual([
+        [39, n - 3],
+        [47, n],
+        [33, n + 3],
+      ]);
+    });
+
+    it('o pedido novo do mesmo slot substitui o velho: 15 primárias na roda não fazem fila', () => {
+      const m = kbm();
+      m.requestWeapon(2, 47);
+      for (let c = 1; c <= 15; c++) m.setPrimary(c);
+      expect(runs(m, n * 3)).toEqual([
+        [15, n],
+        [47, n * 2],
+      ]);
+      // E o que estava saindo dá a vez já.
+      m.setPrimary(8);
+      frameOf(m);
+      m.setPrimary(9);
+      expect(frameOf(m).primary).toBe(9);
+    });
+
+    it('com a confirmação: repete até a sim mostrar a escolha, para no 0 e volta se ela mudar', () => {
+      const m = kbm();
+      m.confirmWeapons(0, 255, 255);
+      m.setPrimary(33);
+      m.requestWeapon(1, 39);
+      expect(runs(m, n * 4)).toEqual([
+        [33, n],
+        [39, n],
+        [33, n],
+        [39, n],
+      ]);
+      m.confirmWeapons(32, 255, 255);
+      expect(runs(m, n * 2)).toEqual([[39, n * 2]]);
+      m.confirmWeapons(32, 38, 255);
+      expect(runs(m, 5)).toEqual([[0, 5]]);
+      // Um pedido velho que chegou atrasado ao host: a escolha volta a ser a do jogador.
+      m.confirmWeapons(4, 38, 255);
+      expect(frameOf(m).primary).toBe(33);
+      // O que a sim já tem não vai.
+      m.confirmWeapons(32, 38, 255);
+      m.setPrimary(33);
+      expect(runs(m, 5)).toEqual([[0, 5]]);
+    });
+
+    it('o 0 e as compras valem na hora: a compra segura os pedidos, o 0 esquece todos', () => {
+      const m = kbm();
+      m.confirmWeapons(0, 255, 255);
+      m.requestWeapon(1, 39);
+      m.setPrimary(PRIMARY_DIRECT_BASE + 3);
+      expect(m.primary).toBe(PRIMARY_DIRECT_BASE + 3);
+      expect(runs(m, n * 2)).toEqual([[PRIMARY_DIRECT_BASE + 3, n * 2]]);
+      m.setPrimary(0);
+      expect(m.primary).toBe(0);
+      expect(runs(m, n)).toEqual([[0, n]]);
+      expect(m.requestedWeapon(1)).toBe(0);
+      // Slot que não existe: nada.
+      m.requestWeapon(3, 8);
+      expect(frameOf(m).primary).toBe(0);
+    });
   });
 
   it('botões do frame: clique esquerdo atira, direito mira, Shift corre, C agacha', () => {

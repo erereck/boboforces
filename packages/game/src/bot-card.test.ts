@@ -1,6 +1,7 @@
-import { BUILTIN_BOTS, levelBot } from '@boboforces/format';
+import { BUILTIN_BOTS, DEFAULT_BOT_RULES, levelBot } from '@boboforces/format';
 import { createRng } from '@boboforces/shared';
-import { ARSENAL } from '@boboforces/sim';
+import { ARSENAL, WEAPON_M14_FIRST } from '@boboforces/sim';
+import { hasString } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import {
   botCardLines,
@@ -9,16 +10,34 @@ import {
   copyName,
   isBuiltinBot,
   newBotId,
+  ruleTags,
   WEAPON_CATEGORY,
+  weaponLabel,
 } from './bot-card.ts';
 
 /** M2, fase 5a: o card do bot na Oficina (sem a sim no pedaço do menu). */
 
 describe('card do bot', () => {
   it('a categoria das armas é a da tabela da sim', () => {
-    // M10: o arsenal inteiro (as armas do M2 e as novas).
-    for (const w of ARSENAL) expect(WEAPON_CATEGORY[w.id], w.id).toBe(w.category);
-    expect(Object.keys(WEAPON_CATEGORY).sort()).toEqual(ARSENAL.map((w) => w.id).sort());
+    // M10: as armas do M2 e as do M10; as do M14 têm o tipo por arma.
+    const old = ARSENAL.filter((w) => w.code < WEAPON_M14_FIRST);
+    for (const w of old) expect(WEAPON_CATEGORY[w.id], w.id).toBe(w.category);
+    expect(Object.keys(WEAPON_CATEGORY).sort()).toEqual(old.map((w) => w.id).sort());
+  });
+
+  it('M14: o tipo de cada arma: o texto dela, a categoria de reserva, e nenhum repetido no arsenal', () => {
+    expect(weaponLabel('rifle')).toBe('Fuzil');
+    expect(weaponLabel('rifle.burst')).toBe('Fuzil de rajada');
+    expect(weaponLabel('knife.hammer')).toBe('Marreta');
+    // Sem texto próprio, a categoria dada; sem nada, o id.
+    expect(weaponLabel('rifle.future', 'rifle')).toBe('Fuzil');
+    expect(weaponLabel('laser')).toBe('laser');
+    const labels = ARSENAL.map((w) => weaponLabel(w.id, w.category));
+    expect(new Set(labels).size).toBe(ARSENAL.length);
+    for (const w of ARSENAL) expect(hasString(`weapon.${w.id}`), w.id).toBe(true);
+    const only = (...weapons: string[]): string => ruleTags({ ...DEFAULT_BOT_RULES, weapons })[0]!;
+    expect(only('smg.rapid', 'knife.hammer')).toBe('só SMG rápida, marreta');
+    expect(only('shotgun.auto')).toBe('só escopeta automática');
   });
 
   it('o card mostra a habilidade, a cabeça, a mira e as regras; os de fábrica têm nome da tabela', () => {

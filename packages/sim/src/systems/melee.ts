@@ -87,7 +87,7 @@ function swing(ctx: SimContext, e: number, damage: number, range2: number): void
   }
   const attacker = s.idOf(e);
   if (best < 0) {
-    ctx.events.melee(ctx.tick, attacker, NULL_ENTITY);
+    ctx.events.melee(ctx.tick, attacker, NULL_ENTITY, WEAPON_NONE);
     return;
   }
   // Direção pelo eixo do alvo (como antes); o ponto do golpe é o centro do tronco dele.
@@ -105,7 +105,7 @@ function swing(ctx: SimContext, e: number, damage: number, range2: number): void
     dx = fx;
     dz = fz;
   }
-  ctx.events.melee(ctx.tick, attacker, s.idOf(best));
+  ctx.events.melee(ctx.tick, attacker, s.idOf(best), WEAPON_NONE);
   const i = ctx.damage.push(
     best,
     attacker,

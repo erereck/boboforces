@@ -128,8 +128,8 @@ export interface EntityRules {
   readonly speed: Float32Array;
   /** `AMMO_RULE`. */
   readonly ammo: Uint8Array;
-  /** Armas permitidas (bit = código da arma); 0 = todas. */
-  readonly weaponMask: Uint16Array;
+  /** Armas permitidas (o bit é o índice no `ARSENAL`: `weaponMaskBit(código)`, com `>>> 0` ao juntar); 0 = todas. */
+  readonly weaponMask: Uint32Array;
   /** `RULE_FLAG`. */
   readonly flags: Uint8Array;
 }

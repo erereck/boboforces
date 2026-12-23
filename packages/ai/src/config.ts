@@ -1,4 +1,4 @@
-import type { WeaponCategory } from '@boboforces/sim';
+import { WEAPON_CODE, type WeaponCategory, type WeaponDef } from '@boboforces/sim';
 
 /**
  * Números da IA do M1 (tecnico.md §8.1–§8.3, gameplay.md §6.3). Tudo em segundos/metros; o diretor converte para ticks
@@ -477,13 +477,23 @@ export interface AiWeaponUse {
    * também).
    */
   readonly splash: boolean;
+  /** M14: com ela na primária, nada de faca com o alvo colado (as escopetas matam de perto). Ausente = não. */
+  readonly closeKill?: boolean;
 }
 
 export const AI_WEAPON_USE: Readonly<Record<WeaponCategory, AiWeaponUse>> = {
   rifle: { approachM: 30, retreatM: 0, adsMinM: 8, needFullAds: false, pistolBelowM: 0, splash: false },
   lmg: { approachM: 30, retreatM: 0, adsMinM: 10, needFullAds: false, pistolBelowM: 0, splash: false },
   smg: { approachM: 12, retreatM: 0, adsMinM: 12, needFullAds: false, pistolBelowM: 0, splash: false },
-  shotgun: { approachM: 6, retreatM: 0, adsMinM: Infinity, needFullAds: false, pistolBelowM: 0, splash: false },
+  shotgun: {
+    approachM: 6,
+    retreatM: 0,
+    adsMinM: Infinity,
+    needFullAds: false,
+    pistolBelowM: 0,
+    splash: false,
+    closeKill: true,
+  },
   sniper: { approachM: 60, retreatM: 12, adsMinM: 0, needFullAds: true, pistolBelowM: 6, splash: false },
   explosive: { approachM: 30, retreatM: 8, adsMinM: 10, needFullAds: false, pistolBelowM: 5, splash: true },
   pistol: { approachM: 20, retreatM: 0, adsMinM: 10, needFullAds: false, pistolBelowM: 0, splash: false },
@@ -495,10 +505,34 @@ export const AI_WEAPON_USE: Readonly<Record<WeaponCategory, AiWeaponUse>> = {
   // `combat`); o lança-granadas no pé, como o foguete, sem atirar colado.
   dmr: { approachM: 40, retreatM: 8, adsMinM: 4, needFullAds: false, pistolBelowM: 0, splash: false },
   revolver: { approachM: 18, retreatM: 0, adsMinM: 10, needFullAds: false, pistolBelowM: 0, splash: false },
-  autoShotgun: { approachM: 5, retreatM: 0, adsMinM: Infinity, needFullAds: false, pistolBelowM: 0, splash: false },
+  autoShotgun: {
+    approachM: 5,
+    retreatM: 0,
+    adsMinM: Infinity,
+    needFullAds: false,
+    pistolBelowM: 0,
+    splash: false,
+    closeKill: true,
+  },
   crossbow: { approachM: 30, retreatM: 6, adsMinM: 0, needFullAds: true, pistolBelowM: 0, splash: false },
   launcher: { approachM: 22, retreatM: 8, adsMinM: 12, needFullAds: false, pistolBelowM: 5, splash: true },
 };
+
+/**
+ * M14: a exceção POR ARMA (o código), quando a categoria não serve. Sem linha aqui, vale a da categoria. A base pôs só o
+ * que o alcance da arma exige (a Hair Dryer acaba aos 12 m; a Party Popper mata até 3 m; a Big Sneeze não mata de perto:
+ * com o inimigo colado, a faca); o resto é da frente dos bots (B), com o robô.
+ */
+export const AI_WEAPON_USE_BY_CODE: Readonly<Partial<Record<number, AiWeaponUse>>> = {
+  [WEAPON_CODE.beamSmg]: { ...AI_WEAPON_USE.smg, approachM: 8, adsMinM: Infinity },
+  [WEAPON_CODE.pocketShotgun]: { ...AI_WEAPON_USE.shotgun, approachM: 3 },
+  [WEAPON_CODE.airCannon]: { ...AI_WEAPON_USE.shotgun, closeKill: false },
+};
+
+/** Como o bot usa a arma: a linha dela (`AI_WEAPON_USE_BY_CODE`) ou a da categoria; sem arma, a do fuzil. */
+export function aiWeaponUse(def: WeaponDef | null): AiWeaponUse {
+  return def === null ? AI_WEAPON_USE.rifle : (AI_WEAPON_USE_BY_CODE[def.code] ?? AI_WEAPON_USE[def.category]);
+}
 
 /** Faca: troca para ela com o alvo colado (m) e volta para a arma de fogo longe disto (m). */
 export const AI_KNIFE = { switchM: 1.6, backM: 3 } as const;

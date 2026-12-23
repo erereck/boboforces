@@ -195,7 +195,16 @@ export const ENTITY_GROUPS: readonly FieldGroup<SimView>[] = [
   },
   // M11 (fase 4, revisão): as armas que cada um pode ter (a regra do bot e do time; as Ferramentas do Dono mudam no
   // host): a dica da troca das armas no mapa e o radial da morte do amigo leem daqui.
-  { name: 'rules', fields: [int('weaponMask', 1, u(16), (v) => v.weaponMask)] },
+  // M14: a máscara em 32 bits (30 armas) e as escolhas de cada slot para o próximo renascer (o seletor do amigo).
+  {
+    name: 'rules',
+    fields: [
+      int('weaponMask', 1, u(32), (v) => v.weaponMask),
+      int('primaryChoice', 1, u(8), (v) => v.primaryChoice),
+      int('secondaryChoice', 1, u(8), (v) => v.secondaryChoice),
+      int('meleeChoice', 1, u(8), (v) => v.meleeChoice),
+    ],
+  },
 ];
 
 /** Quantos grupos de entidade são "quentes" (um bit cada, sempre). */

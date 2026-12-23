@@ -46,6 +46,7 @@ import {
   WEAPON_SPIT,
   ZOMBIE_TYPE,
   weaponBase,
+  weaponFamily,
   weaponDef,
 } from '@boboforces/sim';
 import { BLOCK_FLAG, cellBlock, CELLS_PER_METER, createRayHit, raycastGrid } from '@boboforces/world';
@@ -209,8 +210,11 @@ function shotSounds(weapon: number): readonly [SoundId, SoundId] | null {
       return ['tiro-dmr', 'tiro-dmr-longe'];
     case WEAPON_CODE.revolver:
       return ['tiro-revolver', 'tiro-revolver-longe'];
-    default:
-      return null;
+    default: {
+      // M14: uma arma nova sem tiro próprio usa o da arma-base da família (a reserva; um `case` acima a desliga).
+      const family = weaponFamily(weapon);
+      return family !== weapon ? shotSounds(family) : null;
+    }
   }
 }
 
@@ -1084,7 +1088,11 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           } else if (ev.action === 'stick') {
             // M10 (fase 7): o virote cravando no bloco.
             playAt(v, 'virote-crava', null, ev.x, ev.y, ev.z, nowS, SOUND_RANK.world);
-          } else if (ev.weapon === WEAPON_CODE.crossbow || ev.weapon === WEAPON_CODE.grenadeLauncher) {
+          } else if (
+            ev.weapon === WEAPON_CODE.crossbow ||
+            ev.weapon === WEAPON_CODE.grenadeLauncher ||
+            ev.weapon === WEAPON_CODE.stickyLauncher
+          ) {
             // M10 (fase 7): a corda da besta e o "bloop" do lança-granadas.
             const id: SoundId = ev.weapon === WEAPON_CODE.crossbow ? 'besta' : 'lanca-granadas';
             if (own) playFlat(id, nowS, ownGain(), rank, vary, 0, true);
@@ -1099,7 +1107,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
                   : 'tiro-smg';
             if (own) playFlat(id, nowS, ownGain() * PAINT_GAIN, rank, PAINT_PITCH * vary, 0, true);
             else playAt(v, id, null, ev.x, ev.y, ev.z, nowS, rank, PAINT_GAIN, PAINT_PITCH * vary, 1);
-          } else if (ev.weapon === WEAPON_CODE.rocket) {
+          } else if (weaponFamily(ev.weapon) === WEAPON_CODE.rocket) {
+            // M14: e os foguetes novos sem som próprio.
             if (own) playFlat('foguete', nowS, ownGain(), rank, vary, 0, true);
             else playAt(v, 'foguete', null, ev.x, ev.y, ev.z, nowS, rank, 1, vary);
           } else if (ev.weapon === WEAPON_DESMONTADOR) {

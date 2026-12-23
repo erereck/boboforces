@@ -30,14 +30,14 @@ import {
   DEFAULT_PRIMARY,
   firstAllowedPrimary,
   isPrimaryWeapon,
-  loadoutSecondary,
-  WEAPON_CODE,
   WEAPON_SLOT,
   WEAPON_ROCKET,
   ZOMBIE_GOO,
   weaponDef,
   weaponMaskBit,
+  weaponSlotOf,
 } from '../config/weapons.ts';
+import { sideWeapon } from './loadout.ts';
 import { dropAmmoBox, dropZombieDrop, fullReserve } from './pickups.ts';
 import { explode, launchProjectile } from './projectiles.ts';
 import {
@@ -454,7 +454,7 @@ function kill(
   const horde = ctx.zombiesMode && isHorde(ctx, t);
   if (horde) {
     const bonus =
-      weapon === WEAPON_CODE.knife
+      weaponSlotOf(weapon) === WEAPON_SLOT.melee
         ? ZOMBIE_POINTS.knifeKill
         : headshot
           ? ZOMBIE_POINTS.headshotKill
@@ -986,7 +986,8 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
   // com pente e reserva cheios. Zumbi não tem arma (o render não desenha nenhuma; o golpe é o `meleeSystem`).
   const k = e * WEAPON_SLOT_COUNT;
   // M2 (fase 3b): armas permitidas (regra do bot): o que não está na lista sai do loadout; a primária vira a 1ª
-  // permitida; a mão começa no 1º slot que sobrou. M10 (AK5): a secundária é o revólver quando a lista o cita.
+  // permitida; a mão começa no 1º slot que sobrou. M10 (AK5): a secundária é o revólver quando a lista o cita. M14: a
+  // secundária e o corpo a corpo também pela escolha do jogador (`sideWeapon`).
   const mask = ctx.rules.weaponMask[e]!;
   let primary = isPrimaryWeapon(s.primaryChoice[e]!) ? s.primaryChoice[e]! : DEFAULT_PRIMARY;
   if (mask !== 0 && (mask & weaponMaskBit(primary)) === 0) primary = allowedPrimaryOrNone(mask);
@@ -996,8 +997,8 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
       ? WEAPON_NONE
       : slot === WEAPON_SLOT.primary
         ? primary
-        : slot === WEAPON_SLOT.secondary
-          ? loadoutSecondary(mask)
+        : slot === WEAPON_SLOT.secondary || slot === WEAPON_SLOT.melee
+          ? sideWeapon(ctx, e, slot, mask)
           : (DEFAULT_LOADOUT_REST[slot - 1] ?? WEAPON_NONE);
     // M3 (fase 4a): no Bobo Zombies, o humano nasce sem a primária (vem da parede ou da caixa); os bots, com ela.
     if (slot === 0 && ctx.zombiesMode && s.controller[e]! < BOT_CONTROLLER_BASE) code = WEAPON_NONE;

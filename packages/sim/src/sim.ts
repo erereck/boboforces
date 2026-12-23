@@ -28,7 +28,7 @@ import { BLOCK_SIZE, type BlockRegistry, type StaticColliders, type WorldGrid } 
 import { BASE_HP, METRICS } from './config/metrics.ts';
 import { resolveMapMovementProfile, type MovementProfile } from './config/movement.ts';
 import { MATCH_DEFAULTS } from './config/rules.ts';
-import { DEFAULT_PRIMARY, isPrimaryWeapon, weaponCodeOf, weaponMaskBit } from './config/weapons.ts';
+import { DEFAULT_PRIMARY, weaponCodeOf, weaponMaskBit } from './config/weapons.ts';
 import {
   MOVEMENT_DOWNED,
   MOVEMENT_ZOMBIE,
@@ -120,7 +120,8 @@ import {
   type SimOwnerConfig,
 } from './systems/owner.ts';
 import { meleeSystem } from './systems/melee.ts';
-import { trainingPrimary } from './systems/training.ts';
+import { chooseWeapon } from './systems/loadout.ts';
+import { trainingWeapon } from './systems/training.ts';
 import { projectileSystem } from './systems/projectiles.ts';
 import { movementSystem, moveOne } from './systems/movement.ts';
 import { pickupSystem } from './systems/pickups.ts';
@@ -406,7 +407,7 @@ function createEntityRules(maxHp: number): EntityRules {
     damageMult: new Float32Array(MAX_ENTITIES).fill(1),
     speed: new Float32Array(MAX_ENTITIES).fill(1),
     ammo: new Uint8Array(MAX_ENTITIES),
-    weaponMask: new Uint16Array(MAX_ENTITIES),
+    weaponMask: new Uint32Array(MAX_ENTITIES),
     flags: new Uint8Array(MAX_ENTITIES),
   };
 }
@@ -421,7 +422,7 @@ function weaponMaskOf(ids: readonly string[]): number {
     const code = weaponCodeOf(id);
     if (code >= 0) mask |= weaponMaskBit(code);
   }
-  return mask;
+  return mask >>> 0;
 }
 
 /**
@@ -475,7 +476,7 @@ function applyMatchWeaponRules(r: EntityRules, e: number, recipe: MatchRecipe): 
   else if (w.ammo === 'infiniteReserve' && r.ammo[e] !== AMMO_RULE.infiniteClip) r.ammo[e] = AMMO_RULE.infiniteReserve;
   if (w.allowed !== undefined && w.allowed.length > 0) {
     const mask = weaponMaskOf(w.allowed);
-    const both = r.weaponMask[e]! & mask;
+    const both = (r.weaponMask[e]! & mask) >>> 0;
     r.weaponMask[e] = r.weaponMask[e] === 0 || both === 0 ? mask : both;
   }
 }
@@ -1067,6 +1068,9 @@ export function createSim(config: SimConfig): Sim {
             spotMask: ctx.mapWeapons.spotMask,
           },
     weaponMask: rules.weaponMask,
+    primaryChoice: s.primaryChoice,
+    secondaryChoice: s.secondaryChoice,
+    meleeChoice: s.meleeChoice,
   };
   const syncView = (): void => {
     view.tick = ctx.tick;
@@ -1098,6 +1102,8 @@ export function createSim(config: SimConfig): Sim {
   /** Passo 1 de uma entidade: a entrada do controlador dela (mira absoluta; botões guardados para detectar bordas). */
   /** M7 (fase 0, revisão): a rodada da predição (`round` do `SimPredict`): -1 = fora dela. */
   let predictFreeze = -1;
+  /** M14: dentro do `predict.step` (o cliente refazendo as entradas dele). */
+  let predicting = false;
   let predictPhase = -1;
   let predictTicks = 0;
   let predictSteps = 0;
@@ -1135,12 +1141,13 @@ export function createSim(config: SimConfig): Sim {
       if (code !== s.lastPrimary[e] && req >= 0 && req < STRIKE_SHOP.length) s.buyRequest[e] = req + 1;
       s.lastPrimary[e] = code;
     }
-    // Primária do próximo spawn: código + 1 (0 = manter); código que não é primária é ignorado.
-    const p = (f.primary & 0xff) - 1;
-    if (p >= 0 && isPrimaryWeapon(p)) s.primaryChoice[e] = p;
+    // A arma do próximo spawn: código + 1 (0 = manter). M14: o slot da arma diz qual ela troca (a primária, a secundária
+    // ou o corpo a corpo: `systems/loadout.ts`); o que não é do arsenal é ignorado.
+    // Na predição do cliente não: a escolha que ele mostra é a que o host já tem (é assim que o pedido se confirma).
+    if ((f.primary & 0xff) !== 0 && !predicting) chooseWeapon(ctx, e, (f.primary & 0xff) - 1);
     // M13 (Q1b): no Treino, a do humano vai para a mão na hora, na borda do pedido (o "Trocar arma" da pausa); fora
     // dele, nada muda.
-    if (ctx.training) trainingPrimary(ctx, e, f.primary & 0xff, frozen);
+    if (ctx.training) trainingWeapon(ctx, e, f.primary & 0xff, frozen);
     if ((s.flags[e]! & ENTITY_FLAG.dead) === 0) {
       s.yaw[e] = u16ToYaw(f.yaw);
       s.pitch[e] = i16ToPitch(f.pitch);
@@ -1307,7 +1314,9 @@ export function createSim(config: SimConfig): Sim {
           predictPhase === ROUND_PHASE.buy ? (done ? 0 : 1) : predictPhase === ROUND_PHASE.live ? (done ? 1 : 0) : 1;
         predictSteps++;
       }
+      predicting = true;
       applyInput(e, frame);
+      predicting = false;
       predictFreeze = -1;
       moveOne(ctx, e);
       // O cliente não processa dano nem solta eventos da sim: quem manda nisso é o host.

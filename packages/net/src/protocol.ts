@@ -4,7 +4,6 @@ import {
   ARCADE_TUNING,
   BASE_HP,
   BIG_BRRT,
-  BIG_BRRT_COOL,
   BOBO_NAV_METRICS,
   BOOM_BOX,
   CHAOS_BLAST,
@@ -36,6 +35,7 @@ import {
   WEAPON_FIRE,
   WEAPONS,
   WEAPONS_M10,
+  WEAPONS_M14,
   ZOMBIE_BARRICADES,
   ZOMBIE_BOX,
   ZOMBIE_DROPS,
@@ -61,8 +61,10 @@ import {
  * M13 (Q2): 16, a recusa ganhou o motivo `playing` (a sala está no meio de uma partida: o amigo tenta de novo até ela
  * acabar, em vez de ouvir "trancada").
  * RF (o Royale de faca, 29/11/2026): 17, o evento novo `ammo` (a munição do abate no Royale, o "+N" da HUD do amigo).
+ * M14 (A0): 18, o grupo `rules` com a máscara de armas em 32 bits e as escolhas de cada slot, e os pontos vazios das
+ * armas no mapa a partir de 128 (`PICKUP_KIND.spotBase`).
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /** Teto de uma mensagem (tecnico.md §13.2): um snapshot maior vai em partes, por prioridade de entidade. */
 export const MAX_MESSAGE_BYTES = 1100;
@@ -134,7 +136,6 @@ export const SIM_CONTENT_TABLES: readonly unknown[] = [
   // M6: os modos novos (fase 1: os pontos do Domination; fase 3: a Big Brrt e o Jugg).
   DOMINATION,
   BIG_BRRT,
-  BIG_BRRT_COOL,
   JUGGERNAUT,
   // Fase 4: os modificadores e a Roleta.
   MODIFIERS,
@@ -156,6 +157,8 @@ export const SIM_CONTENT_TABLES: readonly unknown[] = [
   ROYALE_WEAPONS,
   // M10 (fases 6 e 7): as armas novas (DMR, revólver, escopeta automática, besta e lança-granadas).
   WEAPONS_M10,
+  // M14: o arsenal novo.
+  WEAPONS_M14,
   // M11 (fase 4): as armas no mapa (a volta da arma e o alcance da troca; o jogo de antes não sabe desenhar o ponto
   // vazio nem tira o radial: o hash recusa a mistura, sem mexer no formato da rede).
   MAP_WEAPONS,

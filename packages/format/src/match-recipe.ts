@@ -437,8 +437,8 @@ export const RECIPE_RANGES = {
   maxBotEntriesPerTeam: 16,
   // M3 (fase 2a): Bobo Zombies.
   zombieQuantity: { min: 0.5, max: 3 },
-  // M6 (fase 2): o Gun Game e o Infection.
-  ladderLength: { min: 2, max: 12 },
+  // M6 (fase 2): o Gun Game e o Infection. M14: até 32 degraus (era 12): a escada com o arsenal inteiro.
+  ladderLength: { min: 2, max: 32 },
   infectedSpeed: { min: 0.5, max: 2 },
   // M6 (fase 4): a Roleta.
   chaosCount: { min: 1, max: 4 },

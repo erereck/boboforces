@@ -138,6 +138,9 @@ export const BOT_RANGES = {
   nameMaxLength: 24,
 } as const;
 
+/** Quantas armas a regra `rules.weapons` guarda (M14: o teto da máscara da sim); o que passar sai, com aviso. */
+export const BOT_WEAPONS_MAX = 32;
+
 /** Habilidade dos 5 níveis rápidos (tabela da §6.6; a mesma do `ai/skill.ts`). */
 export const LEVEL_SKILLS: Readonly<Record<BotLevel, BotSkill>> = {
   vibe: skill(900, 6, 1.2, 150, 0.1, 0.05, 0, 'none', 0.7, 1.5),
@@ -471,7 +474,11 @@ export function validateBot(doc: unknown): ValidationResult<BotDocument> {
       // texto qualquer vindo de um código passaria por cima do filtro de nomes. M10 (revisão): a desconhecida com
       // categoria vira a da categoria (`resolveWeaponId`); a lista que não sobrou nada fica com a pistola (vazia seria
       // "todas").
-      const list = (r['weapons'] as string[]).slice(0, 16);
+      const all = r['weapons'] as string[];
+      const list = all.slice(0, BOT_WEAPONS_MAX);
+      if (all.length > list.length) {
+        warn(ctx, 'rules.weapons', 'bot.valueClamped', `${all.length} → ${BOT_WEAPONS_MAX} armas`);
+      }
       for (const w of list) {
         const local = resolveWeaponId(w);
         if (local === null || local !== w) warn(ctx, 'rules.weapons', 'content.missingWeapon');

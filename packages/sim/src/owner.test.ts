@@ -9,6 +9,7 @@ import { BOBO_NAV_METRICS } from './config/nav-metrics.ts';
 import {
   paintPrimaryFor,
   WEAPON_CODE,
+  WEAPON_DESMONTADOR,
   WEAPON_PAINT_MARKER,
   WEAPON_PAINT_SNIPER,
   WEAPON_SLOT,
@@ -388,9 +389,14 @@ describe('Ferramentas do Dono: os comandos', () => {
     expect(v.deaths[e]).toBe(1);
     expect(dead(sim, e)).toBe(false);
     expect(v.loadout[primary]).toBe(WEAPON_CODE.sniper);
-    // Faca não é primária; código fora do arsenal também não.
-    expect(run(sim, f, { kind: 'giveWeapon', entity: ally, weapon: WEAPON_CODE.knife }).ev.reason).toBe('weapon');
-    expect(run(sim, f, { kind: 'giveWeapon', entity: ally, weapon: 99 }).ev.reason).toBe('weapon');
+    // M14: qualquer slot menos a granada (o bot usa quando pedir o slot; a primária fica); código fora do arsenal, não.
+    f[ALLY]!.weapon = WEAPON_SLOT.melee;
+    expect(run(sim, f, { kind: 'giveWeapon', entity: ally, weapon: WEAPON_CODE.hammer }).ev.ok).toBe(true);
+    expect(v.weapon[e]).toBe(WEAPON_CODE.hammer);
+    expect(v.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.melee]).toBe(WEAPON_CODE.hammer);
+    expect(v.loadout[primary]).toBe(WEAPON_CODE.sniper);
+    for (const weapon of [WEAPON_CODE.grenade, WEAPON_DESMONTADOR, 99, 1.5, -1])
+      expect(run(sim, f, { kind: 'giveWeapon', entity: ally, weapon }).ev.reason, String(weapon)).toBe('weapon');
     sim.dispose();
   });
 

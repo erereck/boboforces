@@ -52,6 +52,11 @@ export const WEAPON_TABLE: readonly {
   readonly name: string;
   readonly cls: WeaponClass;
   readonly distanceM: number;
+  /**
+   * M14: o comportamento que a sim ainda não faz (a frente C). Com ele, a arma mede e aparece no relatório, mas estar
+   * fora da faixa da classe não reprova. Fez o comportamento? Tire a linha.
+   */
+  readonly pending?: string;
 }[] = [
   { code: WEAPON_CODE.rifle, name: 'Rattler', cls: 'auto', distanceM: 20 },
   { code: WEAPON_CODE.smg, name: 'Buzzer', cls: 'auto', distanceM: 10 },
@@ -65,6 +70,20 @@ export const WEAPON_TABLE: readonly {
   { code: WEAPON_CODE.crossbow, name: 'Twang', cls: 'precision', distanceM: 25 },
   { code: WEAPON_CODE.rocket, name: 'Kaboomer', cls: 'explosive', distanceM: 20 },
   { code: WEAPON_CODE.grenadeLauncher, name: 'Bloop', cls: 'explosive', distanceM: 16 },
+  { code: WEAPON_CODE.burstRifle, name: 'Hiccup', cls: 'auto', distanceM: 20, pending: 'rajada de 3' },
+  { code: WEAPON_CODE.heavyRifle, name: 'Woodpecker', cls: 'auto', distanceM: 20 },
+  { code: WEAPON_CODE.ricochetRifle, name: 'Pinball', cls: 'auto', distanceM: 20, pending: 'bala que quica' },
+  { code: WEAPON_CODE.rapidSmg, name: 'Popcorn', cls: 'auto', distanceM: 10 },
+  { code: WEAPON_CODE.drumSmg, name: 'Sewing Machine', cls: 'auto', distanceM: 10 },
+  { code: WEAPON_CODE.beamSmg, name: 'Hair Dryer', cls: 'auto', distanceM: 8 },
+  { code: WEAPON_CODE.minigun, name: 'Blender', cls: 'auto', distanceM: 20, pending: 'giro' },
+  { code: WEAPON_CODE.autoPistol, name: 'Chatterbox', cls: 'secondary', distanceM: 10 },
+  { code: WEAPON_CODE.pocketShotgun, name: 'Party Popper', cls: 'shotgun', distanceM: 3 },
+  { code: WEAPON_CODE.doubleShotgun, name: 'Toaster', cls: 'shotgun', distanceM: 6 },
+  { code: WEAPON_CODE.airCannon, name: 'Big Sneeze', cls: 'shotgun', distanceM: 5, pending: 'empurrão' },
+  { code: WEAPON_CODE.chargeSniper, name: 'Kettle', cls: 'precision', distanceM: 40, pending: 'tiro carregado' },
+  { code: WEAPON_CODE.miniRocket, name: 'Bottle Rocket', cls: 'explosive', distanceM: 20 },
+  { code: WEAPON_CODE.stickyLauncher, name: 'Gumdrop', cls: 'explosive', distanceM: 16, pending: 'grudar e detonar' },
 ];
 
 export interface WeaponTheory {
@@ -124,6 +143,8 @@ export interface WeaponRow {
   readonly cls: WeaponClass;
   readonly distanceM: number;
   readonly theory: WeaponTheory;
+  /** O comportamento que falta (a frente C do M14), ou `null`. */
+  readonly pending: string | null;
   rounds: number;
   /** Duelos que acabaram com uma morte pela arma (o resto: empate, ou morte por outra arma). */
   decided: number;
@@ -239,7 +260,7 @@ export function runWeaponDuels(options: WeaponDuelOptions): WeaponReport {
     const def = weaponDef(w.code)!;
     const theory = weaponTheory(def);
     const problem = classProblem(w.cls, theory);
-    if (problem !== null) problems.push(`${w.name}: ${problem}`);
+    if (problem !== null && w.pending === undefined) problems.push(`${w.name}: ${problem}`);
     let map = maps.get(w.distanceM);
     if (!map) {
       map = buildDuelMap(w.distanceM);
@@ -251,6 +272,7 @@ export function runWeaponDuels(options: WeaponDuelOptions): WeaponReport {
       cls: w.cls,
       distanceM: w.distanceM,
       theory,
+      pending: w.pending ?? null,
       rounds: 0,
       decided: 0,
       ttkSum: 0,
@@ -304,7 +326,7 @@ export function formatWeaponReport(r: WeaponReport): string {
   lines.push(`Robô de balanceamento: as armas (${r.level} × ${r.level}, ${n} duelos cada, só a arma no loadout)`);
   lines.push('');
   lines.push(
-    `${pad('Arma', 13)}${pad('Classe', 12)}${padLeft('Dist', 5)}${padLeft('Tiros c/cab', 12)}${padLeft('TTK teórico', 16)}${padLeft('TTK medido', 12)}${padLeft('Decididos', 11)}${padLeft('Precisão', 10)}${padLeft('HS', 6)}`,
+    `${pad('Arma', 16)}${pad('Classe', 12)}${padLeft('Dist', 5)}${padLeft('Tiros c/cab', 12)}${padLeft('TTK teórico', 16)}${padLeft('TTK medido', 12)}${padLeft('Decididos', 11)}${padLeft('Precisão', 10)}${padLeft('HS', 6)}`,
   );
   for (const w of r.rows) {
     const t = w.theory;
@@ -312,7 +334,7 @@ export function formatWeaponReport(r: WeaponReport): string {
     const prec = w.pulls > 0 ? `${((w.hits / w.pulls) * 100).toFixed(0)}%` : '—';
     const hs = w.decided > 0 ? `${((w.headshots / w.decided) * 100).toFixed(0)}%` : '—';
     lines.push(
-      `${pad(w.name, 13)}${pad(CLASS_NAMES[w.cls], 12)}${padLeft(`${w.distanceM} m`, 5)}${padLeft(`${t.bodyShots}/${t.headShots}`, 12)}${padLeft(`${t.ttkBodyS.toFixed(2)}/${t.ttkHeadS.toFixed(2)} s`, 16)}${padLeft(ttk, 12)}${padLeft(`${w.decided}/${w.rounds}`, 11)}${padLeft(prec, 10)}${padLeft(hs, 6)}`,
+      `${pad(w.name, 16)}${pad(CLASS_NAMES[w.cls], 12)}${padLeft(`${w.distanceM} m`, 5)}${padLeft(`${t.bodyShots}/${t.headShots}`, 12)}${padLeft(`${t.ttkBodyS.toFixed(2)}/${t.ttkHeadS.toFixed(2)} s`, 16)}${padLeft(ttk, 12)}${padLeft(`${w.decided}/${w.rounds}`, 11)}${padLeft(prec, 10)}${padLeft(hs, 6)}${w.pending !== null ? `  pendente: ${w.pending}` : ''}`,
     );
   }
   lines.push('');

@@ -1,4 +1,4 @@
-import type { WeaponCategory } from '@boboforces/sim';
+import type { WeaponCategory, WeaponDef } from '@boboforces/sim';
 import { DEG_TO_RAD, mix32, smoothstep, wrapAngle } from '@boboforces/shared';
 
 /**
@@ -209,6 +209,17 @@ export const VIEW_KICK: Readonly<Record<WeaponCategory, ViewKick>> = {
   melee: { force: 0, punch: false, rumble: 0.3, ms: 60, mag: false, casing: false },
   throwable: { force: 0, punch: false, rumble: 0.2, ms: 50, mag: false, casing: false },
 };
+
+/**
+ * M14: a exceção POR ARMA (o código), quando a categoria não serve: a Hair Dryer é uma SMG para a IA e não cospe cápsula.
+ * Vazia de propósito: quem a preenche é a frente dos sons e da sensação (S). Sem linha aqui, vale a da categoria.
+ */
+export const VIEW_KICK_BY_CODE: Readonly<Partial<Record<number, ViewKick>>> = {};
+
+/** O que a arma faz na mão: a linha dela (`VIEW_KICK_BY_CODE`) ou a da categoria. */
+export function viewKickOf(def: WeaponDef): ViewKick {
+  return VIEW_KICK_BY_CODE[def.code] ?? VIEW_KICK[def.category];
+}
 
 /** Mola de uma dimensão (posição e velocidade). */
 export interface Spring {

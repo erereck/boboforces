@@ -10,14 +10,17 @@ import {
   type BotSkill,
 } from '@boboforces/format';
 import type { Rng } from '@boboforces/shared';
-import { t, type StringKey } from '@boboforces/ui';
+import { hasString, t, type StringKey } from '@boboforces/ui';
 
 /**
  * M2 (fase 5a): como um bot aparece nos menus (Oficina, Laboratório) e nas regras à vista do placar e da tela de morte
  * (gameplay.md §6.5: toda regra ativa no card, no placar e na tela de morte). Puro e sem a sim: fica no pedaço do menu.
  */
 
-/** A categoria de cada arma pelo id do `weapon:` (para o nome na tabela; o teste confere com a tabela da sim). */
+/**
+ * A categoria de cada arma do M2 e do M10 pelo id do `weapon:` (para o nome na tabela; o teste confere com a tabela da
+ * sim). As do M14 têm o tipo por arma (`weaponLabel`) e não precisam estar aqui.
+ */
 export const WEAPON_CATEGORY: Readonly<Record<string, string>> = {
   rifle: 'rifle',
   pistol: 'pistol',
@@ -36,6 +39,16 @@ export const WEAPON_CATEGORY: Readonly<Record<string, string>> = {
   'rocket.grenade-launcher': 'launcher',
 };
 
+/**
+ * M14: o tipo da arma que o jogador lê ("Fuzil", "Fuzil de rajada", "Marreta"): o texto da própria arma
+ * (`weapon.label.<id>`) ou, sem ele, o da categoria; sem nenhum dos dois (um id que esta versão não conhece), o id.
+ */
+export function weaponLabel(id: string, category: string | undefined = WEAPON_CATEGORY[id]): string {
+  const own = `weapon.label.${id}`;
+  if (hasString(own)) return t(own as StringKey);
+  return category !== undefined ? t(`weapon.category.${category}` as StringKey) : id;
+}
+
 /** As regras ativas de um bot numa linha ("500 de vida · só escopeta"); `''` = nenhuma. */
 export function rulesText(r: BotRules): string {
   return ruleTags(r).join(t('rule.separator'));
@@ -48,12 +61,13 @@ export function ruleTags(r: BotRules): string[] {
   if (r.damageMult !== 1) tags.push(t('rule.damage', { n: r.damageMult }));
   if (r.speed !== 1) tags.push(t('rule.speed', { n: r.speed }));
   if (r.weapons.length > 0) {
-    const list = r.weapons.map((id) => {
-      const category = WEAPON_CATEGORY[id];
-      const name = category !== undefined ? t(`weapon.category.${category}` as StringKey) : id;
-      // "só escopeta", mas "só SMG".
-      return name === name.toUpperCase() ? name : name.toLowerCase();
-    });
+    // "só escopeta", mas "só SMG" (e "só SMG rápida").
+    const list = r.weapons.map((id) =>
+      weaponLabel(id)
+        .split(' ')
+        .map((w) => (w === w.toUpperCase() ? w : w.toLowerCase()))
+        .join(' '),
+    );
     tags.push(t('rule.only', { list: list.join(t('rule.listSeparator')) }));
   }
   if (r.ammo === 'infiniteClip') tags.push(t('rule.infiniteClip'));

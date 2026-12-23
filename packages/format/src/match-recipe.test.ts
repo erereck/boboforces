@@ -255,7 +255,7 @@ describe('validateMatchRecipe: normalização e fallback', () => {
   it('M10 (revisão): arma de uma versão futura cai na da categoria; sem nada que sobre, a lista fica na pistola', () => {
     const r = (weapons: Record<string, unknown>): MatchRecipe =>
       ok(validateMatchRecipe({ ...base(), weapons }, PC)).value;
-    expect(r({ allowed: ['shotgun.double', 'rifle.dmr', 'laser'] }).weapons?.allowed).toEqual(['shotgun', 'rifle.dmr']);
+    expect(r({ allowed: ['shotgun.sawed', 'rifle.dmr', 'laser'] }).weapons?.allowed).toEqual(['shotgun', 'rifle.dmr']);
     expect(r({ allowed: ['laser'] }).weapons?.allowed).toEqual(['pistol']);
     expect(r({ allowed: [] }).weapons?.allowed).toEqual([]);
     expect(r({ ladder: ['smg.mini', 'sniper.crossbow', 'knife'] }).weapons?.ladder).toEqual([
@@ -263,8 +263,22 @@ describe('validateMatchRecipe: normalização e fallback', () => {
       'sniper.crossbow',
       'knife',
     ]);
-    const { codes } = ok(validateMatchRecipe({ ...base(), weapons: { allowed: ['shotgun.double'] } }, PC));
+    const { codes } = ok(validateMatchRecipe({ ...base(), weapons: { allowed: ['shotgun.sawed'] } }, PC));
     expect(codes).toEqual(['content.missingWeapon']);
+  });
+
+  it('M14: a escada do Gun Game vai de 2 a 32 degraus (o arsenal inteiro cabe); passou disso, corta com aviso', () => {
+    const ladder = (n: number): string[] =>
+      Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 'rifle.burst' : 'knife'));
+    const run = (n: number) =>
+      ok(validateMatchRecipe({ ...base(), mode: 'warfare.ffa', weapons: { ladder: ladder(n) } }, PC));
+    for (const n of [2, 12, 15, 30, 32]) {
+      expect(run(n).value.weapons?.ladder, String(n)).toEqual(ladder(n));
+      expect(run(n).codes, String(n)).toEqual([]);
+    }
+    expect(run(33).value.weapons?.ladder).toEqual(ladder(32));
+    expect(run(33).codes).toEqual(['recipe.valueClamped']);
+    expect(run(1).value.weapons?.ladder).toBeUndefined();
   });
 
   it('limita números às faixas da gameplay.md §10.3', () => {

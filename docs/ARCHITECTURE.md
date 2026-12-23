@@ -6857,3 +6857,19 @@ de chegada.
   junção.
 - **Os goldens:** Zombies `a99a8f21`, Posto `fbe32a3d`, Fortress `f33a52e6`, Fortress na Fazenda `86f8bc1b`, Horda
   `f8a7f0f2` (o de antes); os outros 16 não mudaram. O caído da Fortaleza na Fazenda usa as sementes 2, 4 e 5.
+
+## 26. O M14: o arsenal novo e o Gun Game (dez/2026)
+
+Plano em `docs/PLANO_M14.md` (#91): 16 armas novas (códigos 32 a 47) e o Gun Game com escada longa e sorteada.
+
+### 26.1 A base do arsenal (23/12/2026)
+
+- **Onde moram:** `WEAPONS_M14` (`sim/src/config/weapons-m14.ts`), somadas ao `ARSENAL` e nunca ao `WEAPONS` (a lista que os sorteios usam). O tipo `WeaponDef` e os valores neutros (`WEAPON_BASE`) foram para `weapon-def.ts`, com o contrato dos comportamentos novos (rajada, quique, calor, giro, carga, atravessar, empurrão, grudar, voltar).
+- **Os limites que mudaram:** a máscara de armas tem 32 bits (`Uint32Array`, sempre com `>>> 0`; o arsenal tem 30 armas); os pontos vazios de arma no mapa começam em 128 (`PICKUP_KIND.spotBase`; antes 64, que colidia com o código 32); a escada aceita de 2 a 32 armas; a lista de armas do bot, até 32, com aviso ao cortar.
+- **A categoria e o rótulo:** a categoria rege a IA e as regras, e nenhuma nova foi criada; o tipo que o jogador lê é por arma (`weapon.label.<id>`), com o da categoria de reserva. Exceções por arma: `AI_WEAPON_USE_BY_CODE` (`aiWeaponUse`) na IA e uma tabela por código na sensação.
+- **A reserva pela família:** `weaponFamily(código)` é a arma do M2 do prefixo do id. Sem modelo, projétil ou som próprio, a arma usa o da família (`scene/weapon-models.ts`).
+- **Escolher a arma de cada slot:** o `InputFrame.primary` (código + 1) vale para a primária, a secundária e o corpo a corpo: o slot vem da arma, e a troca é no próximo renascer. O mapeador guarda **um pedido por slot** (`requestWeapon`, `requestedWeapon`) e o repete até a escolha aparecer na view (`confirmWeapons`; `primaryChoice`, `secondaryChoice`, `meleeChoice`), o que resiste a um soluço de 500 ms na rede. Em Zombies, BoboStrike e Royale só a primária obedece. As escolhas vão sempre no snapshot e só entram no hash quando existe alguma de secundária ou corpo a corpo.
+- **O calor** virou campo (`heatPerShot`, `heatCoolPerS`, `heatCoolDelayS`): a Big Brrt, o Hair Dryer e o Blender usam a mesma regra, o pente é o calor e a reserva não gasta.
+- **"Tudo menos a sniper"** não troca a pistola nem a faca de ninguém: a arma de sempre ganha se estiver na lista (a exceção do revólver, AK5, continua).
+- **Versões:** protocolo 18, snapshot 22. Golden: só o das armas no mapa mudou (`c0314ecc`), pelo número do ponto vazio; a partida é a mesma.
+- **Revisão (Opus):** 2 achados altos (pedidos de arma que se apagavam) e 7 médios, corrigidos antes da junção. Menu 347,0 → 347,5 KB; primeira partida 963,5 → 967,0 KB.

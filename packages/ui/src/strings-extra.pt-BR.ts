@@ -1764,6 +1764,41 @@ export const STRINGS_EXTRA_PT_BR = {
   // M13 (C1): os dois toques para a frente correm (Ajustes › Controles, no teclado e no controle).
   'settings.row.sprintTap': 'Correr com 2 toques',
   'settings.help.sprintTap': 'Dois toques para a frente correm (também no analógico); parar rápido não solta.',
+  // M14 (A0)
+  // As 16 armas novas (#91, AO1: nomes provisórios em inglês bobo; os IDs não mudam) e o tipo que o jogador lê de cada
+  // uma ("Hiccup · Fuzil de rajada"). Uma arma sem `weapon.label.<id>` usa o texto da categoria (`weaponLabel`).
+  'weapon.rifle.burst': 'Hiccup',
+  'weapon.rifle.heavy': 'Woodpecker',
+  'weapon.rifle.ricochet': 'Pinball',
+  'weapon.smg.rapid': 'Popcorn',
+  'weapon.smg.drum': 'Sewing Machine',
+  'weapon.smg.beam': 'Hair Dryer',
+  'weapon.pistol.auto': 'Chatterbox',
+  'weapon.pistol.pocket': 'Party Popper',
+  'weapon.shotgun.double': 'Toaster',
+  'weapon.shotgun.air': 'Big Sneeze',
+  'weapon.sniper.charge': 'Kettle',
+  'weapon.lmg.minigun': 'Blender',
+  'weapon.rocket.mini': 'Bottle Rocket',
+  'weapon.rocket.sticky': 'Gumdrop',
+  'weapon.knife.hammer': 'Squeaky Hammer',
+  'weapon.knife.boomerang': 'Comeback',
+  'weapon.label.rifle.burst': 'Fuzil de rajada',
+  'weapon.label.rifle.heavy': 'Fuzil pesado',
+  'weapon.label.rifle.ricochet': 'Fuzil que quica',
+  'weapon.label.smg.rapid': 'SMG rápida',
+  'weapon.label.smg.drum': 'SMG de tambor',
+  'weapon.label.smg.beam': 'Secador',
+  'weapon.label.pistol.auto': 'Pistola automática',
+  'weapon.label.pistol.pocket': 'Escopetinha',
+  'weapon.label.shotgun.double': 'Cano duplo',
+  'weapon.label.shotgun.air': 'Canhão de ar',
+  'weapon.label.sniper.charge': 'Sniper de carga',
+  'weapon.label.lmg.minigun': 'Metralhadora giratória',
+  'weapon.label.rocket.mini': 'Foguetinhos',
+  'weapon.label.rocket.sticky': 'Chiclete-bomba',
+  'weapon.label.knife.hammer': 'Marreta',
+  'weapon.label.knife.boomerang': 'Bumerangue',
 } as const satisfies Readonly<Record<string, string>>;
 
 export type ExtraStringKey = keyof typeof STRINGS_EXTRA_PT_BR;

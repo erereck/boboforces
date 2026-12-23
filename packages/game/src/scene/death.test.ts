@@ -13,9 +13,12 @@ import {
   createInputFrames,
   createSim,
   NULL_ENTITY,
+  ARSENAL,
   WEAPON_CODE,
   WEAPON_KILL_PLANE,
   WEAPON_NONE,
+  WEAPON_SLOT,
+  weaponDef,
 } from '@boboforces/sim';
 import { createHudModel } from '@boboforces/ui';
 import { createRawInputState } from '@boboforces/input';
@@ -41,6 +44,9 @@ import {
   moveRadialCursor,
   numberRepeatedBots,
   PRIMARY_ORDER,
+  SLOT_ORDER,
+  respawnPrimary,
+  slotChoices,
   primaryChoices,
   radialIndex,
   ringPick,
@@ -407,6 +413,31 @@ describe('M10 (fases 6 e 7): as primárias novas no radial', () => {
     ]);
     const r: MatchRecipe = { ...tdm, weapons: { allowed: ['sniper.crossbow', 'rifle.dmr', 'pistol.revolver'] } };
     expect(codes(primaryChoices(r, 0))).toEqual([WEAPON_CODE.dmr, WEAPON_CODE.crossbow]);
+  });
+
+  it('M14: o SLOT_ORDER tem o arsenal inteiro, cada arma no slot dela, e o slotChoices segue as armas permitidas', () => {
+    expect(SLOT_ORDER.flat().sort((a, b) => a - b)).toEqual(ARSENAL.map((w) => w.code).sort((a, b) => a - b));
+    SLOT_ORDER.forEach((list, slot) => {
+      for (const c of list) expect(weaponDef(c)!.slot, weaponDef(c)!.id).toBe(slot);
+    });
+    expect(slotChoices(tdm, 0, WEAPON_SLOT.melee)).toEqual(SLOT_ORDER[WEAPON_SLOT.melee]);
+    const r: MatchRecipe = { ...tdm, weapons: { allowed: ['rifle.burst', 'pistol.pocket', 'knife.hammer'] } };
+    expect(slotChoices(r, 0, WEAPON_SLOT.primary)).toEqual([WEAPON_CODE.burstRifle]);
+    expect(slotChoices(r, 0, WEAPON_SLOT.secondary)).toEqual([WEAPON_CODE.pocketShotgun]);
+    expect(slotChoices(r, 0, WEAPON_SLOT.melee)).toEqual([WEAPON_CODE.hammer]);
+    expect(slotChoices(r, 0, WEAPON_SLOT.throwable)).toEqual([]);
+  });
+
+  it('M14: renasce com o que pediu, mesmo fora do radial; sem pedido, a de sempre; proibida, uma liberada', () => {
+    const all = slotChoices(tdm, 0, WEAPON_SLOT.primary);
+    // Toda primária do arsenal (as 12 novas não estão no radial) atravessa a morte.
+    for (const c of all) expect(respawnPrimary(all, c), String(c)).toBe(c);
+    expect(respawnPrimary(all, -1)).toBe(WEAPON_CODE.rifle);
+    expect(respawnPrimary(all, WEAPON_CODE.hammer)).toBe(WEAPON_CODE.rifle);
+    const some = [WEAPON_CODE.burstRifle, WEAPON_CODE.lmg, WEAPON_CODE.smg];
+    expect(respawnPrimary(some, WEAPON_CODE.sniper)).toBe(WEAPON_CODE.smg);
+    expect(respawnPrimary([WEAPON_CODE.burstRifle], -1)).toBe(WEAPON_CODE.burstRifle);
+    expect(respawnPrimary([], WEAPON_CODE.rifle)).toBe(-1);
   });
 
   it('anel largo: o cursor escolhe a plaquinha na direção dele, vista do centro; no redondo, o setor de sempre', () => {

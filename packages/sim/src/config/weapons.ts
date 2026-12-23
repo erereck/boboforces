@@ -1,5 +1,15 @@
-import { FIGURE_GRIP, type FigureGrip } from '@boboforces/format';
+import { FIGURE_GRIP } from '@boboforces/format';
 import { HEADSHOT_MULTIPLIER } from './metrics.ts';
+import {
+  NO_FALLOFF,
+  WEAPON_BASE as BASE,
+  WEAPON_CODE,
+  WEAPON_FIRE,
+  WEAPON_SLOT,
+  type WeaponCode,
+  type WeaponDef,
+} from './weapon-def.ts';
+import { WEAPONS_M14, WEAPON_M14_FIRST } from './weapons-m14.ts';
 
 /**
  * Armas como dado (gameplay.md §4.3, tecnico.md §7.2). Tudo em unidades por segundo, metros e graus; a sim converte
@@ -8,183 +18,22 @@ import { HEADSHOT_MULTIPLIER } from './metrics.ts';
  * Cada arma tem um CÓDIGO numérico estável (`WEAPON_CODE`), que é o índice em `WEAPONS`: é o que vai no estado da sim
  * (`SimView.weapon`, `loadout`), nos eventos (`weapon`) e no render. O fuzil é 0, como o slot 0 do M1. Códigos nunca
  * mudam nem são reaproveitados (regra 20, como os IDs de conteúdo); arma nova entra no fim. M10: as 5 armas novas
- * ficam nos códigos 27 a 31 (`WEAPONS_M10`), depois das armas de modo e das raridades do Royale; o arsenal inteiro do
- * jogador é o `ARSENAL`.
+ * ficam nos códigos 27 a 31 (`WEAPONS_M10`), depois das armas de modo e das raridades do Royale; M14: as 16 seguintes,
+ * nos códigos 32 a 47 (`WEAPONS_M14`, em `weapons-m14.ts`). O arsenal inteiro do jogador é o `ARSENAL`: quem percorre
+ * "as armas" percorre ele, nunca uma das tabelas.
  */
 
-/** Como a arma dispara (`WeaponDef.fire`). */
-export const WEAPON_FIRE = {
-  /** Hitscan de 1 raio. */
-  bullet: 0,
-  /** Hitscan de `pellets` raios num cone fixo; o dano soma por alvo (um item de dano por alvo e por tiro). */
-  pellets: 1,
-  /**
-   * Projétil que explode no contato (foguete, reto; fase 1b). Com `projectileGravity`, em arco: a bola de tinta e, M10,
-   * a granada do lança-granadas.
-   */
-  projectile: 2,
-  /** Golpe à frente até `meleeRangeM` (faca). */
-  melee: 3,
-  /** Arremesso com gravidade, quica e explode no pavio (granada; fase 1b). */
-  thrown: 4,
-  /**
-   * M10 (fase 7): virote (besta): projétil com gravidade que acerta o corpo como bala (a parte vale: cabeça, membros) e,
-   * no bloco, crava (o evento `projectile` `stick`; o render mostra o virote preso por alguns segundos, sem mexer no
-   * mundo). Não explode.
-   */
-  bolt: 5,
-} as const;
-export type WeaponFire = (typeof WEAPON_FIRE)[keyof typeof WEAPON_FIRE];
-
-/**
- * Slots do loadout, na ordem do `InputFrame.weapon` (gameplay.md §4.1: primária, pistola, faca e 2 granadas). São
- * `WEAPON_SLOT_COUNT` do input (4); os arrays por slot da sim têm esse passo.
- */
-export const WEAPON_SLOT = { primary: 0, secondary: 1, melee: 2, throwable: 3 } as const;
-
-/** Código estável de cada arma (= índice em `WEAPONS` nas do M2; as do M10 em `WEAPONS_M10`). */
-export const WEAPON_CODE = {
-  rifle: 0,
-  pistol: 1,
-  smg: 2,
-  shotgun: 3,
-  sniper: 4,
-  rocket: 5,
-  knife: 6,
-  grenade: 7,
-  lmg: 8,
-  // M10 (fases 6 e 7): as armas novas, depois das armas de modo e das raridades do Royale (9 a 26).
-  dmr: 27,
-  revolver: 28,
-  autoShotgun: 29,
-  crossbow: 30,
-  grenadeLauncher: 31,
-} as const;
-export type WeaponCode = (typeof WEAPON_CODE)[keyof typeof WEAPON_CODE];
-
-/**
- * Categoria exibida ("Rattler · Fuzil") e usada pela IA para o alcance preferido. M10: uma por arma nova (a categoria
- * é o tipo da arma no HUD e no card do bot: "só escopeta" e "só escopeta automática" não se confundem).
- */
-export type WeaponCategory =
-  | 'pistol'
-  | 'smg'
-  | 'rifle'
-  | 'shotgun'
-  | 'sniper'
-  | 'explosive'
-  | 'melee'
-  | 'throwable'
-  | 'lmg'
-  | 'dmr'
-  | 'revolver'
-  | 'autoShotgun'
-  | 'crossbow'
-  | 'launcher';
-
-export interface WeaponDef {
-  /** ID de conteúdo sem prefixo (`weapon:rifle`). Nunca muda. */
-  readonly id: string;
-  /** Código numérico estável (índice em `WEAPONS`). */
-  readonly code: number;
-  /** Slot do loadout em que a arma vive (`WEAPON_SLOT`). */
-  readonly slot: number;
-  readonly category: WeaponCategory;
-  readonly fire: WeaponFire;
-  /**
-   * Dano no tronco a até `falloffStartM` (por chumbo na escopeta; o golpe de frente na faca; o acerto direto no
-   * foguete). Explosões usam `blastDamage`.
-   */
-  readonly damage: number;
-  /** Multiplicador na cabeça (braços e pernas usam `PART_DAMAGE_MULTIPLIER`). 1 = sem bônus. */
-  readonly headMultiplier: number;
-  /** Cadência, tiros (ou golpes) por minuto. */
-  readonly rpm: number;
-  readonly automatic: boolean;
-  /** Pente (na granada, quantas por vida). 0 = sem munição (faca). */
-  readonly clipSize: number;
-  /** Munição de reserva ao nascer (3 pentes, gameplay.md §4.1). */
-  readonly reserve: number;
-  /** Recarga do pente inteiro (s). */
-  readonly reloadS: number;
-  /**
-   * Recarga por cartucho (s; escopeta 0,5): > 0 põe 1 cartucho a cada intervalo até encher, e atirar com algum no
-   * pente interrompe. 0 = pente inteiro em `reloadS`.
-   */
-  readonly reloadPerRoundS: number;
-  /** Dano cheio até aqui; cai em linha reta até `minDamage` em `falloffEndM`, e fica nisso depois. */
-  readonly falloffStartM: number;
-  readonly falloffEndM: number;
-  readonly minDamage: number;
-  /** Alcance máximo do hitscan (e do golpe na faca: `meleeRangeM`). */
-  readonly rangeM: number;
-  /** Chumbos por tiro (1 fora da escopeta) e o meio-ângulo do cone fixo deles (graus). */
-  readonly pellets: number;
-  readonly pelletSpreadDeg: number;
-  /** Meio-ângulo do cone de dispersão no quadril, parado (graus). */
-  readonly hipSpreadDeg: number;
-  /** Multiplicador da dispersão com o ADS completo (gameplay.md §3.4: 0,3x; a sniper quase zera). */
-  readonly adsSpreadMul: number;
-  /** Tempo para o ADS completo (0,2–0,35 s, gameplay.md §3.5); sair leva o mesmo. */
-  readonly adsInS: number;
-  /** Zoom do ADS completo (divide a tangente do FOV; a sniper tem 4x). */
-  readonly adsZoom: number;
-  /** Recuo vertical por tiro (graus, para cima) e teto acumulado. */
-  readonly recoilKickDeg: number;
-  readonly recoilMaxDeg: number;
-  /**
-   * Padrão horizontal fixo, "aprendível" (gameplay.md §4.1): o n-ésimo tiro da rajada desvia
-   * `recoilPatternDeg · sen(n · 0,9)` para o lado, mais o ruído pequeno `recoilYawNoiseDeg` (uniforme em ±).
-   */
-  readonly recoilPatternDeg: number;
-  readonly recoilYawNoiseDeg: number;
-  /** Depois de parar de atirar por este tempo, o recuo volta ao centro nesta velocidade (graus/s). */
-  readonly recoilRecoverDelayS: number;
-  readonly recoilRecoverDegPerS: number;
-  /**
-   * Força do golpe que mata (m/s, `KillEvent.force`): o render joga as partes do bobo que se desmonta nessa
-   * velocidade, na direção do golpe. Cosmético (não mexe em nada da sim).
-   */
-  readonly killForce: number;
-  /**
-   * Empunhadura do boneco (#56, PLANO do porte §B3): escolhe a postura da tabela de jogo (`figurePosture`), que dá a
-   * pose de 3ª pessoa e as hitboxes. Só existem pistola, fuzil e sniper: as armas novas usam a mais parecida (SMG,
-   * escopeta, foguete e LMG: fuzil; faca e granada: pistola, uma mão).
-   */
-  readonly grip: FigureGrip;
-  /** Faca: alcance do golpe (m) e o dano pelas costas (gameplay.md §4.3: 55 de frente, 100 pelas costas). */
-  readonly meleeRangeM: number;
-  readonly backstabDamage: number;
-  /**
-   * Projéteis (foguete e granada; fase 1b): velocidade de saída (m/s), gravidade (m/s²; 0 = reto), pavio (s; 0 =
-   * explode no contato), explosão (dano no centro, raio em m, queda linear até 0 na borda) e a fração do autodano
-   * (gameplay.md §5.1: 50%).
-   */
-  readonly projectileSpeed: number;
-  readonly projectileGravity: number;
-  readonly fuseS: number;
-  readonly blastDamage: number;
-  readonly blastRadiusM: number;
-  readonly selfDamageMul: number;
-}
-
-/** Valores neutros das armas que não usam um campo (chumbos, faca, projétil). */
-const BASE = {
-  reloadPerRoundS: 0,
-  pellets: 1,
-  pelletSpreadDeg: 0,
-  meleeRangeM: 0,
-  backstabDamage: 0,
-  projectileSpeed: 0,
-  projectileGravity: 0,
-  fuseS: 0,
-  blastDamage: 0,
-  blastRadiusM: 0,
-  selfDamageMul: 0,
-} as const;
-
-/** Sem queda de dano (sniper, foguete, faca, granada). */
-const NO_FALLOFF = 1e9;
+export {
+  burstPauseS,
+  WEAPON_CODE,
+  WEAPON_FIRE,
+  WEAPON_SLOT,
+  type WeaponCategory,
+  type WeaponCode,
+  type WeaponDef,
+  type WeaponFire,
+} from './weapon-def.ts';
+export * from './weapons-m14.ts';
 
 // Os números de dispersão, ADS e recuo abaixo são PROVISÓRIOS: o robô de balanceamento calibra no M2. Dano, cadência,
 // pente, recarga e queda são os da gameplay.md §4.3.
@@ -750,21 +599,23 @@ export const WEAPONS_M10: readonly WeaponDef[] = [
 
 /**
  * M10: o arsenal do jogador, as armas que entram no loadout, nos menus, nas regras (`weapons.allowed`, as do bot e as
- * do time) e nas escadas: as do M2 e as do M10. A posição aqui é o bit da arma em `EntityRules.weaponMask`
- * (`weaponMaskBit`): as do M2 ficam no bit do próprio código (as máscaras de antes não mudam) e as do M10 nos bits 9 a
- * 13 (a máscara é de 16 bits).
+ * do time) e nas escadas: as do M2, as do M10 e as do M14. A posição aqui é o bit da arma em `EntityRules.weaponMask`
+ * (`weaponMaskBit`): as do M2 ficam no bit do próprio código (as máscaras de antes não mudam), as do M10 nos bits 9 a 13
+ * e as do M14 nos bits 14 a 29. A máscara é de 32 bits SEM sinal: ao guardar um `|` num número, feche com `>>> 0`
+ * (numa `Uint32Array` não precisa). Sobram 2 bits: o próximo lote precisa de outra máscara.
  */
-export const ARSENAL: readonly WeaponDef[] = [...WEAPONS, ...WEAPONS_M10];
+export const ARSENAL: readonly WeaponDef[] = [...WEAPONS, ...WEAPONS_M10, ...WEAPONS_M14];
+if (ARSENAL.length > 32) throw new Error('weapons: o arsenal passou dos 32 bits da máscara de armas');
 
 /** Bit de cada código na máscara de armas (0 = fora do arsenal). Montado uma vez: a sim consulta por tick. */
-const MASK_BIT_OF_CODE = new Uint16Array(256);
+const MASK_BIT_OF_CODE = new Uint32Array(256);
 ARSENAL.forEach((w, i) => {
   MASK_BIT_OF_CODE[w.code] = 1 << i;
 });
 
 /** O bit da arma `code` em `EntityRules.weaponMask` (0 no que não é do arsenal: arma de modo, `WEAPON_NONE`). */
 export function weaponMaskBit(code: number): number {
-  return code >= 0 && code < MASK_BIT_OF_CODE.length ? MASK_BIT_OF_CODE[code]! : 0;
+  return MASK_BIT_OF_CODE[code] ?? 0;
 }
 
 /** O código da arma do arsenal com o id de conteúdo `id` (sem prefixo), ou -1. */
@@ -778,6 +629,8 @@ export function weaponDef(code: number): WeaponDef | null {
   if (code < WEAPONS.length) return WEAPONS[code]!;
   if (code >= WEAPON_M10_FIRST && code < WEAPON_M10_FIRST + WEAPONS_M10.length)
     return WEAPONS_M10[code - WEAPON_M10_FIRST]!;
+  if (code >= WEAPON_M14_FIRST && code < WEAPON_M14_FIRST + WEAPONS_M14.length)
+    return WEAPONS_M14[code - WEAPON_M14_FIRST]!;
   return code === WEAPON_GOO
     ? ZOMBIE_GOO
     : code === WEAPON_SPIT
@@ -795,6 +648,24 @@ export function weaponDef(code: number): WeaponDef | null {
                 : code >= WEAPON_ROYALE_FIRST && code < WEAPON_ROYALE_FIRST + ROYALE_WEAPONS.length
                   ? ROYALE_WEAPONS[code - WEAPON_ROYALE_FIRST]!
                   : null;
+}
+
+/** Código → a arma do M2 da família (`weaponFamily`); 255 = fora do arsenal. */
+const FAMILY_OF_CODE = new Uint8Array(256).fill(255);
+for (const w of ARSENAL) {
+  const dot = w.id.indexOf('.');
+  const root = dot < 0 ? w.id : w.id.slice(0, dot);
+  for (const m2 of WEAPONS) if (m2.id === root) FAMILY_OF_CODE[w.code] = m2.code;
+}
+
+/**
+ * M14: a arma-base da família: a do M2 do prefixo do id (`rifle.burst` → o fuzil, `knife.hammer` → a faca, `rocket.mini`
+ * → o lança-foguetes). É a RESERVA de tudo o que uma arma nova ainda não tem: o modelo, o ajuste da 1ª pessoa e o som.
+ * As do M2 são elas mesmas; fora do arsenal (as de modo, as raras do Royale), devolve o próprio código.
+ */
+export function weaponFamily(code: number): number {
+  const base = code >= 0 && code < FAMILY_OF_CODE.length ? FAMILY_OF_CODE[code]! : 255;
+  return base === 255 ? code : base;
 }
 
 /**
@@ -832,25 +703,54 @@ export const ZOMBIE_SPIT: WeaponDef = {
 /** Primária padrão (sem escolha no `InputFrame.primary` nem em `SimConfig.primaries`). */
 export const DEFAULT_PRIMARY: WeaponCode = WEAPON_CODE.rifle;
 
-/** O código serve de primária (slot 0)? */
+/**
+ * M14: o slot da arma `code` do arsenal (`WEAPON_SLOT`), ou -1 no que não é escolha do jogador: as armas de modo
+ * (Desmontador, Big Brrt, tinta), as raras do Royale e código desconhecido.
+ */
+export function weaponSlotOf(code: number): number {
+  return weaponMaskBit(code) === 0 ? -1 : weaponDef(code)!.slot;
+}
+
+/** O código serve de primária (slot 0)? Só o arsenal (M6, fase 5). */
 export function isPrimaryWeapon(code: number): boolean {
-  // M6 (fase 5): só o arsenal: as armas de modo (Desmontador, Big Brrt, tinta) não são escolha do jogador. M10: as do
-  // M2 e as novas (`ARSENAL`).
-  if (weaponMaskBit(code) === 0) return false;
-  const def = weaponDef(code);
-  return def !== null && def.slot === WEAPON_SLOT.primary;
+  return weaponSlotOf(code) === WEAPON_SLOT.primary;
 }
 
 /** O resto do loadout do Bobo Warfare (gameplay.md §4.1): pistola, faca e granada, nos slots 1–3. */
 export const DEFAULT_LOADOUT_REST: readonly WeaponCode[] = [WEAPON_CODE.pistol, WEAPON_CODE.knife, WEAPON_CODE.grenade];
 
+/** M14: a arma de sempre de cada slot (fuzil, pistola, faca, granada), sem escolha nem lista que cite outra. */
+export const DEFAULT_SLOT_WEAPON: readonly WeaponCode[] = [DEFAULT_PRIMARY, ...DEFAULT_LOADOUT_REST];
+
+/** M14: sem escolha do jogador no slot (`SimView.secondaryChoice` e `meleeChoice`): vale a arma de sempre. */
+export const NO_WEAPON_CHOICE = 255;
+
 /**
- * M10 (AK5): a secundária do loadout pela máscara das armas permitidas (`EntityRules.weaponMask`): o revólver quando a
- * lista o cita (escolhido como a pistola: no Laboratório, nas armas da partida e nas do time); senão a pistola, que a
- * lista ainda pode tirar. Sem restrição (máscara 0), a pistola, como sempre.
+ * M14: a arma do slot `slot` (secundária ou corpo a corpo) no renascer, pela máscara das armas permitidas
+ * (`EntityRules.weaponMask`; 0 = tudo) e pela escolha do jogador (`NO_WEAPON_CHOICE` = nenhuma). A ordem:
+ * 1. a escolha, se é desse slot e a máscara deixa;
+ * 2. o revólver citado na lista ganha da pistola (M10, AK5: é assim que o Laboratório, as armas da partida e as do time o
+ *    escolhem). Só ele: "tudo menos a sniper" não pode dar a marreta a todo mundo;
+ * 3. a de sempre (a pistola, a faca), se a lista a cita (ou não há lista);
+ * 4. a 1ª arma do slot que a lista cita, na ordem do arsenal;
+ * 5. nenhuma citada: a de sempre, que a lista tira (quem chama confere a máscara).
  */
-export function loadoutSecondary(mask: number): WeaponCode {
-  return (mask & weaponMaskBit(WEAPON_CODE.revolver)) !== 0 ? WEAPON_CODE.revolver : WEAPON_CODE.pistol;
+export function loadoutWeapon(slot: number, mask: number, choice: number = NO_WEAPON_CHOICE): number {
+  if (weaponSlotOf(choice) === slot && (mask === 0 || (mask & weaponMaskBit(choice)) !== 0)) return choice;
+  const usual = DEFAULT_SLOT_WEAPON[slot]!;
+  if (mask === 0) return usual;
+  if (slot === WEAPON_SLOT.secondary && (mask & weaponMaskBit(WEAPON_CODE.revolver)) !== 0) return WEAPON_CODE.revolver;
+  if ((mask & weaponMaskBit(usual)) !== 0) return usual;
+  for (let i = 0; i < ARSENAL.length; i++) {
+    const w = ARSENAL[i]!;
+    if ((mask & (1 << i)) !== 0 && w.slot === slot) return w.code;
+  }
+  return usual;
+}
+
+/** M10 (AK5): a secundária do loadout só pela máscara, sem escolha (`loadoutWeapon`). */
+export function loadoutSecondary(mask: number): number {
+  return loadoutWeapon(WEAPON_SLOT.secondary, mask);
 }
 
 /** A 1ª primária que a máscara libera, na ordem do arsenal (`ARSENAL`), ou -1 (a lista só tem armas de outros slots). */
@@ -914,9 +814,9 @@ export const DESMONTADOR: WeaponDef = {
 /**
  * M6 (fase 3): a minigun do Jugg, a Big Brrt (GDD §5.5: 15 de dano, 1200/min, pente infinito, superaquece depois de 6 s
  * de fogo contínuo). Fora de `WEAPONS`, como o Desmontador: só o Jugg tem (não entra nos menus, no loadout, na escada
- * nem na caixa). O pente é o calor: os 120 tiros são os 6 s de fogo; parada, ela esfria (o pente volta,
- * `BIG_BRRT_COOL`), e no zero superaquece e trava como uma recarga (`reloadS` é o tempo de esfriar). A reserva é
- * infinita pela regra do Jugg. Dispersão e recuo meus (revisáveis).
+ * nem na caixa). O pente é o calor (`heatPerShot`): os 120 tiros são os 6 s de fogo; parada por 0,3 s, ela esfria (60
+ * tiros por segundo: cheia em 2 s), e no zero superaquece e trava como uma recarga (`reloadS` é o tempo de esfriar).
+ * Dispersão e recuo meus (revisáveis).
  */
 export const WEAPON_BIG_BRRT = 12;
 
@@ -941,10 +841,10 @@ export const BIG_BRRT: WeaponDef = {
   recoilPatternDeg: 0.2,
   recoilYawNoiseDeg: 0.2,
   killForce: 8,
+  heatPerShot: 1 / 120,
+  heatCoolPerS: 0.5,
+  heatCoolDelayS: 0.3,
 };
-
-/** A Big Brrt esfria depois de `delayS` sem atirar: o pente volta `perS` tiros por segundo (cheio em 2 s). */
-export const BIG_BRRT_COOL = { delayS: 0.3, perS: 60 } as const;
 
 /**
  * M6 (fase 4): a explosão do modificador "tudo explode" (GDD §4.5.3: 60 de dano em 3 m), de quem morreu. Não é arma de
@@ -1052,12 +952,14 @@ export function isPaintWeapon(code: number): boolean {
 
 /**
  * A primária de tinta de quem escolheu `primary` (sniper → a de tinta; escopeta → o pump; o resto → o marcador). M10:
- * o DMR e a besta → a sniper de tinta; a escopeta automática → o pump.
+ * o DMR e a besta → a sniper de tinta; a escopeta automática → o pump. M14: pela família (a Kettle → a sniper de tinta;
+ * a Toaster e a Big Sneeze → o pump).
  */
 export function paintPrimaryFor(primary: number): number {
-  return primary === WEAPON_CODE.sniper || primary === WEAPON_CODE.dmr || primary === WEAPON_CODE.crossbow
+  const family = primary === WEAPON_CODE.dmr ? WEAPON_CODE.sniper : weaponFamily(primary);
+  return family === WEAPON_CODE.sniper
     ? WEAPON_PAINT_SNIPER
-    : primary === WEAPON_CODE.shotgun || primary === WEAPON_CODE.autoShotgun
+    : family === WEAPON_CODE.shotgun
       ? WEAPON_PAINT_PUMP
       : WEAPON_PAINT_MARKER;
 }
@@ -1119,8 +1021,8 @@ export const ROYALE_WEAPONS: readonly WeaponDef[] = ROYALE_RARITY_BASES.flatMap(
   rarityVariant(WEAPONS[b]!, 2, WEAPON_ROYALE_FIRST + i * 2 + 1),
 ]);
 
-// M10 (revisão): as raras e épicas do Royale (a partir de 19) não podem invadir os códigos das armas novas (27 a 31):
-// uma raridade a mais para uma arma nova precisa de códigos depois delas.
+// M10 (revisão): as raras e épicas do Royale (a partir de 19) não podem invadir os códigos das armas novas (27 a 31, e
+// 32 a 47 no M14): uma raridade a mais para uma arma nova precisa de códigos depois delas (48 em diante).
 if (WEAPON_ROYALE_FIRST + ROYALE_WEAPONS.length > WEAPON_M10_FIRST) {
   throw new Error('weapons: os códigos das raridades do Royale passaram dos das armas do M10');
 }

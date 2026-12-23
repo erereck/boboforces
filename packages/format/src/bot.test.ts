@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOT_FORMAT,
+  BOT_WEAPONS_MAX,
   BUILTIN_BOTS,
   builtinBot,
   intelligenceForLevel,
@@ -98,6 +99,23 @@ describe('bot@1', () => {
     expect(weapons(['sniper.crossbow', 'smg.mini', 'laser'])).toEqual(['sniper.crossbow', 'smg']);
     expect(weapons(['laser'])).toEqual(['pistol']);
     expect(weapons([])).toEqual([]);
+  });
+
+  it('M14: o arsenal inteiro cabe na lista de armas (até 32); passou disso, corta e avisa', () => {
+    const read = (list: string[]) => {
+      const r = validateBot({ format: BOT_FORMAT, id: 'meu', name: 'Meu', rules: { weapons: list } });
+      if (!r.ok) throw new Error('recusado');
+      return { weapons: r.value.rules.weapons, warnings: r.warnings };
+    };
+    const all = contentIdsOfKind('weapon');
+    expect(all.length).toBeGreaterThan(16);
+    expect(all.length).toBeLessThanOrEqual(BOT_WEAPONS_MAX);
+    expect(read(all)).toEqual({ weapons: all, warnings: [] });
+    const long = read([...all, ...new Array<string>(BOT_WEAPONS_MAX).fill('rifle')]);
+    expect(long.weapons).toEqual(all);
+    expect(long.warnings).toEqual([
+      { path: 'rules.weapons', code: 'bot.valueClamped', detail: `${all.length + BOT_WEAPONS_MAX} → 32 armas` },
+    ]);
   });
 
   it('a receita valida os embutidos; a ref acha o de fábrica, o embutido, ou cai no Normal Bob', () => {

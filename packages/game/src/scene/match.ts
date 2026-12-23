@@ -177,11 +177,11 @@ import {
   WEAPON_ZONE,
   weaponBase,
   weaponDef,
+  weaponFamily,
   weaponGrip,
   weaponRarity,
+  weaponSlotOf,
   WEAPONS,
-  WEAPONS_M10,
-  WEAPON_M10_FIRST,
   ARSENAL,
   ROYALE_WEAPONS,
   ROYALE,
@@ -399,6 +399,8 @@ import {
   moveRadialCursor,
   PRIMARY_ORDER,
   primaryChoices,
+  respawnPrimary,
+  slotChoices,
   radialIndex,
   ringPick,
   stepCursor,
@@ -479,11 +481,13 @@ import {
   resetViewFeel,
   shoulderSideStep,
   VIEW_FEEL,
-  VIEW_KICK,
+  viewKickOf,
   wallForcesFirst,
   type FeelOutput,
   type ViewFeel,
 } from './view-feel.ts';
+import { weaponLabel } from '../bot-card.ts';
+import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook } from './weapon-models.ts';
 import { createSamples } from './stats.ts';
 import { cleanTypedName } from '../names.ts';
 import { teamColorTable } from '../team-colors.ts';
@@ -737,15 +741,6 @@ const VIEWMODEL_TWEAK_M10: ReadonlyMap<number, ViewmodelTweak> = new Map([
   [WEAPON_CODE.crossbow, { scale: 0.82, x: 0.04, y: -0.02, z: -0.06 }],
   [WEAPON_CODE.grenadeLauncher, { scale: 0.82, x: 0.06, y: -0.03, z: -0.06 }],
 ]);
-
-/**
- * A arma mira por luneta: no ADS completo o viewmodel some e a HUD desenha a moldura. A partir de 3x de zoom (a sniper,
- * as raras e a de tinta dela) e, M10 (revisão), o DMR (2,5x): mirar pela arma deixava a lente de trás tapando o centro.
- * A besta e o resto miram pela arma (a mira passa por cima da alça ou da mira de ponto).
- */
-function hasScope(def: WeaponDef): boolean {
-  return def.adsZoom >= 3 || def.code === WEAPON_CODE.dmr;
-}
 
 /** Primárias em rodízio do `weapons=mix` do bench. */
 const MIX_PRIMARIES = [
@@ -1251,17 +1246,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
 
   // --- modelos: arma por código da sim (M2: `SimView.weapon` é o código) e o alvo do ADS do viewmodel ---
   const modelIndex = loaded.world.modelIndex;
-  // M10: no índice do código, até a última arma nova (`WEAPONS_M10`; o modelo tem o id da arma, como as do M2).
-  const weaponModel = new Uint8Array(WEAPON_M10_FIRST + WEAPONS_M10.length).fill(NO_MODEL);
-  for (const w of ARSENAL) {
-    const m = modelIndex.get(w.id);
-    if (m !== undefined) weaponModel[w.code] = m;
-  }
+  // No índice do código, o arsenal inteiro (o modelo tem o id da arma). M14: sem modelo próprio, o da arma-base.
+  const weaponModels = buildWeaponModels(modelIndex, NO_MODEL);
+  const weaponModel = weaponModels.model;
   const aimOffsets = loaded.modelDocs.map((m) => viewmodelAimOffset(m));
   // M2: nome e categoria de cada arma na tabela pt-BR, resolvidos uma vez (a HUD só guarda a referência).
-  const weaponNames = WEAPONS.map((w) => t(`weapon.${w.id}` as StringKey));
-  // M10: as armas novas (o nome em inglês bobo e a categoria, como as do M2).
-  for (const w of WEAPONS_M10) weaponNames[w.code] = t(`weapon.${w.id}` as StringKey);
+  const weaponNames: string[] = [];
+  for (const w of ARSENAL) weaponNames[w.code] = t(`weapon.${w.id}` as StringKey);
   // M3 (fase 4e): o Desmontador fica fora de `WEAPONS` (só da caixa), mas tem nome e categoria no HUD.
   weaponNames[WEAPON_DESMONTADOR] = t('weapon.desmontador');
   // M6 (fase 3): a Big Brrt (só do Jugg) também. Fase 4: a explosão do "tudo explode" no kill feed.
@@ -1278,8 +1269,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   }
   /** M3 (fase 4a): os nomes em caixa alta do aviso da arma na parede (feitos uma vez). */
   const weaponNamesUpper = weaponNames.map((n) => n.toUpperCase());
-  const weaponCategories = WEAPONS.map((w) => t(`weapon.category.${w.category}` as StringKey));
-  for (const w of WEAPONS_M10) weaponCategories[w.code] = t(`weapon.category.${w.category}` as StringKey);
+  // M14: o tipo que o jogador lê é por arma ("Fuzil de rajada"), com o da categoria de reserva.
+  const weaponCategories: string[] = [];
+  for (const w of ARSENAL) weaponCategories[w.code] = weaponLabel(w.id, w.category);
   weaponCategories[WEAPON_DESMONTADOR] = t('weapon.category.explosive');
   weaponCategories[WEAPON_BIG_BRRT] = t('weapon.category.lmg');
   for (const code of [WEAPON_PAINT_MARKER, WEAPON_PAINT_PUMP, WEAPON_PAINT_SNIPER, WEAPON_PAINT_BUCKET]) {
@@ -1371,12 +1363,17 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const teamChoiceNames = teamChoices.map((c) => c.map((i) => primaryNames[i]!));
   const teamChoiceCategories = teamChoices.map((c) => c.map((i) => primaryCategories[i]!));
   const teamChoiceShort = teamChoices.map((c) => c.map((i) => weaponCategories[PRIMARY_ORDER[i]!] ?? ''));
+  /** M14: os códigos de TODAS as primárias que cada time pode pegar (o radial ainda só mostra as do `PRIMARY_ORDER`). */
+  const teamPrimaries = recipe.teams.map((_, team) => slotChoices(recipe, team, WEAPON_SLOT.primary));
   const choicesOf = (team: number): number => (team >= 0 && team < teamChoices.length ? team : 0);
   /**
-   * Escolha de cada jogador local no radial (índice em `PRIMARY_ORDER`; começa no fuzil, a primária padrão), por
-   * assento (M3, fase 1d: o radial vale para o P2–P4 também).
+   * A primária de cada jogador local (M14: o código, qualquer uma do arsenal; começa no fuzil, a padrão), por assento
+   * (M3, fase 1d: o radial vale para o P2–P4 também).
    */
-  const seatPrimary: number[] = [0, 0, 0, 0];
+  const seatPrimary: number[] = [DEFAULT_PRIMARY, DEFAULT_PRIMARY, DEFAULT_PRIMARY, DEFAULT_PRIMARY];
+  /** M14: a opção do radial do time que é a primária do jogador, ou -1 (uma arma que o radial não mostra). */
+  const radialPick = (team: number, num: number): number =>
+    teamChoices[team]!.findIndex((i) => PRIMARY_ORDER[i] === seatPrimary[num]);
   /** Derrota feia (GDD §3.8): mortes seguidas do humano sem abate e se a dica já saiu nesta partida. */
   let deathsWithoutKill = 0;
   let hardHintUsed = false;
@@ -1503,8 +1500,6 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   let royaleOutAt = -1;
   let resultShown = false;
   const resultMenu = createMenuController();
-  // M2: o foguete em voo tem modelo próprio; a granada em voo usa o da mão.
-  const rocketShellModel = modelIndex.get('rocket-shell') ?? NO_MODEL;
   // M2 (fase 2b): a caixinha de munição no chão.
   const ammoBoxModel = modelIndex.get('ammo-box') ?? NO_MODEL;
   const plankModel = modelIndex.get('zombie-plank') ?? NO_MODEL;
@@ -1525,9 +1520,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   // M3 (fase 3b): o cuspe do Spitter usa o modelo da granada até a arte dos zumbis (fase 5).
   const desmontadorModel = modelIndex.get('desmontador') ?? NO_MODEL;
   const boltModel = modelIndex.get('desmontador-bolt') ?? NO_MODEL;
-  /** M10 (fase 7): o virote da besta (em voo e cravado) e a granada do lança-granadas em voo. */
+  /** M10 (fase 7): o virote da besta (em voo e cravado). */
   const crossbowBoltModel = modelIndex.get('crossbow-bolt') ?? NO_MODEL;
-  const launcherShellModel = modelIndex.get('grenade-launcher-shell') ?? NO_MODEL;
   const bigBrrtModel = modelIndex.get('big-brrt') ?? weaponModel[WEAPON_CODE.lmg]!;
   /** M6 (fase 5): as armas de tinta usam os modelos do arsenal (SMG, escopeta, sniper e granada) até a arte delas. */
   const paintModel = (code: number): number =>
@@ -1551,7 +1545,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             ? weaponModel[WEAPON_CODE.grenade]!
             : weaponBase(code) !== code
               ? (weaponModel[weaponBase(code)] ?? NO_MODEL)
-              : // M10: o `weaponModel` vai até o código 31; as raras e épicas do Royale (19 a 26) usam o da base, acima.
+              : // O `weaponModel` tem o arsenal; as raras e épicas do Royale (19 a 26) usam o da base, acima.
                 code >= 0 && code < weaponModel.length
                 ? weaponModel[code]!
                 : NO_MODEL;
@@ -1790,19 +1784,19 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const m = mapperOf(controller);
     if (seat < 0 || m === null || fixedLoadout || strikeMode || royaleMode || sandboxElimination || mapWeapons) return;
     const e = entityIndex(victim);
-    const choices = teamChoices[choicesOf(e < v.count ? v.team[e]! : 0)]!;
-    if (choices.length <= 1) return;
+    const team = choicesOf(e < v.count ? v.team[e]! : 0);
+    if (teamChoices[team]!.length <= 1) return;
     const num = seatNum[seat]!;
-    let pick = seatPrimary[num]!;
+    // M14: o último pedido vale, de onde quer que tenha vindo (o radial, o seletor por classe): qualquer arma liberada.
+    let asked = m.requestedWeapon(WEAPON_SLOT.primary) - 1;
+    if (asked < 0 && seatChose[num]) asked = seatPrimary[num]!;
     // Revisão: no Sandbox com as Ferramentas do Dono, o "dar arma" muda a primária da sim: sem escolha, não mexe.
-    if (!seatChose[num] && ownerTools !== null) return;
-    if (!seatChose[num] || !choices.includes(pick)) {
-      // Revisão: sem escolha, a primária padrão da sim (a da mão pode ser a de um modificador, como a troca por abate).
-      const def = PRIMARY_ORDER.indexOf(DEFAULT_PRIMARY);
-      pick = choices.includes(def) ? def : choices[0]!;
-    }
-    seatPrimary[num] = pick;
-    m.setPrimary(PRIMARY_ORDER[pick]! + 1);
+    if (asked < 0 && ownerTools !== null) return;
+    // Revisão: sem escolha, a primária padrão da sim (a da mão pode ser a de um modificador, como a troca por abate).
+    const code = respawnPrimary(teamPrimaries[team]!, asked);
+    if (code < 0) return;
+    seatPrimary[num] = code;
+    m.setPrimary(code + 1);
   }
   /**
    * O "R recarrega" do pente vazio: a tecla do dispositivo de cada vista (como a da dica; refeita só quando ele muda;
@@ -3028,8 +3022,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             }
             break;
           }
-          if (ev.action !== 'launch' || (ev.weapon !== WEAPON_CODE.rocket && ev.weapon !== WEAPON_CODE.grenadeLauncher))
-            break;
+          // M14: a família do lança-foguetes inteira (os foguetinhos, o chiclete).
+          if (ev.action !== 'launch' || weaponFamily(ev.weapon) !== WEAPON_CODE.rocket) break;
           const i = entityIndex(ev.owner);
           if (i < recoil.length) {
             recoil[i] = 1;
@@ -3438,7 +3432,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     player.holdUntilReleased();
     player.writeFrame(drain, 0);
     player.setPrimary(0);
-    seatPrimary[0] = 0;
+    seatPrimary[0] = DEFAULT_PRIMARY;
     seatChose[0] = false;
     const slot = slots[0]!;
     slot.buyOpen = false;
@@ -4372,6 +4366,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // Caído, só a da mão: a faca e a próxima arma não mudam o pedido (de pé, ele volta para a arma que usava).
     const downed = e >= 0 && e < v.count && (v.flags[e]! & ENTITY_FLAG.downed) !== 0;
     m.setUsableSlots(downed ? 1 << m.weapon : usableSlotMask(v, e));
+    // M14: as escolhas que a sim (no online, o host) já tem: o pedido de arma se repete até aparecer aqui. No Treino e no
+    // BoboStrike não: lá o pedido age na borda (a arma na mão, a compra).
+    if (e >= 0 && e < v.count && !strikeMode && recipe.mode !== 'training') {
+      m.confirmWeapons(v.primaryChoice[e]!, v.secondaryChoice[e]!, v.meleeChoice[e]!);
+    }
     const seat = seatOf(controller);
     m.setUseReady(seat >= 0 ? (seatUseReady[seat] as UseReadyMode) : USE_READY.none);
   }
@@ -5035,7 +5034,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const pick = trainingWeaponPick(a, choices.length);
       if (pick >= 0) {
         const num = seatNum[0] ?? 0;
-        seatPrimary[num] = choices[pick]!;
+        seatPrimary[num] = PRIMARY_ORDER[choices[pick]!]!;
         seatChose[num] = true;
         // Revisão: a mão vai para o slot da primária (com a pistola na mão, a sim voltava para ela); a sim troca na
         // borda do pedido, então a mesma arma de novo manda 0 por um passo antes (`trainingRepick`) e enche.
@@ -5843,17 +5842,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         pushPaintBall(fx, bx, by, bz, paintColorOf(v, shooter));
         continue;
       }
-      // M10 (fase 7): o virote da besta e a granada do lança-granadas (modelos próprios).
+      // O foguete, o virote, a granada do lança-granadas… têm modelo próprio (`PROJECTILE_MODELS`; M14: ou o da família).
       const model =
-        code === WEAPON_CODE.rocket
-          ? rocketShellModel
-          : code === WEAPON_DESMONTADOR
-            ? boltModel
-            : code === WEAPON_CODE.crossbow
-              ? crossbowBoltModel
-              : code === WEAPON_CODE.grenadeLauncher
-                ? launcherShellModel
-                : modelOf(code);
+        code === WEAPON_DESMONTADOR
+          ? boltModel
+          : weaponSlotOf(code) >= 0
+            ? weaponModels.projectile[code]!
+            : modelOf(code);
       if (model === NO_MODEL) continue;
       const o = p * 3;
       const x = lerp(pv.prevPosition[o]!, pv.position[o]!, alpha);
@@ -5877,11 +5872,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       projectiles.position[n * 3 + 1] = y;
       projectiles.position[n * 3 + 2] = z;
       projectiles.yaw[n] = flat > 1e-6 ? Math.atan2(-vx, -vz) : 0;
-      if (code === WEAPON_CODE.rocket) {
+      const look = projectileLook(code);
+      if (look === PROJECTILE_LOOK.rocket) {
         projectiles.pitch[n] = Math.atan2(vy, Math.max(flat, 1e-6));
         projectiles.roll[n] = timeS * 10 + p;
         if (running && speed > 1e-6) pushTrail(fx, x, y, z, vx / speed, vy / speed, vz / speed);
-      } else if (code === WEAPON_CODE.crossbow) {
+      } else if (look === PROJECTILE_LOOK.bolt) {
         // O virote aponta para onde voa (o arco), sem girar.
         projectiles.pitch[n] = Math.atan2(vy, Math.max(flat, 1e-6));
         projectiles.roll[n] = 0;
@@ -6593,7 +6589,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       // M9 (fase 3b): na eliminação não há próxima vida; e o radial só anda nas armas que o time pode pegar.
       if (sandboxElimination) continue;
       const ent = sim.controllerEntity(slots[sIdx]!.controller);
-      const choices = teamChoices[choicesOf(ent === NULL_ENTITY ? 0 : sim.view().team[entityIndex(ent)]!)]!;
+      const team = choicesOf(ent === NULL_ENTITY ? 0 : sim.view().team[entityIndex(ent)]!);
+      const choices = teamChoices[team]!;
       const n = choices.length;
       if (n <= 1) continue;
       // M12 (fase 2, playtest): o seletor só destrava depois de soltar o que estava apertado na hora da morte (ou
@@ -6605,7 +6602,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         st.cursorY = 0;
         if (!st.armed) continue;
       }
-      const current = Math.max(0, choices.indexOf(seatPrimary[seatNum[seat]!]!));
+      // M14: -1 = a primária dele não está no radial (nenhuma destacada; a roda começa da ponta).
+      const current = radialPick(team, seatNum[seat]!);
       const hit = slots[sIdx]!.model.primaryHit;
       let pick = -1;
       // O formato é o que a HUD desenhou no quadro anterior: anel pela direção; fileira e linha passo a passo.
@@ -6614,11 +6612,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         pick = ringPick(hit, st.cursorX, st.cursorY, n);
       } else {
         const step = stepCursor(st, wrapAngle(m.yaw));
-        if (step !== 0) pick = (current + step + n) % n;
+        if (step !== 0) pick = current < 0 ? (step > 0 ? 0 : n - 1) : (current + step + n) % n;
       }
       m.setAngles(0, 0);
       if (m.wasPressed('nextWeapon')) pick = (current + 1) % n;
-      if (m.wasPressed('prevWeapon')) pick = (current + n - 1) % n;
+      if (m.wasPressed('prevWeapon')) pick = current < 0 ? n - 1 : (current + n - 1) % n;
       if (seat === 0 && device === 'touch') {
         for (let k = 0; k < raw.touches.length; k++) {
           const touch = raw.touches[k]!;
@@ -6628,9 +6626,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         }
       }
       if (pick >= 0 && pick !== current) {
-        seatPrimary[seatNum[seat]!] = choices[pick]!;
+        const code = PRIMARY_ORDER[choices[pick]!]!;
+        seatPrimary[seatNum[seat]!] = code;
         seatChose[seatNum[seat]!] = true;
-        m.setPrimary(PRIMARY_ORDER[choices[pick]!]! + 1);
+        m.setPrimary(code + 1);
       }
     }
   }
@@ -7516,7 +7515,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (at !== feel.shotAt) {
       feel.shotAt = at;
       if (!threw && held !== null) {
-        const kick = VIEW_KICK[held.category];
+        const kick = viewKickOf(held);
         if (held.category === 'melee') feelStab(feel);
         else if (held.fire !== WEAPON_FIRE.thrown) feelShot(feel, kick.force, kick.punch);
         rumble(s, kick.rumble, kick.rumble * 0.6, kick.ms, false, true);
@@ -7647,7 +7646,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     owner: number,
   ): void {
     const def = weaponDef(weapon);
-    if (def === null || !VIEW_KICK[def.category].casing || i >= v.count) return;
+    if (def === null || !viewKickOf(def).casing || i >= v.count) return;
     if (casingTick.length < v.capacity) casingTick = new Int32Array(v.capacity).fill(-1);
     if (casingTick[i] === tick) return;
     casingTick[i] = tick;
@@ -7970,7 +7969,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const ads = slot.adsBlend;
     // M2: ajuste por arma fora do ADS (o lança-foguetes é grosso e vai mais longe e menor).
     // M6 (fase 5): a sniper de tinta usa o modelo (e o ajuste) da sniper.
-    const vmCode = v.weapon[e] === WEAPON_PAINT_SNIPER ? WEAPON_CODE.sniper : weaponBase(v.weapon[e]!);
+    // M14: com o modelo emprestado da arma-base, o ajuste dela (`weaponModels.tweak`).
+    const vmBase = v.weapon[e] === WEAPON_PAINT_SNIPER ? WEAPON_CODE.sniper : weaponBase(v.weapon[e]!);
+    const vmCode = weaponModels.tweak[vmBase] ?? vmBase;
     // M10: as armas novas (códigos 27 a 31) têm o ajuste delas (`VIEWMODEL_TWEAK_M10`).
     const tweak = VIEWMODEL_TWEAK[vmCode] ?? VIEWMODEL_TWEAK_M10.get(vmCode) ?? null;
     const away = 1 - ads;
@@ -8005,7 +8006,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M12 (fase 1): o clarão do próprio tiro ilumina a arma.
     // Com Reduzir efeitos, sem o clarão na arma (com a SMG ele piscava a ~14 Hz).
     vm.lightEmissive = reducedFx ? lightScratch[2]! : Math.max(lightScratch[2]!, slot.flash * 0.6);
-    if (fo.dropMag && vm.visible && held !== null && held.reloadPerRoundS === 0 && VIEW_KICK[held.category].mag) {
+    if (fo.dropMag && vm.visible && held !== null && held.reloadPerRoundS === 0 && viewKickOf(held).mag) {
       dropMagazine(c, vm, magOffsets[model] ?? null, v, o, aspect);
     }
   }
@@ -8517,7 +8518,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       m.primaryCategories = radial ? teamChoiceCategories[ct]! : NO_PRIMARIES;
       // M13 (Q1b, revisão): no anel redondo (até 8), só o tipo (a legenda inteira encavalava as vizinhas).
       m.primaryShort = radial ? teamChoiceShort[ct]! : NO_PRIMARIES;
-      m.primarySelected = radial ? Math.max(0, teamChoices[ct]!.indexOf(seatPrimary[seatNum[seat]!]!)) : 0;
+      m.primarySelected = radial ? radialPick(ct, seatNum[seat]!) : 0;
       m.hardTimeHint = st.hint;
     } else {
       m.deathName = '';

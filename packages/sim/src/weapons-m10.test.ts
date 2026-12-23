@@ -176,7 +176,8 @@ describe('M10: a tabela das armas novas', () => {
     // As do M2 no bit do próprio código (as máscaras gravadas e os goldens não mudam); as novas nos bits 9 a 13.
     for (const w of WEAPONS) expect(weaponMaskBit(w.code)).toBe(1 << w.code);
     expect(WEAPONS_M10.map((w) => weaponMaskBit(w.code))).toEqual([1 << 9, 1 << 10, 1 << 11, 1 << 12, 1 << 13]);
-    expect(ARSENAL.length).toBeLessThanOrEqual(16);
+    // M14: a máscara é de 32 bits (30 armas).
+    expect(ARSENAL.length).toBeLessThanOrEqual(32);
     expect(weaponMaskBit(WEAPON_DESMONTADOR)).toBe(0);
     expect(weaponMaskBit(WEAPON_NONE)).toBe(0);
     expect(WEAPON_REVOLVER.slot).toBe(WEAPON_SLOT.secondary);

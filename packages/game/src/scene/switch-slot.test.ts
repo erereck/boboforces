@@ -53,7 +53,7 @@ const recipe: MatchRecipe = {
 describe('o slot do mapeador depois da troca da sim (M11 fase 4, revisão)', () => {
   it('pegou cada primária do mapa: o slot fica no 0 e a mão, na arma pega (não vai para a faca nem a granada)', () => {
     const primaries = ARSENAL.filter((w) => isPrimaryWeapon(w.code));
-    expect(primaries.length).toBe(10);
+    expect(primaries.length).toBe(22);
     for (const w of primaries) {
       const sim = createSim({ recipe, map: flatMap(w.id), humans: 2 });
       const v = sim.view();

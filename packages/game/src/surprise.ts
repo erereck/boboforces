@@ -26,7 +26,7 @@ import {
 import { customCardName, MOD_ON_SWATCH } from './custom-match.ts';
 import { createMenuController, type UiFrame } from './menu.ts';
 import { FORTRESS_MAPS, mapBotCap, mapGravity, mapsForMode, playableOn } from './maps.ts';
-import { fortressName, GUN_GAME_LADDER, moreModePreset } from './more-modes.ts';
+import { fortressName, moreModePreset } from './more-modes.ts';
 
 /**
  * M8 (fase 3): o Surpreenda-me completo (GDD §3.3, gameplay.md "Surpreenda-me"): sorteia um modo (os 14 com card), um
@@ -37,6 +37,12 @@ import { fortressName, GUN_GAME_LADDER, moreModePreset } from './more-modes.ts';
  */
 export const SURPRISE_LINES = ['mode', 'map', 'weapons', 'mods', 'enemies'] as const;
 export type SurpriseLine = (typeof SURPRISE_LINES)[number];
+
+/**
+ * M14: as armas que o "uma arma só" sorteia (a lista era a da escada do Gun Game, que agora cresce sozinha). A ordem e o
+ * tamanho fazem parte do sorteio: mudar aqui muda o que cada semente dá.
+ */
+export const SURPRISE_WEAPONS = ['rifle', 'smg', 'shotgun', 'lmg', 'sniper', 'pistol', 'knife'] as const;
 
 /** A versão da tabela do sorteio no código (o que muda o significado de um campo sobe ela). */
 export const SURPRISE_CODE_VERSION = 1;
@@ -240,7 +246,7 @@ export function rollSurprise(
   const weapon = keep('weapons')
     ? prev!.weapon
     : free && rng.chance(0.35)
-      ? GUN_GAME_LADDER[rng.int(0, GUN_GAME_LADDER.length)]!
+      ? SURPRISE_WEAPONS[rng.int(0, SURPRISE_WEAPONS.length)]!
       : '';
   let mods: ModifierId[] = keep('mods') ? [...prev!.mods] : [];
   if (!keep('mods') && free) {
@@ -369,7 +375,7 @@ export function surpriseFromCode(doc: unknown): SurpriseRoll | null {
   const maps = mapsOf(mode);
   const map = typeof d['map'] === 'string' && maps.includes(d['map']) ? d['map'] : (maps[0] ?? '');
   const weapon =
-    typeof d['weapon'] === 'string' && (GUN_GAME_LADDER as readonly string[]).includes(d['weapon']) ? d['weapon'] : '';
+    typeof d['weapon'] === 'string' && (SURPRISE_WEAPONS as readonly string[]).includes(d['weapon']) ? d['weapon'] : '';
   const rawMods = Array.isArray(d['mods']) ? d['mods'] : [];
   const mods: ModifierId[] = [];
   for (const m of rawMods) {
