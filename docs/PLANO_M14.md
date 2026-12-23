@@ -46,7 +46,8 @@ O estado novo por entidade entra num grupo condicional (como o `arcadeFields`), 
   (todas). A faca é sempre o último degrau.
 - **A faca sempre à mão:** a facada sobe você e rebaixa a vítima (hoje a regra existe e quase nunca acontece: 2 vezes em
   430 partidas).
-- **O empurrãozinho:** quem está a mais de um terço da escada do líder sobe 2 por abate.
+- **O empurrãozinho:** quem está a mais de um quarto da escada atrás do líder sobe 2 por abate, e a mais da metade, 3
+  (sem passar do penúltimo degrau; os números vieram das medições).
 - **O final:** no último degrau, a faca é dourada, você corre mais, e todo mundo é avisado.
 - **O que se vê e ouve:** o som de subir (mais agudo a cada nível) e o de cair, a escada em fichas no lugar da frase, a
   próxima arma girando no canto, a coroa no líder, a arma de cada um no Tab, o aviso no sofá e o resultado por arma.
@@ -88,5 +89,5 @@ Cada uma num worktree, com revisão do Opus antes da junção.
 | AO1 | **Os nomes** das 16 armas novas (tabela acima). | Assim |
 | AO2 | **A escada padrão é a sorteada** (15 armas, muda a cada partida); a antiga de 7 sai. | Assim |
 | AO3 | **A facada sobe você e rebaixa a vítima**, com a faca sempre à mão no Gun Game. | Assim |
-| AO4 | **O empurrãozinho:** quem ficou muito para trás sobe 2 por abate. | Assim |
+| AO4 | **O empurrãozinho:** quem ficou muito para trás (mais de 1/4 da escada) sobe 2 por abate, ou 3 se passou da metade. | Assim |
 | AO5 | **As armas novas nos outros modos:** no loot do Royale, na Caixa Misteriosa e na mão dos bots. | Assim |
