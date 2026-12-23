@@ -247,6 +247,7 @@ const LOCKED_IDS = [
   'model:knife.boomerang',
   'model:bottle-rocket',
   'model:gumdrop',
+  'model:boomerang',
   'skin:recruit',
   'skin:mechanic',
   'skin:pilot',

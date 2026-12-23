@@ -29,6 +29,9 @@ describe('modelos das armas com a reserva pela arma-base (M14)', () => {
     expect(m.projectile[WEAPON_CODE.miniRocket]).toBe(map.get('bottle-rocket'));
     expect(m.projectile[WEAPON_CODE.stickyLauncher]).toBe(map.get('gumdrop'));
     expect(m.projectile[WEAPON_CODE.boomerang]).toBe(map.get('knife.boomerang'));
+    // O bumerangue deitado (o de voo) ganha do da mão.
+    const flat = index(...BASE, 'knife.boomerang', 'boomerang');
+    expect(buildWeaponModels(flat, NONE).projectile[WEAPON_CODE.boomerang]).toBe(flat.get('boomerang'));
   });
 
   it('o projétil sem modelo próprio voa com o da família, nunca com a arma que o atirou', () => {

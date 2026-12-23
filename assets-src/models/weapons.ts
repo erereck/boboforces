@@ -38,29 +38,29 @@ const FORWARD: TexelVec3 = [0, 0, -1];
 const DOWN: TexelVec3 = [0, -1, 0];
 
 /** Faces laterais (onde vão serrilhas, janelas e faixas). */
-const SIDE = (f: FaceName): boolean => f === 'right' || f === 'left';
+export const SIDE = (f: FaceName): boolean => f === 'right' || f === 'left';
 
 /** Linhas horizontais escuras alternadas (textura de empunhadura), sem xadrez. */
-function grooves(dark: number): BoxPaint {
+export function grooves(dark: number): BoxPaint {
   return (face, p) => {
     if (!SIDE(face) && face !== 'back' && face !== 'front') return;
     for (let y = 1; y < p.h; y += 2) for (let x = 0; x < p.w; x++) p.px(x, y, dark);
   };
 }
 
-function stripeRow(row: number, color: number): BoxPaint {
+export function stripeRow(row: number, color: number): BoxPaint {
   return (face, p) => {
     if (face === 'top' || face === 'bottom') return;
     for (let x = 0; x < p.w; x++) p.px(x, Math.min(p.h - 1, row), color);
   };
 }
 
-function combine(...paints: BoxPaint[]): BoxPaint {
+export function combine(...paints: BoxPaint[]): BoxPaint {
   return (face, p) => paints.forEach((paint) => paint(face, p));
 }
 
 /** Lente vista de frente/de trás: aro escuro, vidro claro e um brilho. */
-function lens(p: Painter): void {
+export function lens(p: Painter): void {
   p.fill(GUNMETAL_DARK);
   p.rect(1, 1, p.w - 2, p.h - 2, tone('aco', 2));
   p.px(1, 1, tone('placa', 2));

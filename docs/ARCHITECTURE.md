@@ -6883,3 +6883,11 @@ Plano em `docs/PLANO_M14.md` (#91): 16 armas novas (códigos 32 a 47) e o Gun Ga
 - **O Gun Game** (`scene/sound-gungame.ts`): subir anda pela escala maior, de 262 a 1.047 Hz, qualquer que seja a escada; cair não é abafado pela morte; o aviso da faca é para todos e cala quando a última arma é a sua; o líder espera 0,5 s. Uma chamada por bobo e por tick, com o nível de antes e o de depois.
 - **A sensação** (`scene/view-feel-m14.ts`, `viewKick`): coice, vibração, cápsula (a pipoca, o gelo, o farelo), ferrolho e foley por código, antes da categoria.
 - **Revisão (Opus):** nenhum achado alto; 4 médios e 6 baixos corrigidos antes da junção. Menu 347,5 → 347,6 KB; primeira partida 967,0 → 975,8 KB. Nenhum golden mudou.
+
+### 26.3 Os modelos do arsenal novo (23/12/2026)
+
+- **As receitas** das 16 armas e dos 3 projéteis (`bottle-rocket`, `gumdrop`, `boomerang`) ficam em `assets-src/models/weapons-m14.ts`, nas regras de sempre (6 a 20 caixas, até 240 triângulos, 32 px/m, cano para −Z). A marreta e o bumerangue são malhas (retos perdiam a silhueta); o `modelBoxCount` conta uma caixa a cada 12 triângulos.
+- **Duas armas por camada** (`mdl_m14_1` a `mdl_m14_8`; 47 de 55): a camada "apertada" do `LayerCanvas` reserva só as faces da cruz de UV, e o `planCrosses` encaixa da maior caixa para a menor, com uma 2ª ordem quando a 1ª não cabe. As camadas de antes não usam esse modo: os 51 modelos antigos saem idênticos.
+- **A tira `modelos64-modelos.png`** passou a PNG de paleta (`strip-png.ts`, 61 cores): 26,8 → 11,4 KB, menos que os 15,5 KB de antes do M14. O leitor de PNG do jogo já lia esse formato.
+- **A 1ª pessoa** está em `game/src/scene/viewmodel-m14.ts` (escala, posição e o giro da marreta e do bumerangue na mão, só fora do ADS e só quando o modelo mostrado é o da arma); a mira do ADS vem do soquete `sight` de cada modelo, acima da peça mais alta.
+- **Revisão (Opus):** a armadilha era da junção (os nomes dos projéteis não batiam com os da base, com os testes verdes); a mira tapada de três armas, o cabo da marreta no antebraço e quatro detalhes de textura, corrigidos antes.

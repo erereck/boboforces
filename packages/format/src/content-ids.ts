@@ -286,8 +286,8 @@ export const CONTENT_IDS: readonly ContentId[] = [
   'model:rocket.grenade-launcher',
   'model:crossbow-bolt',
   'model:grenade-launcher-shell',
-  // M14 (#91): o arsenal novo (o id do modelo é o da arma) e os 2 projéteis: o foguetinho da Bottle Rocket e o chiclete
-  // da Gumdrop. O bumerangue em voo usa o modelo da própria arma (só acrescentados, regra 20)
+  // M14 (#91): o arsenal novo (o id do modelo é o da arma) e os 3 projéteis: o foguetinho da Bottle Rocket, o chiclete da
+  // Gumdrop e o bumerangue deitado (só acrescentados, regra 20)
   'model:rifle.burst',
   'model:rifle.heavy',
   'model:rifle.ricochet',
@@ -306,6 +306,7 @@ export const CONTENT_IDS: readonly ContentId[] = [
   'model:knife.boomerang',
   'model:bottle-rocket',
   'model:gumdrop',
+  'model:boomerang',
   // Skins prontas do M1 (3 da cena-vitrine) e o zumbi comum do teste de estresse
   'skin:recruit',
   'skin:mechanic',

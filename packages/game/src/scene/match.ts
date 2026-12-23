@@ -486,6 +486,7 @@ import {
   type FeelOutput,
   type ViewFeel,
 } from './view-feel.ts';
+import { VIEWMODEL_TWEAK_M14, viewmodelYawM14 } from './viewmodel-m14.ts';
 import { weaponLabel } from '../bot-card.ts';
 import { buildWeaponModels, hasScope, PROJECTILE_LOOK, projectileLook } from './weapon-models.ts';
 import { createSamples } from './stats.ts';
@@ -7977,8 +7978,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M14: com o modelo emprestado da arma-base, o ajuste dela (`weaponModels.tweak`).
     const vmBase = v.weapon[e] === WEAPON_PAINT_SNIPER ? WEAPON_CODE.sniper : weaponBase(v.weapon[e]!);
     const vmCode = weaponModels.tweak[vmBase] ?? vmBase;
-    // M10: as armas novas (códigos 27 a 31) têm o ajuste delas (`VIEWMODEL_TWEAK_M10`).
-    const tweak = VIEWMODEL_TWEAK[vmCode] ?? VIEWMODEL_TWEAK_M10.get(vmCode) ?? null;
+    // M10: as armas novas (códigos 27 a 31) têm o ajuste delas (`VIEWMODEL_TWEAK_M10`); M14: as 32 a 47 também.
+    const tweak = VIEWMODEL_TWEAK[vmCode] ?? VIEWMODEL_TWEAK_M10.get(vmCode) ?? VIEWMODEL_TWEAK_M14.get(vmCode) ?? null;
     const away = 1 - ads;
     // [PROPOSTA] da integração: a pose da render-atores com a arma inteira passava de 40% da tela; 0,8 em 1–2P e
     // 0,6 em 3–4P deixavam a arma no canto (arte-ux.md §3.3: no máximo 25% da vista no 3–4P). M3 (fase 1d): a vista
@@ -7995,7 +7996,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     vm.offsetY = aimY * ads + (tweak ? tweak.y * away : 0) + fo.vmY;
     vm.offsetZ = (tweak ? tweak.z * away : 0) + fo.vmZ;
     vm.pitch = fo.vmPitch;
-    vm.yaw = fo.vmYaw;
+    // M14: o giro fixo é da arma da mão: a granada do arremesso rápido aparece no lugar dela e fica reta.
+    vm.yaw = fo.vmYaw + (model === modelOf(v.weapon[e]!) ? viewmodelYawM14(vmCode, away) : 0);
     vm.roll = fo.vmRoll;
     // Braços do viewmodel com a skin do boneco do dono (1ª das 2 camadas, a mesma do `ActorBuffer.skin`). M12 (fase 1):
     // no FFA e no Royale (sem time na roupa), a luva na cor do jogador da vista (P1–P4).

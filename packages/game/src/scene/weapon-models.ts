@@ -27,7 +27,8 @@ export interface WeaponModels {
 }
 
 /**
- * O modelo do projétil de cada arma que atira um, na ordem de preferência (o 1º que existir). O bumerangue voa ele mesmo.
+ * O modelo do projétil de cada arma que atira um, na ordem de preferência (o 1º que existir). O bumerangue voa deitado, com
+ * o centro do giro na origem: o da mão está de pé.
  */
 export const PROJECTILE_MODELS: ReadonlyMap<number, readonly string[]> = new Map([
   [WEAPON_CODE.rocket, ['rocket-shell']],
@@ -36,7 +37,7 @@ export const PROJECTILE_MODELS: ReadonlyMap<number, readonly string[]> = new Map
   [WEAPON_CODE.grenade, ['grenade']],
   [WEAPON_CODE.miniRocket, ['bottle-rocket', 'rocket-shell']],
   [WEAPON_CODE.stickyLauncher, ['gumdrop', 'grenade-launcher-shell']],
-  [WEAPON_CODE.boomerang, ['knife.boomerang', 'knife']],
+  [WEAPON_CODE.boomerang, ['boomerang', 'knife.boomerang', 'knife']],
 ]);
 
 export function buildWeaponModels(modelIndex: ReadonlyMap<string, number>, none: number): WeaponModels {

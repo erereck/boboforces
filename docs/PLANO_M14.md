@@ -63,6 +63,7 @@ Cada uma num worktree, com revisão do Opus antes da junção.
    laços pelo `ARSENAL`, a escolha de secundária e de corpo a corpo, o modelo e o som reserva pela arma-base.
    - **feita em 23/12** (ARCHITECTURE §26.1).
 2. **Os modelos (M):** 16 receitas de caixas e os projéteis, a 1ª pessoa de cada uma.
+   - **feita em 23/12** (ARCHITECTURE §26.3).
 3. **Os sons (S):** os tiros sintetizados, a sensação (coice, vibração), os sons do Gun Game.
    - **feita em 23/12** (ARCHITECTURE §26.2).
 4. **O Gun Game na sim (G):** as escadas, a facada, o empurrãozinho, o final, os consertos, os bots.

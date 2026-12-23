@@ -4,6 +4,7 @@ import {
   contentIdsOfKind,
   decodeModelPack,
   MODEL_FLAG,
+  modelTriangleCount,
   parseLayerManifest,
   propNavCells,
   REQUIRED_WEAPON_SOCKETS,
@@ -12,36 +13,19 @@ import {
 } from '@boboforces/format';
 import { describe, expect, it } from 'vitest';
 import { createMapKitLayers, MAP_KIT_RECIPES } from '../../../assets-src/models/map-kit.ts';
-import { buildModelOutputs, buildModels, MODEL_LAYER_BUDGET, validateModels, WEAPON_BOX_RANGE } from './generate.ts';
+import { createM14Layers, M14_PROJECTILE_RECIPES, M14_WEAPON_RECIPES } from '../../../assets-src/models/weapons-m14.ts';
+import {
+  buildModelOutputs,
+  buildModels,
+  MODEL_LAYER_BUDGET,
+  modelBoxCount,
+  validateModels,
+  WEAPON_BOX_RANGE,
+} from './generate.ts';
 import { MODELGEN_OUTPUTS, MODELS_OUT_DIR, ROOT } from './paths.ts';
 
 const build = buildModels();
 const byId = new Map<string, ModelDocument>(build.pack.models.map((m) => [m.id, m]));
-
-/**
- * M14 (A0): os modelos registrados que a frente M ainda vai fazer (o jogo mostra o da arma-base até lá, `weapon-models.ts`).
- * Feitos os 18, a lista sai.
- */
-const PENDING_M14: ReadonlySet<string> = new Set([
-  'rifle.burst',
-  'rifle.heavy',
-  'rifle.ricochet',
-  'smg.rapid',
-  'smg.drum',
-  'smg.beam',
-  'pistol.auto',
-  'pistol.pocket',
-  'shotgun.double',
-  'shotgun.air',
-  'sniper.charge',
-  'lmg.minigun',
-  'rocket.mini',
-  'rocket.sticky',
-  'knife.hammer',
-  'knife.boomerang',
-  'bottle-rocket',
-  'gumdrop',
-]);
 
 describe('modelgen', () => {
   it('saídas cadastradas no runtime-assets.json', () => {
@@ -57,7 +41,7 @@ describe('modelgen', () => {
   });
 
   it('todo model:* do registro de conteúdo tem modelo, e o pacote passa na validação', () => {
-    expect([...byId.keys()]).toEqual(contentIdsOfKind('model').filter((id) => byId.has(id) || !PENDING_M14.has(id)));
+    expect([...byId.keys()]).toEqual(contentIdsOfKind('model'));
     expect(validateModels(build)).toEqual([]);
   });
 
@@ -158,6 +142,8 @@ describe('modelgen', () => {
       mdl_tarp mdl_generator mdl_tree mdl_sandbags mdl_crate_large mdl_smg mdl_shotgun mdl_rocket mdl_knife
       mdl_grenade mdl_lmg mdl_rocket_shell mdl_ammo_box mdl_zombie_misc mdl_zombie_door mdl_mystery_box
       mdl_perk_chonky mdl_perk_speedy mdl_perk_buddy mdl_desmontador mdl_big_brrt mdl_map_kit_1 mdl_map_kit_2
+      mdl_dmr mdl_revolver mdl_auto_shotgun mdl_crossbow mdl_grenade_launcher mdl_m10_projectiles
+      mdl_m14_1 mdl_m14_2 mdl_m14_3 mdl_m14_4 mdl_m14_5 mdl_m14_6 mdl_m14_7 mdl_m14_8
     `
       .trim()
       .split(/\s+/);
@@ -214,14 +200,60 @@ describe('modelgen', () => {
       ),
     );
     expect([...shared]).toEqual(['mdl_m10_projectiles']);
-    expect(build.layers.slice(-6).map((l) => l.name)).toEqual([
-      'mdl_dmr',
-      'mdl_revolver',
-      'mdl_auto_shotgun',
-      'mdl_crossbow',
-      'mdl_grenade_launcher',
-      'mdl_m10_projectiles',
+  });
+
+  it('M14: as 16 armas do arsenal novo e os 3 projéteis: soquetes, peças, caixas, triângulos e 8 camadas', () => {
+    const layers = createM14Layers();
+    const weapons = M14_WEAPON_RECIPES.map((r) => r(layers).doc);
+    expect(weapons.map((m) => m.id)).toEqual([
+      'rifle.burst',
+      'rifle.heavy',
+      'rifle.ricochet',
+      'smg.rapid',
+      'smg.drum',
+      'smg.beam',
+      'pistol.auto',
+      'pistol.pocket',
+      'shotgun.double',
+      'shotgun.air',
+      'sniper.charge',
+      'lmg.minigun',
+      'rocket.mini',
+      'rocket.sticky',
+      'knife.hammer',
+      'knife.boomerang',
     ]);
+    const projectiles = M14_PROJECTILE_RECIPES.map((r) => r(layers).doc);
+    expect(projectiles.map((m) => m.id)).toEqual(['bottle-rocket', 'gumdrop', 'boomerang']);
+    const used = new Set<string>();
+    for (const m of [...weapons, ...projectiles]) {
+      for (const p of m.parts) for (const b of [...p.boxes, ...p.meshes]) used.add(b.layer);
+      expect(modelTriangleCount(m), m.id).toBeLessThanOrEqual(600);
+    }
+    // As lâmpadas usam a camada emissiva das props; as 8 novas deixam folga até o teto do `modelos64`.
+    expect([...used].sort()).toEqual(['mdl_glow', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `mdl_m14_${n}`)]);
+    expect(build.layers.length).toBeLessThanOrEqual(50);
+    for (const m of weapons) {
+      expect(m.kind, m.id).toBe('weapon');
+      expect(modelBoxCount(m), m.id).toBeGreaterThanOrEqual(WEAPON_BOX_RANGE.min);
+      expect(modelBoxCount(m), m.id).toBeLessThanOrEqual(WEAPON_BOX_RANGE.max);
+      const names = m.sockets.map((s) => s.name);
+      const melee = m.id.startsWith('knife.');
+      expect(names, m.id).toEqual(expect.arrayContaining([...REQUIRED_WEAPON_SOCKETS, 'sight', 'hand_l']));
+      if (!melee) {
+        expect(names, m.id).toContain('mag');
+        expect(
+          m.parts.map((p) => p.name),
+          m.id,
+        ).toEqual(expect.arrayContaining(['body', 'mag', 'bolt']));
+      }
+      const muzzle = m.sockets.find((s) => s.name === 'muzzle')!;
+      expect(muzzle.direction, m.id).toEqual([0, 0, -1]);
+      // A mira do ADS no eixo da arma, acima do cano (ou, no corpo a corpo, da mão).
+      const sight = m.sockets.find((s) => s.name === 'sight')!;
+      expect(sight.position[0], m.id).toBe(0);
+      expect(m.parts[sight.part]!.pivot[1] + sight.position[1], m.id).toBeGreaterThan(muzzle.position[1]);
+    }
   });
 
   it('modelo pronto com ID não registrado fica fora do pacote', () => {

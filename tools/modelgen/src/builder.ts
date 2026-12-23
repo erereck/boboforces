@@ -62,10 +62,27 @@ export class LayerCanvas {
 
   readonly name: string;
   readonly kind: LayerKind;
+  /**
+   * M14: camada apertada, para dividir entre duas armas: a cruz de UV reserva só as faces, e os 2 cantos vazios dela
+   * (P × P cada) ficam livres para as peças pequenas. As camadas de antes seguem com o retângulo inteiro (a UV delas não
+   * muda). Com um plano (`planCrosses`), as caixas vão para o lugar marcado, e não para o primeiro que couber.
+   */
+  readonly tight: boolean;
+  /** Medidas pedidas numa camada de ensaio (`'measure'`), na ordem dos pedidos; `null` numa camada de verdade. */
+  readonly measured: CrossSize[] | null;
+  private readonly plan: PlannedCross[];
 
-  constructor(name: string, kind: LayerKind, background: number) {
+  constructor(
+    name: string,
+    kind: LayerKind,
+    background: number,
+    mode: 'measure' | readonly PlannedCross[] | null = null,
+  ) {
     this.name = name;
     this.kind = kind;
+    this.tight = mode !== null;
+    this.measured = mode === 'measure' ? [] : null;
+    this.plan = mode === null || mode === 'measure' ? [] : [...mode];
     this.image = { width: LAYER, height: LAYER, data: new Uint8Array(LAYER * LAYER * 4) };
     for (let i = 0; i < LAYER * LAYER; i++) this.setRaw(i, background);
   }
@@ -93,6 +110,18 @@ export class LayerCanvas {
   /** Reserva `w × h` px no primeiro lugar livre (com 1 px de folga em volta). Lança se não couber. */
   alloc(w: number, h: number): readonly [u: number, v: number] {
     if (w > LAYER || h > LAYER || w < 1 || h < 1) throw new Error(`camada ${this.name}: ${w}×${h} não cabe em 64×64`);
+    if (this.measured !== null) {
+      this.measured.push([w, h, 0]);
+      return [0, 0];
+    }
+    const planned = this.planned(w, h, 0);
+    if (planned !== null) {
+      for (let y = planned.v; y < planned.v + h; y++) {
+        this.used.fill(1, y * LAYER + planned.u, y * LAYER + planned.u + w);
+      }
+      this.regions.push({ u: planned.u, v: planned.v, w, h });
+      return [planned.u, planned.v];
+    }
     for (let v = 0; v + h <= LAYER; v++) {
       for (let u = 0; u + w <= LAYER; u++) {
         if (this.used[v * LAYER + u] === 1 || !this.fits(u, v, w, h)) continue;
@@ -102,6 +131,46 @@ export class LayerCanvas {
       }
     }
     throw new Error(`camada ${this.name}: sem espaço para ${w}×${h}`);
+  }
+
+  /** Tira do plano o lugar de uma caixa (ou retângulo) com estas medidas; `null` se não houver. */
+  private planned(w: number, h: number, d: number): PlannedCross | null {
+    const i = this.plan.findIndex(({ size }) => size[0] === w && size[1] === h && size[2] === d);
+    return i >= 0 ? this.plan.splice(i, 1)[0]! : null;
+  }
+
+  /** Marca as duas regiões da cruz (topo e base em cima; os 4 lados embaixo). */
+  private take(u: number, v: number, w: number, h: number, d: number): void {
+    for (const r of [
+      { u: u + d, v, w: 2 * w, h: d },
+      { u, v: v + d, w: 2 * d + 2 * w, h },
+    ]) {
+      for (let y = r.v; y < r.v + r.h; y++) this.used.fill(1, y * LAYER + r.u, y * LAYER + r.u + r.w);
+      this.regions.push(r);
+    }
+  }
+
+  /** Reserva a cruz de UV de uma caixa (`boxCrossRects`); numa camada `tight`, só as faces. */
+  allocCross(w: number, h: number, d: number): readonly [u: number, v: number] {
+    const cw = 2 * d + 2 * w;
+    if (!this.tight || d === 0) return this.alloc(cw, d + h);
+    if (this.measured !== null) {
+      this.measured.push([w, h, d]);
+      return [0, 0];
+    }
+    const planned = this.planned(w, h, d);
+    if (planned !== null) {
+      this.take(planned.u, planned.v, w, h, d);
+      return [planned.u, planned.v];
+    }
+    for (let v = 0; v + d + h <= LAYER; v++) {
+      for (let u = 0; u + cw <= LAYER; u++) {
+        if (!this.fits(u, v + d, cw, h) || !this.fits(u + d, v, 2 * w, d)) continue;
+        this.take(u, v, w, h, d);
+        return [u, v];
+      }
+    }
+    throw new Error(`camada ${this.name}: sem espaço para a caixa ${w}×${h}×${d}`);
   }
 
   painter(u: number, v: number, w: number, h: number, rng: Rng): Painter {
@@ -156,6 +225,8 @@ export class LayerCanvas {
     const d = this.image.data;
     const copy = (sx: number, sy: number, dx: number, dy: number): void => {
       if (dx < 0 || dy < 0 || dx >= LAYER || dy >= LAYER) return;
+      // Apertada: o topo e os lados da mesma cruz são regiões vizinhas (uma não pinta por cima da outra).
+      if (this.tight && this.used[dy * LAYER + dx] === 1) return;
       d.copyWithin((dy * LAYER + dx) * 4, (sy * LAYER + sx) * 4, (sy * LAYER + sx) * 4 + 4);
     };
     for (const r of this.regions) {
@@ -169,6 +240,38 @@ export class LayerCanvas {
         copy(r.u + r.w - 1, sy, r.u + r.w, y);
       }
     }
+  }
+}
+
+/** Medidas de uma caixa (L, A, P em texels; P 0 = um retângulo L × A, o ladrilho das malhas) e o canto dela na camada. */
+export type CrossSize = readonly [w: number, h: number, d: number];
+export interface PlannedCross {
+  readonly size: CrossSize;
+  readonly u: number;
+  readonly v: number;
+}
+
+/**
+ * M14: onde pôr cada caixa numa camada apertada, da maior para a menor (o primeiro lugar livre, na ordem da receita,
+ * deixava buracos e não cabiam 2 armas). `sizes` vem de um ensaio da receita numa camada `'measure'`. Se pelo lado
+ * maior não couber, tenta pela altura; lança se nenhuma das duas ordens servir.
+ */
+export function planCrosses(name: string, sizes: readonly CrossSize[]): PlannedCross[] {
+  const width = ([w, , d]: CrossSize): number => (d === 0 ? w : 2 * d + 2 * w);
+  const height = ([, h, d]: CrossSize): number => d + h;
+  const place = (weight: (size: CrossSize) => number): PlannedCross[] => {
+    const scratch = new LayerCanvas(name, 'opaque', 0, []);
+    return [...sizes]
+      .sort((a, b) => weight(b) - weight(a))
+      .map((size) => {
+        const [u, v] = size[2] === 0 ? scratch.alloc(size[0], size[1]) : scratch.allocCross(...size);
+        return { size, u, v };
+      });
+  };
+  try {
+    return place((s) => Math.max(width(s), height(s)) * 100 + width(s) * height(s));
+  } catch {
+    return place((s) => height(s) * 100 + width(s));
   }
 }
 
@@ -446,7 +549,7 @@ export class ModelBuilder {
       index,
       box: (origin, size, layer, paint, options = {}) => {
         const [w, h, d] = size;
-        const [u, v] = layer.alloc(2 * d + 2 * w, d + h);
+        const [u, v] = layer.allocCross(w, h, d);
         const rects = boxCrossRects(u, v, w, h, d);
         FACES.forEach((face, f) => {
           const r = rects[f]!;

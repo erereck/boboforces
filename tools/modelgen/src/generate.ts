@@ -1,11 +1,11 @@
 import {
   contentIdsOfKind,
   encodeModelPack,
-  encodePng,
   isKnownContentId,
   modelTriangleCount,
   TEXTURE_ARRAYS,
   validateModelPack,
+  type ModelDocument,
   type ModelPack,
 } from '@boboforces/format';
 import { createMapKitLayers, MAP_KIT_RECIPES } from '../../../assets-src/models/map-kit.ts';
@@ -16,10 +16,12 @@ import {
   M10_PROJECTILE_RECIPES,
   WEAPON_RECIPES,
 } from '../../../assets-src/models/weapons.ts';
+import { createM14Layers, M14_PROJECTILE_RECIPES, M14_WEAPON_RECIPES } from '../../../assets-src/models/weapons-m14.ts';
 import { tone } from '../../skingen/src/palette.ts';
 import { buildStrip, layerManifestJson, validateLayer, type StripLayer } from '../../skingen/src/strip.ts';
 import { LayerCanvas, type BuiltModel } from './builder.ts';
 import { MODELGEN_OUTPUTS } from './paths.ts';
+import { encodeStripPng } from './strip-png.ts';
 
 /** Faixa de caixas por arma (arte-ux.md §3.2). */
 export const WEAPON_BOX_RANGE = { min: 6, max: 20 } as const;
@@ -27,7 +29,7 @@ export const WEAPON_BOX_RANGE = { min: 6, max: 20 } as const;
 /**
  * Teto de camadas da tira `modelos64-modelos`. M1 a M9: 32 (um quarto do array). M10 (fase 0): 40, para as 2 camadas
  * compartilhadas do kit dos mapas novos e as armas do M10. M10 (fases 6 e 7, revisão): o teto físico do array, 128 −
- * 64 (reserva das skins, `SKIN_LAYER_RESERVE`) − 9 (a tira de materiais) = 55 camadas (o M10 usa 39). Decisão menor
+ * 64 (reserva das skins, `SKIN_LAYER_RESERVE`) − 9 (a tira de materiais) = 55 camadas (M10: 39; M14: 47). Decisão menor
  * revisável.
  */
 export const MODEL_LAYER_BUDGET = 55;
@@ -50,12 +52,17 @@ export function buildModels(): ModelsBuild {
   const kitLayers = createMapKitLayers();
   // M10 (fase 7): a camada dos projéteis novos (o virote e a granada do lança-granadas).
   const projectileLayers = createM10ProjectileLayers();
+  // M14: as 8 camadas do arsenal novo (duas armas em cada). No fim da lista: as lâmpadas delas entram na `mdl_glow`
+  // depois das props, que ficam onde estavam.
+  const m14Layers = createM14Layers(glow);
   const all: BuiltModel[] = [
     ...WEAPON_RECIPES.map((r) => r()),
     ...PROP_RECIPES.map((r) => r({ glow })),
     ...PICKUP_RECIPES.map((r) => r(pickupLayers)),
     ...MAP_KIT_RECIPES.map((r) => r(kitLayers)),
     ...M10_PROJECTILE_RECIPES.map((r) => r(projectileLayers)),
+    ...M14_WEAPON_RECIPES.map((r) => r(m14Layers)),
+    ...M14_PROJECTILE_RECIPES.map((r) => r(m14Layers)),
   ];
   // Pacote na ordem do registro de conteúdo: o M2 acrescentou armas no FIM do registro, então os índices das props do
   // M1 não mudam (e a ordem das camadas segue a dos modelos).
@@ -77,6 +84,14 @@ export function buildModels(): ModelsBuild {
   return { models, pending, layers, pack: { models: models.map((m) => m.doc) } };
 }
 
+/** Caixas de um modelo; a malha conta uma caixa a cada 12 triângulos (as caixas inclinadas do M14 vão como malha). */
+export function modelBoxCount(m: ModelDocument): number {
+  return m.parts.reduce(
+    (n, p) => n + p.boxes.length + p.meshes.reduce((k, mesh) => k + Math.ceil(mesh.indices.length / 36), 0),
+    0,
+  );
+}
+
 /**
  * Regras do modelgen além do `validateModelPack` do format: camada existe na tira, camada válida (paleta mestra, 64×64,
  * alfa 0/255), arma com 6 a 20 caixas, nomes de camada únicos, teto de camadas do `modelos64` respeitado.
@@ -88,7 +103,7 @@ export function validateModels(build: ModelsBuild): string[] {
   problems.push(...build.layers.flatMap((l) => validateLayer(l, TEXTURE_ARRAYS.modelos64.layerSize)));
   for (const m of build.pack.models) {
     if (m.kind !== 'weapon') continue;
-    const boxes = m.parts.reduce((n, p) => n + p.boxes.length, 0);
+    const boxes = modelBoxCount(m);
     if (boxes < WEAPON_BOX_RANGE.min || boxes > WEAPON_BOX_RANGE.max) {
       problems.push(`model:${m.id}: ${boxes} caixas (arma usa ${WEAPON_BOX_RANGE.min} a ${WEAPON_BOX_RANGE.max})`);
     }
@@ -114,7 +129,7 @@ export function buildModelOutputs(): { files: Map<string, Uint8Array>; build: Mo
   const spec = TEXTURE_ARRAYS.modelos64;
   const files = new Map<string, Uint8Array>();
   files.set(MODELGEN_OUTPUTS.pack, encodeModelPack(build.pack));
-  files.set(MODELGEN_OUTPUTS.layersPng, encodePng(buildStrip(build.layers, spec.layerSize)));
+  files.set(MODELGEN_OUTPUTS.layersPng, encodeStripPng(buildStrip(build.layers, spec.layerSize)));
   // Sem `.mips.png` desde o M12 (§23.9): o jogo gera os mips no loading (filtro `premultiplied` do format).
   files.set(
     MODELGEN_OUTPUTS.layersJson,
