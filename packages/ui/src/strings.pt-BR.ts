@@ -61,13 +61,12 @@ export const STRINGS_PT_BR = {
   'news.version': 'Versão {version} · {codename}',
   'news.migrated': '{n} itens do save foram atualizados para o formato novo.',
   'news.ok': 'OK',
-  // M13 (Q4): o que veio do M3 ao M12 (estava parada no M2).
-  'news.item.1': 'Sofá com até 4 e online com os amigos.',
-  'news.item.2': 'Zombies, Royale, BoboStrike e os de festa.',
-  'news.item.3': 'Bobo Sandbox, com as Ferramentas do Dono.',
-  'news.item.4': 'Mapas e armas novos; bots que miram como gente.',
-  'news.item.5': 'Câmera, mira, som e HUD com mais peso.',
-  'news.item.6': 'Menus novos: a casa, os modos com imagem e o briefing.',
+  // v4 (#92): o que veio depois da v3.
+  'news.item.1': '16 armas novas: agora são 30 para escolher.',
+  'news.item.2': 'Gun Game novo: 5 escadas, e a facada rebaixa.',
+  'news.item.3': 'Arsenal, em Modos: veja e teste cada arma.',
+  'news.item.4': 'Bobo Royale: todos começam só na faca.',
+  'news.item.5': 'Zombies em rampa e dois toques para correr.',
   'title.surprise': 'Surpreenda-me',
   // Resumo de um preset (título, sorteio, Partida Rápida).
   'summary.separator': ' · ',

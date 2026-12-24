@@ -13,3 +13,4 @@ CHANGELOG. Texto resumido; a conversa original da Fase 1 está em `docs/pesquisa
 | P-006 | 26/11/2026 | "quero q tu faça agr uma etapa de refinação, o maximo das pequenas coisas que mudam tudo" (depois do M11 fechado): uma etapa de refino do que já existe. | `docs/PLANO_M12.md` (decisão #85) |
 | P-007 | 28/11/2026 | "faça mais uma rodada de qol e refinações [...] acho q o proximo overhaul insano deveria vir no menu, com prints de cada modo ao inves de um botao escrito mais modos, tudo organizado melhor possivel, me impressione" (depois do M12 fechado). | `docs/PLANO_M13.md` (decisão #86) |
 | P-008 | 23/12/2026 | "quero q tu adicione uma variedade irada de novas armas, quero um monte, principalmente pra melhorar o gungame q é um dos melhores modos". | `docs/PLANO_M14.md` (decisão #91). |
+| P-009 | 24/12/2026 | "Lança a v4" (depois do M14 fechado). | A versão v4 (decisão #92). |

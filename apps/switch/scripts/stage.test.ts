@@ -20,6 +20,6 @@ describe('NACP do BoboForces', () => {
     expect(pkg.nacp.title).toBe('BoboForces');
     expect(pkg.nacp.id).toMatch(/^[0-9A-F]{16}$/);
     expect(readVersion().version).toMatch(/^v\d+$/); // #87: vN
-    expect(packageBaseName('v3')).toBe('BoboForces-v3');
+    expect(packageBaseName('v4')).toBe('BoboForces-v4');
   });
 });

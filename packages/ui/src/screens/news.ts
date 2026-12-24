@@ -9,14 +9,16 @@ import type { Screen, UiNode } from '../tree.ts';
  */
 export const NEWS_ACTION = { ok: 'ok' } as const;
 
-/** Os itens da versão atual (trocam a cada versão; no máximo 5). */
+/** Quantos itens a tela mostra; o que passar disso não aparece. */
+export const NEWS_MAX_ITEMS = 5;
+
+/** Os itens da versão atual (trocam a cada versão; no máximo `NEWS_MAX_ITEMS`). */
 export const NEWS_ITEMS: readonly StringKey[] = [
   'news.item.1',
   'news.item.2',
   'news.item.3',
   'news.item.4',
   'news.item.5',
-  'news.item.6',
 ];
 
 export interface NewsState {
@@ -30,7 +32,7 @@ export interface NewsState {
 export const newsScreen: Screen<NewsState> = {
   id: 'news',
   build(s) {
-    const items: UiNode[] = s.items.slice(0, 5).map((key, i) => ({
+    const items: UiNode[] = s.items.slice(0, NEWS_MAX_ITEMS).map((key, i) => ({
       kind: 'row',
       id: `item${i}`,
       gap: 14,

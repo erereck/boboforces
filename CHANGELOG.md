@@ -1,9 +1,12 @@
 # Changelog
 
 Formato das versões lançadas (desde a v3, #87): `## vN — Codinome — AAAA-MM-DD`, e cada versão lançada sobe 1 (a
-próxima é a v4). Versão, codinome e versões de formato ficam no `version.json`. Pedidos de origem em `docs/PROMPTS.md`.
+próxima é a v5). Versão, codinome e versões de formato ficam no `version.json`. Pedidos de origem em `docs/PROMPTS.md`.
 
-## [Não lançado] — v4
+## v4 — Primeiro Bloco — 2026-12-24
+
+O arsenal novo e o Gun Game refeito (M14, #91), com o que entrou depois da v3: o Royale de faca (#88), o controle (#89)
+e as ondas do Zombies (#90). Lançada a pedido do Erick (#92).
 
 - **O Royale de faca:** o Bobo Royale e o Royale Grande agora começam só na faca: as armas, a pistola também, estão
   espalhadas pelo chão, cada abate dá umas poucas balas para a sua arma de fogo (aparece um "+N" perto da munição),
@@ -47,6 +50,7 @@ próxima é a v4). Versão, codinome e versões de formato ficam no `version.jso
   (antes a maioria vinha com a mesma), e o Bobo Royale passou a respeitar a lista.
 - **O fim da partida:** no Online, o amigo não lê mais "EMPATE" quando alguém venceu, e no sofá a vitória do P2 no todos
   contra todos toca o som de vitória.
+- **As Novidades** falam da v4. Na v3, o item dos menus novos era o sexto de uma tela que mostra cinco e nunca apareceu.
 
 ## v3 — Primeiro Bloco — 2026-11-29
 
