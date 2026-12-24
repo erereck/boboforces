@@ -14,14 +14,38 @@ describe('robô por arma (M10)', () => {
     expect(weaponTheory(weaponDef(WEAPON_CODE.crossbow)!).intervalS).toBeCloseTo(1.5, 5);
   });
 
-  it('M14: toda arma de fogo do arsenal está na tabela, com o nome do jogo; a pendente da frente C não reprova', () => {
+  it('M14: toda arma de fogo do arsenal está na tabela, com o nome do jogo, e nenhuma pendente', () => {
     for (const w of ARSENAL) {
       if (w.fire === WEAPON_FIRE.melee || w.fire === WEAPON_FIRE.thrown) continue;
       expect(WEAPON_TABLE.filter((x) => x.code === w.code).length, w.id).toBe(1);
     }
-    const r = runWeaponDuels({ roundsPerWeapon: 1, seed: 42, codes: [WEAPON_CODE.chargeSniper], maxRoundS: 1 });
+    expect(WEAPON_TABLE.filter((x) => x.pending !== undefined)).toEqual([]);
+  });
+
+  it('M14 (C): a conta da rajada e a da carga', () => {
+    // A Hiccup: 4 balas = uma rajada inteira (2 intervalos de 1/15 s), a pausa e mais uma.
+    const hiccup = weaponDef(WEAPON_CODE.burstRifle)!;
+    const burst = weaponTheory(hiccup);
+    expect(burst.ttkBodyS).toBeCloseTo((3 * 60) / hiccup.rpm, 5);
+    expect(burst.ttkHeadS).toBeCloseTo((2 * 60) / hiccup.burstRpm, 5);
+    // A Kettle: o tempo é o da carga; sem ferver, 2 na cabeça.
+    const kettle = weaponTheory(weaponDef(WEAPON_CODE.chargeSniper)!);
+    expect([kettle.bodyShots, kettle.tapHeadShots, kettle.ttkBodyS]).toEqual([1, 2, 0.7]);
+    expect(classProblem('precision', { ...kettle, windupS: 0.2 })).not.toBeNull();
+  });
+
+  it('M14 (C): os bots matam com cada arma de jeito próprio (seguram a carga e o giro, esperam o chiclete)', () => {
+    const codes = [
+      WEAPON_CODE.burstRifle,
+      WEAPON_CODE.ricochetRifle,
+      WEAPON_CODE.minigun,
+      WEAPON_CODE.airCannon,
+      WEAPON_CODE.chargeSniper,
+      WEAPON_CODE.stickyLauncher,
+    ];
+    const r = runWeaponDuels({ roundsPerWeapon: 6, seed: 42, codes });
     expect(r.ok).toBe(true);
-    expect(formatWeaponReport(r)).toContain('pendente: tiro carregado');
+    for (const row of r.rows) expect(row.decided, row.name).toBeGreaterThan(0);
   }, 60_000);
 
   it('as 5 armas novas decidem os duelos com ela (os bots matam com cada uma)', () => {

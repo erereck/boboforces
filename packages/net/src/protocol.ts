@@ -11,6 +11,7 @@ import {
   DESMONTADOR,
   DOMINATION,
   FORTRESS,
+  GUN_GAME,
   HEADSHOT_MULTIPLIER,
   HORDE,
   JUGG_FIXED,
@@ -36,6 +37,9 @@ import {
   WEAPONS,
   WEAPONS_M10,
   WEAPONS_M14,
+  WEAPON_ACT,
+  PUSH,
+  BOOMERANG,
   ZOMBIE_BARRICADES,
   ZOMBIE_BOX,
   ZOMBIE_DROPS,
@@ -63,8 +67,11 @@ import {
  * RF (o Royale de faca, 29/11/2026): 17, o evento novo `ammo` (a munição do abate no Royale, o "+N" da HUD do amigo).
  * M14 (A0): 18, o grupo `rules` com a máscara de armas em 32 bits e as escolhas de cada slot, e os pontos vazios das
  * armas no mapa a partir de 128 (`PICKUP_KIND.spotBase`).
+ * M14 (G, o Gun Game): 19, o evento novo `ladder` (o nível mudou) e os abates no nível (`ladderKills`) no placar; e (C, os
+ * jeitos novos das armas) o grupo de entidade `acts` (a carga, o giro, a rajada, o bumerangue fora da mão), o estado do
+ * chiclete e do bumerangue, a ação `slam` do evento `move` (o baque na parede) e a conta dos empurrões no `priv`.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /** Teto de uma mensagem (tecnico.md §13.2): um snapshot maior vai em partes, por prioridade de entidade. */
 export const MAX_MESSAGE_BYTES = 1100;
@@ -157,11 +164,16 @@ export const SIM_CONTENT_TABLES: readonly unknown[] = [
   ROYALE_WEAPONS,
   // M10 (fases 6 e 7): as armas novas (DMR, revólver, escopeta automática, besta e lança-granadas).
   WEAPONS_M10,
-  // M14: o arsenal novo.
+  // M14: o arsenal novo, e os números dos jeitos novos de atirar (C).
   WEAPONS_M14,
+  WEAPON_ACT,
+  PUSH,
+  BOOMERANG,
   // M11 (fase 4): as armas no mapa (a volta da arma e o alcance da troca; o jogo de antes não sabe desenhar o ponto
   // vazio nem tira o radial: o hash recusa a mistura, sem mexer no formato da rede).
   MAP_WEAPONS,
+  // M14 (G): o empurrãozinho e a velocidade do último degrau do Gun Game.
+  GUN_GAME,
 ];
 
 /** Hash do conteúdo que mexe na sim (FNV-1a do JSON das tabelas, na ordem fixa). Uma vez por partida. */

@@ -537,6 +537,22 @@ export function aiWeaponUse(def: WeaponDef | null): AiWeaponUse {
 /** Faca: troca para ela com o alvo colado (m) e volta para a arma de fogo longe disto (m). */
 export const AI_KNIFE = { switchM: 1.6, backM: 3 } as const;
 
+/**
+ * M14 (G): a faca do Gun Game (`gun-game.ts`): até onde (m) o N1+ a saca com o pente vazio ou recarregando (`emptyM`),
+ * com a arma ruim de perto (`awkwardM`: sniper, foguete, lança-granadas) e com o alvo de costas (`behindM`, dentro do
+ * cone `behindCos`), e a folga para largar (`keepM`). `huntChance` é a chance de o passeio ir atrás de quem está no
+ * último degrau, por inteligência, num ponto a até `huntSpreadM` dele.
+ */
+export const AI_GUN_GAME = {
+  emptyM: 3,
+  awkwardM: 4,
+  behindM: 4,
+  behindCos: 0.6,
+  keepM: 1.5,
+  huntChance: [0, 0.25, 0.35, 0.45, 0.55],
+  huntSpreadM: 12,
+} as const;
+
 /** Volta da pistola para a primária só com o alvo esta folga (m) além do `pistolBelowM` (sem trocar sem parar). */
 export const AI_PISTOL_HYSTERESIS_M = 2;
 

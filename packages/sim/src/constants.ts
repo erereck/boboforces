@@ -37,6 +37,8 @@ export const MAX_CONTROLLERS = MAX_HUMANS + MAX_BOTS;
 export const MAX_ZOMBIES = ENGINE_MAX_ZOMBIES;
 export const ZOMBIE_CONTROLLER_BASE = MAX_CONTROLLERS;
 export const MAX_CONTROLLERS_WITH_ZOMBIES = MAX_CONTROLLERS + MAX_ZOMBIES;
+/** M14 (C): palavras de 32 bits por projétil para "quem ele já acertou" (um bit por controlador: todo corpo tem um). */
+export const PROJ_HIT_WORDS = Math.ceil(MAX_CONTROLLERS_WITH_ZOMBIES / 32);
 
 /** Converte segundos de dado em ticks (arredonda para o tick mais próximo, mínimo 0). */
 export function secondsToTicks(seconds: number, hz: number = SIM_HZ): number {

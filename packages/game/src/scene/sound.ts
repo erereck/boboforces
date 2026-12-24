@@ -1074,6 +1074,8 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
               lastHitS[shooterP] = nowS;
             }
           }
+          // M14 (C): e o sopro do empurrão, em quem voou.
+          arsenal.hit(ev, v, nowS);
           // M12 (fase 4): o colete do alvo zerou (BoboStrike e Royale): conta o tick em que zerou e se o último acerto
           // desse tick foi seu; toca no rame() (revisão: outro quebrando no mesmo tick depois de você não conta).
           const ti = entityIndex(ev.target);
@@ -1303,12 +1305,13 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
                   (ev.speed - MATCH_SOUND.landMinSpeed) / (MATCH_SOUND.landFullSpeed - MATCH_SOUND.landMinSpeed),
                 );
           }
-          const id: SoundId = ev.move === 'jump' ? 'pulo' : ev.move === 'land' ? 'pouso' : 'deslize';
+          // M14 (C): o baque na parede é um pouso forte e mais grave (e o golpe do `hit`).
+          const id: SoundId = ev.move === 'jump' ? 'pulo' : ev.move === 'slide' ? 'deslize' : 'pouso';
           const rank = own ? SOUND_RANK.own : SOUND_RANK.world;
           const x = v.position[o]!;
           const y = v.position[o + 1]!;
           const z = v.position[o + 2]!;
-          playAt(v, id, null, x, y, z, nowS, rank, volume);
+          playAt(v, id, null, x, y, z, nowS, rank, volume, ev.move === 'slam' ? 0.75 : 1);
           // M12 (fase 4): o pouso pisa no material do chão (a madeira, a grama, o metal).
           if (ev.move === 'land') {
             const n = stepCount[i]!++;

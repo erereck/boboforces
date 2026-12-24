@@ -1,6 +1,5 @@
 // M14 (frente S): a voz das 16 armas novas na partida. O `sound.ts` entrega a este módulo os eventos que são delas; o que
-// depende dos comportamentos novos da sim (o calor, a carga, o giro, o empurrão, a volta à mão) tem função pronta
-// (`state` e `hum`) para a cena chamar quando eles existirem, sem evento nenhum daqui.
+// é estado da sim e não evento (a carga, o giro, o bumerangue de volta à mão) o `frame` lê da view (`watch`, frente C).
 //
 // Dois tipos de som: os de uma vez só (`state`, os tiros) e os laços (`hum`), que não têm começo nem fim: quem chama
 // diz a cada tick "ainda está soprando, com esta força", e o laço acelera, segue o bobo e, quando param de chamar (soltou
@@ -10,7 +9,10 @@ import {
   ENTITY_FLAG,
   entityGeneration,
   entityIndex,
+  type HitEvent,
+  makeEntityId,
   NULL_ENTITY,
+  PUSH,
   type EntityId,
   type ProjectileEvent,
   type RicochetEvent,
@@ -176,6 +178,8 @@ const MAX_HOLD_S = 0.8;
 const STEAL_GAIN = 1.25;
 /** O jato contínuo marca o indicador visual de som de cada bobo no máximo a cada tantos ticks (0,25 s). */
 const MARK_TICKS = 15;
+/** O mesmo voo empurra uma vez só: os outros chumbos e o baque (até 0,6 s depois) não repetem o som (ticks). */
+const PUSH_GAP_TICKS = 40;
 /** De quantos em quantos frames cada laço olha se há parede no meio. */
 const WALL_EVERY = 8;
 
@@ -227,6 +231,8 @@ export interface ArsenalSound extends Disposable {
   ricochet(ev: RicochetEvent, v: SimView, nowS: number): boolean;
   /** Projétil de arma nova (lançou, quicou, grudou): `true` = já tocou. */
   projectile(ev: ProjectileEvent, v: SimView, nowS: number): boolean;
+  /** Um acerto: o empurrão do canhão de ar e da marreta, em quem voou. */
+  hit(ev: HitEvent, v: SimView, nowS: number): void;
   /** A trava e a volta de uma arma de calor nova (`overheat`, `cooled`): `true` = já tocou, no lugar da recarga. */
   weapon(ev: WeaponEvent, v: SimView, nowS: number): boolean;
   frame(v: SimView, dt: number, nowS: number): void;
@@ -259,11 +265,18 @@ export function createArsenalSound(port: ArsenalSoundPort): ArsenalSound {
   let burstTick = new Int32Array(0);
   let burstNote = new Uint8Array(0);
   let markTick = new Int32Array(0);
+  // O que o `watch` viu no último frame (o giro e se o bumerangue estava fora) e o tick do último empurrão de cada um.
+  let spinSeen = new Float32Array(0);
+  let awaySeen = new Uint8Array(0);
+  let pushTick = new Int32Array(0);
   const ensure = (capacity: number): void => {
     if (burstTick.length >= capacity) return;
     burstTick = new Int32Array(capacity).fill(-1000);
     burstNote = new Uint8Array(capacity);
     markTick = new Int32Array(capacity).fill(-1000);
+    spinSeen = new Float32Array(capacity);
+    awaySeen = new Uint8Array(capacity);
+    pushTick = new Int32Array(capacity).fill(-1000);
   };
   // Os segundos quiques esperando a vez (o tick em que tocam; -1 = livre).
   const bounceDue = new Int32Array(8).fill(-1);
@@ -447,9 +460,50 @@ export function createArsenalSound(port: ArsenalSoundPort): ArsenalSound {
     keep(k, v, entity, port.rankOf(v, entity) === SOUND_RANK.own, level, nowS);
   };
 
+  /** O que cada bobo faz com a arma na mão, da view: a chaleira fervendo, os canos girando, o bumerangue que voltou. */
+  const watch = (v: SimView, nowS: number): void => {
+    ensure(v.capacity);
+    for (let i = 0; i < v.count; i++) {
+      if (v.alive[i] !== 1 || (v.flags[i]! & ENTITY_FLAG.dead) !== 0) {
+        spinSeen[i] = 0;
+        awaySeen[i] = 0;
+        continue;
+      }
+      const charge = v.charge[i]!;
+      const spin = v.spin[i]!;
+      const away = v.weaponAway[i]!;
+      const id = charge > 0 || spin > 0 || away !== awaySeen[i] ? makeEntityId(i, v.generation[i]!) : NULL_ENTITY;
+      if (charge > 0) hum(HUM.boil, v, id, charge, nowS);
+      // Só enquanto acelera ou segue cheio: caindo, quem para é o laço (com o som de parar).
+      if (spin > 0 && (spin >= 1 || spin > spinSeen[i]!)) hum(HUM.spin, v, id, spin, nowS);
+      if (away === 0 && awaySeen[i] === 1 && v.weapon[i] === WEAPON_CODE.boomerang) state('caught', v, id, nowS);
+      spinSeen[i] = spin;
+      awaySeen[i] = away;
+    }
+  };
+
   return {
     state,
     hum,
+    hit(ev, v, nowS) {
+      if (ev.damage <= 0 || ev.shooter === ev.target) return;
+      const t = entityIndex(ev.target);
+      const from = entityIndex(ev.shooter);
+      if (t >= v.count || from >= v.count) return;
+      // O acerto não diz a arma: a da mão serve (quem morre não voa, e só o abate troca a arma no meio, no Gun Game).
+      const def = weaponDef(v.weapon[from]!);
+      if (def === null || def.knockbackMps <= 0 || (v.flags[t]! & ENTITY_FLAG.dead) !== 0) return;
+      ensure(v.capacity);
+      if (Math.abs(ev.tick - pushTick[t]!) < PUSH_GAP_TICKS) return;
+      if (def.meleeRangeM <= 0) {
+        // A ponta do sopro não empurra ninguém.
+        const dx = v.position[t * 3]! - v.position[from * 3]!;
+        const dz = v.position[t * 3 + 2]! - v.position[from * 3 + 2]!;
+        if (def.knockbackMps * (1 - Math.hypot(dx, dz) / def.rangeM) < PUSH.minMps) return;
+      }
+      pushTick[t] = ev.tick;
+      state('push', v, ev.target, nowS);
+    },
     shot(ev, v, nowS) {
       const w = ev.weapon;
       const i = entityIndex(ev.shooter);
@@ -532,6 +586,7 @@ export function createArsenalSound(port: ArsenalSoundPort): ArsenalSound {
         if (p.alive[i] !== 1 || p.weapon[i] !== WEAPON_CODE.boomerang) continue;
         keep(HUM.flight, v, i, port.rankOf(v, p.owner[i]! as EntityId) === SOUND_RANK.own, 1, nowS);
       }
+      watch(v, nowS);
       hums(v, dt, nowS);
       beepsFrame(v);
     },

@@ -162,6 +162,8 @@ export const ENTITY_GROUPS: readonly FieldGroup<SimView>[] = [
       int('assists', 1, u(16, 3), (v) => v.assists),
       int('points', 1, s(32, 12), (v) => v.points),
       int('respawnTicks', 1, s(16, 4), (v) => v.respawnTicks),
+      // M14 (G): os abates no nível do Gun Game (o nível são os `points`).
+      int('ladderKills', 1, u(2), (v) => v.ladderKills),
     ],
   },
   {
@@ -205,6 +207,17 @@ export const ENTITY_GROUPS: readonly FieldGroup<SimView>[] = [
       int('meleeChoice', 1, u(8), (v) => v.meleeChoice),
     ],
   },
+  // M14 (C): o que a arma na mão está fazendo (a carga, o giro, a rajada, o bumerangue fora da mão): a HUD do amigo, as
+  // animações e o som de todo mundo.
+  {
+    name: 'acts',
+    fields: [
+      fixed('charge', 1, u(8), 255, (v) => v.charge),
+      fixed('spin', 1, u(8), 255, (v) => v.spin),
+      int('burstLeft', 1, u(3), (v) => v.burstLeft),
+      int('weaponAway', 1, u(1), (v) => v.weaponAway),
+    ],
+  },
 ];
 
 /** Quantos grupos de entidade são "quentes" (um bit cada, sempre). */
@@ -217,6 +230,9 @@ export const PROJECTILE_FIELDS: readonly NetField<ProjectileView>[] = [
   int('owner', 1, u(32), (v) => v.owner),
   fixed('position', 3, s(20, 10), 100, (v) => v.position),
   fixed('velocity', 3, s(14, 8), 20, (v) => v.velocity),
+  // M14 (C): o chiclete e o bumerangue (`PROJECTILE_STATE`), e em quem o chiclete está grudado.
+  int('state', 1, u(3), (v) => v.state),
+  int('target', 1, u(32), (v) => v.target),
 ];
 
 /** Pickups no chão (um grupo só). */

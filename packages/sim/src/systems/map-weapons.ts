@@ -7,7 +7,7 @@ import { WEAPON_NONE, type SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { isLivePhase, PICKUP_KIND, spotWeapon } from '../view.ts';
 import { pickupWeapon, ROYALE_AMMO_BASE } from './royale.ts';
-import { lockStaleRequest } from './hand.ts';
+import { clearHand, lockStaleRequest } from './hand.ts';
 
 const F = ENTITY_FLAG;
 
@@ -188,9 +188,7 @@ function holdPrimary(ctx: SimContext, e: number, code: number): void {
   s.weapon[e] = code;
   s.inWeapon[e] = WEAPON_SLOT.primary;
   s.switchTicks[e] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
-  s.reloadTicks[e] = 0;
-  s.burstShots[e] = 0;
-  s.adsAmount[e] = 0;
+  clearHand(ctx, e);
   s.flags[e] = s.flags[e]! & ~(F.reloading | F.ads);
   ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch', true);
 }

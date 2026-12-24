@@ -138,7 +138,7 @@ export interface WeaponRules {
   /**
    * M6 (fase 2): o Gun Game (GDD §4.1.2): a escada de armas, na ordem (ids: `rifle`, `knife`…). Cada bobo só tem a arma
    * do nível dele; cada abate sobe um nível; morrer pela faca desce um; quem abate com a última vence. Ausente = sem
-   * escada.
+   * escada. M14 (G): com `gunGame.ladder`, quem abre a partida troca esta lista pela da opção (`resolveGunGame`).
    */
   readonly ladder?: readonly string[];
   /**
@@ -278,6 +278,23 @@ export function isRoyaleMode(mode: string): boolean {
   return mode === 'royale.mini' || mode === 'royale.grande';
 }
 
+/**
+ * M14 (G): as regras do Gun Game (o bloco `gunGame`; só junto da escada, `weapons.ladder`, senão sai com aviso).
+ * `ladder` é a opção de escada: quem abre a partida monta a lista (a sorteada, pela semente) e ela viaja pronta em
+ * `weapons.ladder`; ausente = a lista à mão. `stab` (padrão: sim): a faca sempre à mão, e a facada mortal sobe quem deu
+ * e rebaixa quem levou. `catchUp` (sim): o empurrãozinho de quem ficou para trás. `killsPerLevel` (1): abates por arma
+ * (a facada sobe na hora).
+ */
+export const GUN_GAME_LADDERS = ['random', 'classic', 'lightning', 'crazy', 'full'] as const;
+export type GunGameLadder = (typeof GUN_GAME_LADDERS)[number];
+export interface GunGameRules {
+  readonly ladder?: GunGameLadder;
+  readonly stab?: boolean;
+  readonly catchUp?: boolean;
+  readonly killsPerLevel?: number;
+}
+export const GUN_GAME_DEFAULTS = { stab: true, catchUp: true, killsPerLevel: 1 } as const;
+
 /** M7 (fase 6): o Bobo Royale Mini (`mode: 'royale.mini'`): solo (padrão), duplas ou quartetos (em grupo, o reviver). */
 export const ROYALE_SQUADS = ['solo', 'duo', 'quad'] as const;
 export type RoyaleSquad = (typeof ROYALE_SQUADS)[number];
@@ -390,6 +407,8 @@ export interface MatchRecipe {
   readonly zombies?: ZombiesRules;
   /** M6 (fase 2): o Infection (sobre os Times). */
   readonly infection?: InfectionRules;
+  /** M14 (G): as regras do Gun Game (só com `weapons.ladder`). */
+  readonly gunGame?: GunGameRules;
   /** M6 (fase 4): os modificadores ligados a partida toda (qualquer modo). */
   readonly modifiers?: readonly ModifierId[];
   /** M6 (fase 4): a Roleta do Bobo Chaos. */
@@ -439,6 +458,8 @@ export const RECIPE_RANGES = {
   zombieQuantity: { min: 0.5, max: 3 },
   // M6 (fase 2): o Gun Game e o Infection. M14: até 32 degraus (era 12): a escada com o arsenal inteiro.
   ladderLength: { min: 2, max: 32 },
+  // M14 (G): os abates por degrau.
+  killsPerLevel: { min: 1, max: 3 },
   infectedSpeed: { min: 0.5, max: 2 },
   // M6 (fase 4): a Roleta.
   chaosCount: { min: 1, max: 4 },
@@ -465,6 +486,7 @@ const TOP_KEYS = [
   'hud',
   'zombies',
   'infection',
+  'gunGame',
   'modifiers',
   'chaos',
   'paintball',
@@ -750,6 +772,7 @@ function readZombies(ctx: Ctx, value: unknown): Record<string, unknown> | undefi
 }
 
 const INFECTION_KEYS = ['speed'] as const;
+const GUN_GAME_KEYS = ['ladder', 'stab', 'catchUp', 'killsPerLevel'] as const;
 const CHAOS_KEYS = ['count', 'everyS'] as const;
 
 /** M6 (fase 4): os modificadores fixos (conhecidos, sem repetir e sem conflito; o que sobra vira aviso). */
@@ -863,6 +886,23 @@ function readInfection(ctx: Ctx, value: unknown): Record<string, unknown> | unde
   const out: Record<string, unknown> = {};
   readRange(ctx, value, 'speed', 'infection', RECIPE_RANGES.infectedSpeed, out);
   return Object.assign(out, unknownFields(value, INFECTION_KEYS));
+}
+
+/** M14 (G): as regras do Gun Game. */
+function readGunGame(ctx: Ctx, value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) {
+    warn(ctx, 'gunGame', 'recipe.invalidField', describe(value));
+    return undefined;
+  }
+  const out: Record<string, unknown> = {};
+  readChoice(ctx, value, 'ladder', 'gunGame', GUN_GAME_LADDERS, out);
+  readFlag(ctx, value, 'stab', 'gunGame', out);
+  readFlag(ctx, value, 'catchUp', 'gunGame', out);
+  readRange(ctx, value, 'killsPerLevel', 'gunGame', RECIPE_RANGES.killsPerLevel, out);
+  // Abates são inteiros (2,5 vira 2).
+  if (out['killsPerLevel'] !== undefined) out['killsPerLevel'] = Math.floor(out['killsPerLevel'] as number);
+  return Object.assign(out, unknownFields(value, GUN_GAME_KEYS));
 }
 
 /** M2 (fase 4e): os modificadores de arma (gameplay.md §4.5). */
@@ -1177,6 +1217,12 @@ export function validateMatchRecipe(input: unknown, limits: RecipeLimits): Valid
   if (zombies !== undefined) out['zombies'] = zombies;
   const infection = readInfection(ctx, doc['infection']);
   if (infection !== undefined) out['infection'] = infection;
+  // M14 (G): o bloco do Gun Game sem a escada (ou fora dos modos dela) não vale nada: sai com aviso.
+  const gunGame = readGunGame(ctx, doc['gunGame']);
+  if (gunGame !== undefined) {
+    if (weapons?.['ladder'] !== undefined) out['gunGame'] = gunGame;
+    else warn(ctx, 'gunGame', 'recipe.invalidField', String(out['mode']));
+  }
   // M11 (fase 4): as armas no mapa fora dos modos que aceitam (ou com a escada, ou no Infection) saem com aviso.
   if (
     weapons?.['pickups'] === true &&

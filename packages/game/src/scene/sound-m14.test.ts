@@ -214,6 +214,78 @@ describe('as armas de antes não mudaram', () => {
   });
 });
 
+describe('M14 (C): a cena ligada nos sons', () => {
+  it('a Kettle ferve com a carga e apita cheia; o fogo apagado, silêncio', () => {
+    const { v, me, run, loops, ids } = setup();
+    const i = entityIndex(me);
+    v.weapon[i] = WEAPON_CODE.chargeSniper;
+    run(1, () => (v.charge[i] = Math.min(0.9, v.charge[i]! + DT)));
+    expect(loops()).toHaveLength(1);
+    expect(ids()).not.toContain('carga-cheia');
+    run(0.5, () => (v.charge[i] = 1));
+    expect(ids().filter((s) => s === 'carga-cheia')).toHaveLength(1);
+    v.charge[i] = 0;
+    run(0.5);
+    expect(loops()).toHaveLength(0);
+  });
+
+  it('a Blender: gira pela mira, sem tiro nenhum; pega cheia e, solta, desacelera com o som de parar', () => {
+    const { v, bot, run, loops, ids } = setup();
+    const i = entityIndex(bot);
+    v.weapon[i] = WEAPON_CODE.minigun;
+    run(1, () => (v.spin[i] = Math.min(1, v.spin[i]! + 2 * DT)));
+    expect(loops()).toHaveLength(1);
+    expect(ids().filter((s) => s === 'giro-pega')).toHaveLength(1);
+    run(1.5, () => (v.spin[i] = Math.max(0, v.spin[i]! - DT / 0.7)));
+    expect(ids().filter((s) => s === 'giro-para')).toHaveLength(1);
+    expect(loops()).toHaveLength(0);
+  });
+
+  it('o bumerangue de volta à mão toca uma vez; quem morreu com ele fora, não', () => {
+    const { v, me, run, ids } = setup();
+    const i = entityIndex(me);
+    v.weapon[i] = WEAPON_CODE.boomerang;
+    v.weaponAway[i] = 1;
+    run(0.2);
+    v.weaponAway[i] = 0;
+    run(0.2);
+    expect(ids().filter((s) => s === 'bumerangue-volta')).toHaveLength(1);
+    v.weaponAway[i] = 1;
+    run(0.2);
+    v.flags[i] = v.flags[i]! | ENTITY_FLAG.dead;
+    v.weaponAway[i] = 0;
+    run(0.2);
+    v.flags[i] = v.flags[i]! & ~ENTITY_FLAG.dead;
+    run(0.2);
+    expect(ids().filter((s) => s === 'bumerangue-volta')).toHaveLength(1);
+  });
+
+  it('o empurrão: um som por voo (nem um por chumbo, nem no baque), e a ponta do sopro não conta', () => {
+    const send = (r: ReturnType<typeof setup>, weapon: number, tick: number, at: number): void => {
+      r.v.weapon[entityIndex(r.me)] = weapon;
+      const dir = { dirX: 0, dirY: 0, dirZ: -1 };
+      const where = { x: 10, y: 1, z: 24, ...dir };
+      const hit = { type: 'hit', tick, shooter: r.me, target: r.bot, part: 'torso', bodyPart: 0, damage: 10, ...where };
+      r.sound.event(hit as SimEvent, r.v, at);
+    };
+    const near = setup(6);
+    for (const [tick, at] of [
+      [0, 1],
+      [0, 1],
+      [20, 1.4],
+    ] as const)
+      send(near, WEAPON_CODE.airCannon, tick, at);
+    expect(near.ids().filter((s) => s === 'empurrao')).toHaveLength(1);
+    send(near, WEAPON_CODE.hammer, 90, 3);
+    expect(near.ids().filter((s) => s === 'empurrao')).toHaveLength(2);
+    send(near, WEAPON_CODE.rifle, 200, 5);
+    expect(near.ids().filter((s) => s === 'empurrao')).toHaveLength(2);
+    const tip = setup(9.5);
+    send(tip, WEAPON_CODE.airCannon, 0, 1);
+    expect(tip.ids()).not.toContain('empurrao');
+  });
+});
+
 describe('os tiros das armas novas', () => {
   it('cada uma tem a sua voz: na cabeça o seu, no mundo o dos outros, com a amostra de longe', () => {
     for (const code of WEAPONS_M14.map((w) => w.code)) {

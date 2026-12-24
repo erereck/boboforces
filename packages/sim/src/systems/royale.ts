@@ -8,7 +8,7 @@ import { PART_TORSO, WEAPON_NONE, WEAPON_ZONE, type SimContext } from '../contex
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { PICKUP_KIND } from '../view.ts';
 import { bleedOut, maxHpOf } from './life.ts';
-import { lockStaleRequest } from './hand.ts';
+import { clearHand, lockStaleRequest } from './hand.ts';
 import { updateDowned } from './zombies.ts';
 
 const F = ENTITY_FLAG;
@@ -330,9 +330,7 @@ function giveWeapon(ctx: SimContext, e: number, slot: number, code: number, ammo
   s.weapon[e] = code;
   s.inWeapon[e] = slot;
   s.switchTicks[e] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
-  s.reloadTicks[e] = 0;
-  s.burstShots[e] = 0;
-  s.adsAmount[e] = 0;
+  clearHand(ctx, e);
   s.flags[e] = s.flags[e]! & ~(F.reloading | F.ads);
   ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch', true);
 }

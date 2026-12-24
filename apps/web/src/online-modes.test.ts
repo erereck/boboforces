@@ -359,6 +359,42 @@ describe('as partidas da sala pela rede de mentira (M5 fase 6a)', () => {
     dispose(run);
   }, 240_000);
 
+  it('M14 (G): o Gun Game com o amigo: a mesma escada, a arma e a faca do nível, os avisos e o mesmo fim', () => {
+    const base = moreModePreset('gunGame')!;
+    const r: MatchRecipe = {
+      ...base,
+      weapons: { ...base.weapons, ladder: ['rifle', 'smg', 'shotgun', 'pistol', 'lmg', 'knife'] },
+    };
+    const ladders: Extract<SimEvent, { type: 'ladder' }>[][] = [[], []];
+    const run = playRoom(r, [-1, -1], {
+      snapshotHz: 30,
+      zombies: 0,
+      maxS: 300,
+      onEvents: (who, events) => {
+        for (const ev of events) if (ev.type === 'ladder') ladders[who]!.push({ ...ev });
+      },
+    });
+    expectSameResult(run);
+    const h = run.host.sim.view();
+    const v = run.clients[0]!.sim.view();
+    expect([...v.ladder!.weapons]).toEqual([...h.ladder!.weapons]);
+    for (let e = 0; e < h.count; e++) {
+      expect(v.ladderKills[e], `abates no nível de ${e}`).toBe(h.ladderKills[e]);
+      expect([v.weapon[e], v.slot[e]], `arma de ${e}`).toEqual([h.weapon[e], h.slot[e]]);
+    }
+    // Quem subiu, quem caiu e por quê chegam iguais (a ordem dentro do mesmo tick também).
+    const plain = (list: readonly Extract<SimEvent, { type: 'ladder' }>[]): string[] =>
+      list.map((x) => `${x.entity} ${x.from}>${x.to} ${x.reason} ${x.stab} ${x.by}`);
+    expect(plain(ladders[1]!)).toEqual(plain(ladders[0]!));
+    expect(ladders[0]!.length).toBeGreaterThan(5);
+    const net = run.clients[0]!.net!;
+    expect(net.mispredicts / net.reconciles).toBeLessThan(0.02);
+    console.log(
+      `[modos] Gun Game: ${run.seconds.toFixed(1)} s, ${ladders[0]!.length} mudanças de nível, vencedor ${h.match.winnerEntity}, predição errada ${net.mispredicts}/${net.reconciles}, host→amigo ${(run.hostBytesPerClient / 1024).toFixed(2)} KB/s`,
+    );
+    dispose(run);
+  }, 240_000);
+
   it('M6 (fase 2): Infection com o amigo infectado desde o começo: o mesmo fim, e a predição dele anda como no host', () => {
     const r = moreModePreset('infection')!;
     // O amigo escolhe o time 1: começa infectado (1,2x de velocidade), e a predição dele precisa saber disso.

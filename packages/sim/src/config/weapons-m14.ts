@@ -7,9 +7,9 @@ import { NO_FALLOFF, WEAPON_BASE, WEAPON_CODE, WEAPON_FIRE, WEAPON_SLOT, type We
  * ponto de partida: o robô (`npm run balance -- --weapons`) e o Erick mandam. As faixas de TTK são as da classe
  * (GDD §4.3); entre parênteses, o TTK no corpo sem errar, de perto.
  *
- * Os campos dos comportamentos novos (`burstCount`, `bounces`, `heatPerShot`…, em `WeaponDef`) já estão preenchidos,
- * mas a sim ainda não os lê (frente C). Até lá: a rajada atira como semiautomática na cadência média; as de calor têm um
- * pente grande; o giro, a carga e o empurrão não existem; o chiclete explode no contato; o bumerangue é um golpe de perto.
+ * Os campos dos comportamentos novos (`burstCount`, `bounces`, `heatPerShot`…, em `WeaponDef`) quem lê: a rajada, o giro
+ * e a carga, `systems/weapon-acts.ts`; o quique e o atravessar, `systems/weapons.ts`; o empurrão, `systems/knockback.ts`; o
+ * chiclete e o bumerangue, `systems/projectile-acts.ts`.
  */
 
 /**
@@ -339,8 +339,9 @@ export const WEAPON_DOUBLE_SHOTGUN: WeaponDef = {
 };
 
 /**
- * Big Sneeze (`shotgun.air`): o canhão de ar. 45 de dano num cone largo até 10 m e um empurrão grande (12 m/s em quem
- * leva; 9 m/s em quem atira: no chão, joga você para cima). Mata pouco (3 tiros): serve para tirar os outros do lugar.
+ * Big Sneeze (`shotgun.air`): o canhão de ar. 5 × 10 num cone largo até 10 m e um empurrão grande (12 m/s em quem leva;
+ * 9 m/s em quem atira: no chão, joga você para cima). Mata pouco: são 2 tiros com todos os chumbos (0,8 s), e o 1º já joga
+ * o alvo para longe. Serve para tirar os outros do lugar.
  */
 export const WEAPON_AIR_CANNON: WeaponDef = {
   ...WEAPON_BASE,
@@ -349,7 +350,7 @@ export const WEAPON_AIR_CANNON: WeaponDef = {
   slot: WEAPON_SLOT.primary,
   category: 'shotgun',
   fire: WEAPON_FIRE.pellets,
-  damage: 9,
+  damage: 10,
   headMultiplier: 1,
   rpm: 75,
   automatic: false,
@@ -579,7 +580,7 @@ export const WEAPON_HAMMER: WeaponDef = {
 
 /**
  * Comeback (`knife.boomerang`): o bumerangue. Vai a 22 m/s até 14 m, atravessa os bobos (60 por passada, na ida e na
- * volta) e volta para a mão; sem ele, não ataca. Até a frente C fazer o voo, é um golpe de perto (2 m) com o mesmo dano.
+ * volta) e volta para a mão; sem ele, não ataca. O `meleeRangeM` é só a distância em que a IA o trata como arma de perto.
  */
 export const WEAPON_BOOMERANG: WeaponDef = {
   ...WEAPON_BASE,

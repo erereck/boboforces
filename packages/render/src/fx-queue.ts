@@ -108,6 +108,8 @@ export const TRACER_STYLE = {
   normal: 0,
   /** O quique do Ricochete: mais grosso, mais claro e com vida mínima maior (o quique curto sumia em 40 ms). */
   ricochet: 1,
+  /** M14 (C): o jato do Hair Dryer: largo, lento e translúcido; os tiros seguidos se emendam num sopro só. */
+  jet: 2,
 } as const;
 export type TracerStyle = (typeof TRACER_STYLE)[keyof typeof TRACER_STYLE];
 

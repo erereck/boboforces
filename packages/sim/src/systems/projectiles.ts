@@ -7,6 +7,7 @@ import { secondsToTicks } from '../constants.ts';
 import { ENTITY_FLAG, type EntityId } from '../entity.ts';
 import { figurePostureOf, weaponGrip } from '../hitbox.ts';
 import { partDamage } from './part-damage.ts';
+import { boomerangStep, stickyStep } from './projectile-acts.ts';
 
 /**
  * Passo 4: projéteis (M2, fase 1b; tecnico.md §4.1). Foguete e granada vivem num pool fixo do estado
@@ -64,6 +65,7 @@ export function launchProjectile(
   const p3 = p * 3;
   s.projWeapon[p] = def.code;
   s.projOwner[p] = owner;
+  s.projTeam[p] = s.team[owner & 0xffff]!;
   s.projPosition[p3] = x;
   s.projPosition[p3 + 1] = y;
   s.projPosition[p3 + 2] = z;
@@ -182,6 +184,15 @@ export function projectileSystem(ctx: SimContext): void {
     const def = weaponDef(s.projWeapon[p]!);
     if (def === null) {
       s.freeProjectile(p);
+      continue;
+    }
+    // M14 (C): o chiclete e o bumerangue têm vida própria (`projectile-acts.ts`).
+    if (def.stickFuseS > 0) {
+      stickyStep(ctx, p, def);
+      continue;
+    }
+    if (def.returns) {
+      boomerangStep(ctx, p, def);
       continue;
     }
     const p3 = p * 3;
@@ -333,7 +344,7 @@ let hitBone: FigurePart = FIGURE_BONE.torso;
  * Primeiro inimigo de `owner` cujas hitboxes o segmento cruza antes de `maxT` (a distância fica em
  * `ctx.figures.bestT()`), ou -1. Quem lançou nunca é atingido pelo próprio foguete (só pela explosão).
  */
-function bodyOnSegment(
+export function bodyOnSegment(
   ctx: SimContext,
   owner: EntityId,
   ox: number,
@@ -366,7 +377,7 @@ function bodyOnSegment(
 /**
  * Explosão da arma `def` em (x, y, z) lançada por `owner`: dano em área em todo corpo inimigo (e em quem lançou, com
  * `selfDamageMul`) com linha de visão, menos `direct` (o alvo do acerto direto, que já levou `damage`). Emite
- * `explosion`.
+ * `explosion`. `posthumous`: a explosão de quem morreu (o abate dela não sobe no Gun Game).
  */
 export function explode(
   ctx: SimContext,
@@ -376,6 +387,7 @@ export function explode(
   def: WeaponDef,
   owner: EntityId,
   direct: number,
+  posthumous = false,
 ): void {
   const s = ctx.s;
   const radius = def.blastRadiusM;
@@ -431,5 +443,6 @@ export function explode(
     if (amount <= 0) continue;
     const i = ctx.damage.push(j, owner, amount, PART_TORSO, FIGURE_BONE.torso, def.code, cx, cy, cz);
     ctx.damage.setDirection(i, dx, dy, dz, BLAST_MIN_FORCE + def.killForce * falloff);
+    if (posthumous && i >= 0) ctx.damage.posthumous[i] = 1;
   }
 }

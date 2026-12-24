@@ -40,6 +40,16 @@ export {
 // M6 (fase 1): o Domination.
 export { ControlPoints, DOMINATION, type ControlPointDef, type ControlPointsView } from './systems/domination.ts';
 export { JUGG_FIXED, JUGGERNAUT, juggernautHp } from './systems/party.ts';
+// M14 (G): o Gun Game.
+export {
+  GUN_GAME,
+  ladderLeader,
+  ladderLevel,
+  ladderTop,
+  onLastRung,
+  type LadderReason,
+  type LadderView,
+} from './systems/gun-game.ts';
 // M7 (fase 0): as rodadas.
 export { ROUND, ROUND_PHASE, ROUND_UNDECIDED } from './systems/rounds.ts';
 // M7 (fase 2): o BoboStrike.
@@ -109,6 +119,10 @@ export {
   type EyeBodies,
 } from './hitbox.ts';
 export { WEAPON_KILL_PLANE, WEAPON_NONE, WEAPON_NUKE, WEAPON_ZONE } from './context.ts';
+// M14 (C): os números dos jeitos novos de atirar (a cena, a IA e a rede leem).
+export { chargeDamage, WEAPON_ACT } from './systems/weapon-acts.ts';
+export { PUSH } from './systems/knockback.ts';
+export { BOOMERANG } from './systems/projectile-acts.ts';
 // Refino R2 (#79): o arco da granada para a HUD.
 export { predictThrow } from './systems/projectiles.ts';
 // M9 (fase 4): as Ferramentas do Dono e o roteiro dos comandos.

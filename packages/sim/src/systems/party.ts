@@ -1,17 +1,17 @@
 import type { MatchRecipe } from '@boboforces/format';
 import { INFECTION_DEFAULTS } from '@boboforces/format';
-import { WEAPON_SLOT_COUNT } from '@boboforces/input';
-import { WEAPON_BIG_BRRT, WEAPON_CODE, weaponCodeOf, weaponDef } from '../config/weapons.ts';
+import { WEAPON_BIG_BRRT, WEAPON_CODE } from '../config/weapons.ts';
 import { MAX_ENTITIES } from '../constants.ts';
-import { AMMO_RULE, RULE_FLAG, WEAPON_NONE, type SimContext } from '../context.ts';
+import { AMMO_RULE, RULE_FLAG, type SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY, type EntityId } from '../entity.ts';
+import { createLadderState, ladderKill, ladderLoadout, syncLadderRules, type LadderState } from './gun-game.ts';
+import { holdOnly } from './hand.ts';
 import { roundLive } from './rounds.ts';
 
 /**
  * M6 (fase 2): os modos de festa que são regra sobre o Warfare (GDD §4.1.2):
- * - **Gun Game** (`weapons.ladder`, sobre o FFA): cada bobo só tem a arma do nível dele (o nível mora nos pontos,
- *   `SimState.points`, que o snapshot e a rede já levam); cada abate sobe um nível e troca a arma na hora; morrer pela
- *   faca desce um; quem abate com a última arma vence. No fim do tempo, vence o nível mais alto.
+ * - **Gun Game** (`weapons.ladder`, sobre o FFA): a escada de armas. M14 (G): a regra mora em `gun-game.ts`. No fim do
+ *   tempo, vence o nível mais alto.
  * - **Infection** (`infection`, sobre os Times): o time 0 são os sobreviventes e o time 1 os infectados (só a faca,
  *   mais rápidos). Na largada, se não houver infectado, um sobrevivente sorteado vira um; quem morre vira infectado (ao
  *   renascer). Os infectados vencem quando não sobra sobrevivente; os sobreviventes, no fim do tempo. O placar mostra
@@ -50,8 +50,8 @@ interface JuggRules {
   readonly ammo: Uint8Array;
 }
 export interface PartyState {
-  /** Códigos das armas da escada do Gun Game, ou `null`. */
-  readonly ladder: Uint8Array | null;
+  /** A escada do Gun Game (`gun-game.ts`), ou `null`. */
+  readonly ladder: LadderState | null;
   /** A velocidade dos infectados, ou -1 sem Infection. */
   readonly infectedSpeed: number;
   /** O Infection já sorteou o 1º infectado. */
@@ -74,14 +74,8 @@ export function partyActive(p: PartyState): boolean {
 }
 
 export function createPartyState(recipe: MatchRecipe): PartyState {
-  const ids = recipe.weapons?.ladder ?? [];
-  const codes: number[] = [];
-  for (const id of ids) {
-    const code = weaponCodeOf(id);
-    if (code >= 0) codes.push(code);
-  }
   return {
-    ladder: codes.length >= 2 ? Uint8Array.from(codes) : null,
+    ladder: createLadderState(recipe),
     infectedSpeed: recipe.infection !== undefined ? (recipe.infection.speed ?? INFECTION_DEFAULTS.speed) : -1,
     started: false,
     winnerEntity: NULL_ENTITY,
@@ -101,36 +95,12 @@ export function createPartyState(recipe: MatchRecipe): PartyState {
   };
 }
 
-/** O bobo `e` fica só com a arma `code` (pente e reserva cheios, na mão), sem nada pela metade da anterior. */
-function holdOnly(ctx: SimContext, e: number, code: number): void {
-  const s = ctx.s;
-  const def = weaponDef(code);
-  const k = e * WEAPON_SLOT_COUNT;
-  for (let slot = 0; slot < WEAPON_SLOT_COUNT; slot++) {
-    s.loadout[k + slot] = WEAPON_NONE;
-    s.slotClip[k + slot] = 0;
-    s.slotReserve[k + slot] = 0;
-  }
-  if (def === null) return;
-  const slot = def.slot;
-  s.loadout[k + slot] = code;
-  s.slotClip[k + slot] = def.clipSize;
-  s.slotReserve[k + slot] = def.reserve;
-  s.slot[e] = slot;
-  s.weapon[e] = code;
-  s.reloadTicks[e] = 0;
-  s.cookTicks[e] = -1;
-  s.quickNade[e] = 0;
-  s.burstShots[e] = 0;
-  s.adsAmount[e] = 0;
-}
-
 /** O loadout do modo ao renascer (depois do de sempre): a arma do nível no Gun Game; a faca para o infectado. */
 export function partyLoadout(ctx: SimContext, e: number): void {
   const p = ctx.party;
   const s = ctx.s;
   if (s.kind[e] !== ENTITY_KIND.bobo) return;
-  if (p.ladder !== null) holdOnly(ctx, e, p.ladder[Math.min(s.points[e]!, p.ladder.length - 1)]!);
+  if (p.ladder !== null) ladderLoadout(ctx, e);
   if (p.infectedSpeed > 0 && s.team[e] === 1) holdOnly(ctx, e, WEAPON_CODE.knife);
   if (p.jugg !== null && s.team[e] === 1) holdOnly(ctx, e, WEAPON_BIG_BRRT);
 }
@@ -166,11 +136,17 @@ function juggRules(ctx: SimContext, e: number, crown: boolean, opponents: number
   j.crowned[e] = crown ? 1 : 0;
 }
 
+/** As regras do modo de festa que saem do estado que chegou (o amigo online e a leitura de snapshot). */
+export function syncPartyRules(ctx: SimContext): void {
+  syncJuggRules(ctx);
+  syncLadderRules(ctx);
+}
+
 /**
  * As regras do Juggernaut acompanham o time (o snapshot e a rede trazem o time; as regras ficam fora do estado). O host
  * chama a cada tick; o amigo, a cada snapshot (a predição dele anda e mira como no host).
  */
-export function syncJuggRules(ctx: SimContext): void {
+function syncJuggRules(ctx: SimContext): void {
   if (ctx.party.jugg === null) return;
   const s = ctx.s;
   const opponents = hunters(ctx);
@@ -257,29 +233,16 @@ function infect(ctx: SimContext, e: number, now: boolean): void {
 }
 
 /** Um abate (chamado por `kill` depois do placar): o nível do Gun Game e a infecção. */
-export function partyKill(ctx: SimContext, victim: number, killer: EntityId, weapon: number): void {
+export function partyKill(
+  ctx: SimContext,
+  victim: number,
+  killer: EntityId,
+  weapon: number,
+  posthumous: boolean,
+): void {
   const p = ctx.party;
   const s = ctx.s;
-  if (p.ladder !== null) {
-    // Morrer pela faca desce um nível.
-    if (weapon === WEAPON_CODE.knife) s.points[victim] = Math.max(0, s.points[victim]! - 1);
-    if (killer !== NULL_ENTITY && s.isCurrent(killer)) {
-      const k = killer & 0xffff;
-      // Só quem está vivo sobe (no "tudo explode", o abate da explosão é de quem já morreu).
-      if (
-        k !== victim &&
-        s.kind[k] === ENTITY_KIND.bobo &&
-        s.alive[k] === 1 &&
-        (s.flags[k]! & ENTITY_FLAG.dead) === 0
-      ) {
-        const level = s.points[k]! + 1;
-        s.points[k] = level;
-        if (level >= p.ladder.length) {
-          if (p.winnerEntity === NULL_ENTITY) p.winnerEntity = killer;
-        } else holdOnly(ctx, k, p.ladder[level]!);
-      }
-    }
-  }
+  if (p.ladder !== null) ladderKill(ctx, victim, killer, weapon, posthumous);
   if (p.infectedSpeed > 0 && s.kind[victim] === ENTITY_KIND.bobo && s.team[victim] === 0) infect(ctx, victim, false);
   // Juggernaut: o Jugg caído volta a caçar (renasce como caçador) e quem deu o golpe final vira o Jugg.
   if (p.jugg !== null && s.kind[victim] === ENTITY_KIND.bobo && s.team[victim] === 1) {
@@ -300,6 +263,7 @@ export function partySystem(ctx: SimContext): void {
     juggernautSystem(ctx);
     return;
   }
+  if (p.ladder !== null) syncLadderRules(ctx);
   if (p.infectedSpeed <= 0) return;
   const m = ctx.match;
   if (m.phase !== 'playing') return;

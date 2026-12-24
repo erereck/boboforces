@@ -3,11 +3,13 @@ import { formatId } from './format-id.ts';
 import {
   builtinBotRef,
   FALLBACK_BOT_REF,
+  GUN_GAME_LADDERS,
   isRoyaleMode,
   MATCH_RECIPE_FORMAT,
   MAX_MODIFIERS,
   MODIFIERS,
   modifiersConflict,
+  RECIPE_RANGES,
   recipeBotCount,
   validateMatchRecipe,
   type MatchRecipe,
@@ -465,5 +467,32 @@ describe('Bobo Royale Grande (M11, fase 5)', () => {
       expect(r.value.weapons?.ladder, mode).toEqual(ladder);
       expect(r.codes, mode).not.toContain('recipe.invalidField');
     }
+  });
+
+  it('M14 (G): o bloco do Gun Game: só com a escada, com as faixas; o desconhecido fica e o torto sai', () => {
+    const doc = (gunGame: unknown, ladder: readonly string[] | undefined = ['rifle', 'knife']): unknown => ({
+      ...grande('all', 3),
+      mode: 'warfare.ffa',
+      map: 'construto',
+      weapons: ladder.length > 0 ? { ladder } : {},
+      gunGame,
+    });
+    for (const ladder of GUN_GAME_LADDERS) {
+      const r = ok(validateMatchRecipe(doc({ ladder, stab: false, catchUp: false, killsPerLevel: 2 }), PC));
+      expect(r.value.gunGame).toEqual({ ladder, stab: false, catchUp: false, killsPerLevel: 2 });
+      expect(r.codes).not.toContain('recipe.invalidField');
+    }
+    // A receita de antes (a lista à mão, sem o bloco) continua como estava.
+    expect(ok(validateMatchRecipe(doc(undefined), PC)).value.gunGame).toBeUndefined();
+    const odd = ok(validateMatchRecipe(doc({ ladder: 'lua', stab: 1, killsPerLevel: 9, novo: 7 }), PC));
+    expect(odd.value.gunGame).toEqual({ killsPerLevel: RECIPE_RANGES.killsPerLevel.max, novo: 7 });
+    expect(odd.codes).toEqual(expect.arrayContaining(['recipe.invalidField', 'recipe.valueClamped']));
+    expect(ok(validateMatchRecipe(doc({ killsPerLevel: 2.5 }), PC)).value.gunGame?.killsPerLevel).toBe(2);
+    const alone = ok(validateMatchRecipe(doc({ ladder: 'random' }, []), PC));
+    expect(alone.value.gunGame).toBeUndefined();
+    expect(alone.codes).toContain('recipe.invalidField');
+    // A escada com o arsenal todo cabe (até 32).
+    const long = Array.from({ length: 40 }, (_, i) => (i % 2 === 0 ? 'rifle' : 'smg'));
+    expect(ok(validateMatchRecipe(doc({}, long), PC)).value.weapons?.ladder).toHaveLength(32);
   });
 });

@@ -40,13 +40,14 @@ import { createSim, type Sim, type SimMap } from './sim.ts';
 import { SimState } from './state.ts';
 import { sideWeapon } from './systems/loadout.ts';
 import { STRIKE_BUY_BASE } from './systems/strike.ts';
+import { chargeDamage } from './systems/weapon-acts.ts';
 import { heatCooled } from './systems/weapons.ts';
 import { PICKUP_KIND, spotWeapon } from './view.ts';
 
 /**
  * M14 (A0): a base do arsenal novo. A tabela (códigos 32 a 47, ids, máscara de 32 bits, os campos dos comportamentos
- * novos), cada arma atirando e matando do jeito simples de agora, a escolha de cada slot, e os pickups das armas de código
- * acima do 31. Os comportamentos novos (rajada, quique, calor…) são da frente C.
+ * novos), cada arma atirando e matando do jeito dela, a escolha de cada slot, e os pickups das armas de código
+ * acima do 31. Os comportamentos novos têm os testes deles (`weapon-*.test.ts`).
  */
 
 const blocks = createTestBlocks();
@@ -237,7 +238,7 @@ describe('M14: a tabela das 16 armas', () => {
   });
 });
 
-describe('M14: cada arma atira e mata do jeito simples de agora', () => {
+describe('M14: cada arma atira e mata do jeito dela', () => {
   for (const w of WEAPONS_M14) {
     it(`${w.id}: acerta, fere e mata o inimigo, com o abate no nome dela`, () => {
       // Só ela na partida: as secundárias e as de corpo a corpo vão direto para a mão.
@@ -254,9 +255,19 @@ describe('M14: cada arma atira e mata do jeito simples de agora', () => {
       run(sim, f, PAST_PROTECTION);
       const kills: number[] = [];
       let damage = 0;
+      const spots = [0, 1].map((c) => v.position.slice(entity(sim, c) * 3, entity(sim, c) * 3 + 3));
       for (let i = 0; i < 4 * SIM_HZ && kills.length === 0; i++) {
+        // O canhão de ar joga o alvo e quem atira longe: os dois voltam para o lugar (aqui só interessa quem mata).
+        if (w.knockbackMps > 0) {
+          for (const [c, spot] of spots.entries()) {
+            v.position.set(spot, entity(sim, c) * 3);
+            v.velocity.fill(0, entity(sim, c) * 3, entity(sim, c) * 3 + 3);
+          }
+        }
         aimAtBody(sim, f[0]!, 0, 1, w);
-        f[0]!.buttons = w.automatic || i % 2 === 0 ? BUTTON.fire : 0;
+        // Segura (a de carga solta a cada 0,8 s) ou aperta a cada 2 ticks.
+        const hold = w.chargeS > 0 ? i % 50 < 48 : w.automatic || i % 2 === 0;
+        f[0]!.buttons = hold ? BUTTON.fire : 0;
         run(sim, f, 1, (ev) => {
           if (ev.type === 'hit') damage += ev.damage;
           if (ev.type === 'kill' && ev.killer === sim.controllerEntity(0)) kills.push(ev.weapon);
@@ -334,12 +345,17 @@ describe('M14: cada arma atira e mata do jeito simples de agora', () => {
     const w = weaponDef(WEAPON_CODE.chargeSniper)!;
     run(sim, f, PAST_PROTECTION);
     aimAtBody(sim, f[0]!, 0, 1, w);
-    f[0]!.buttons = BUTTON.fire;
+    // Cheia: 110; mal fervida: quase o mínimo.
     const hits: number[] = [];
-    run(sim, f, 2, (ev) => {
-      if (ev.type === 'hit') hits.push(ev.damage);
-    });
-    expect(hits).toEqual([w.damage]);
+    for (const ticks of [Math.ceil(w.chargeS * SIM_HZ), 1]) {
+      f[0]!.buttons = BUTTON.fire;
+      run(sim, f, ticks);
+      f[0]!.buttons = 0;
+      run(sim, f, 70, (ev) => {
+        if (ev.type === 'hit') hits.push(Math.round(ev.damage));
+      });
+    }
+    expect(hits).toEqual([w.damage, Math.round(chargeDamage(w, 1 / (w.chargeS * SIM_HZ)))]);
   });
 });
 
@@ -479,9 +495,9 @@ describe('M14: a escolha de cada slot (o `InputFrame.primary` com o código da a
     const none = WEAPON_NONE;
     // Paintball: só o marcador e o balde.
     expect(chosen({ mode: 'paintball' }).slice(1, 3)).toEqual([none, none]);
-    // Gun Game: só a arma do degrau.
+    // Gun Game: a arma do degrau e a faca de sempre do lado (M14, G), não a marreta escolhida.
     const ladder = { ladder: ['rifle', 'smg', 'knife'] };
-    expect(chosen({ weapons: ladder })).toEqual([WEAPON_CODE.rifle, none, none, none]);
+    expect(chosen({ weapons: ladder })).toEqual([WEAPON_CODE.rifle, none, WEAPON_CODE.knife, none]);
     // Infection: o infectado (time 1), só a faca de sempre; o sobrevivente (time 0), com as escolhas.
     const infection: Partial<MatchRecipe> = { infection: {} };
     expect(chosen(infection, 1)).toEqual([none, none, WEAPON_CODE.knife, none]);

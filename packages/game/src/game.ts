@@ -33,7 +33,7 @@ import {
 } from '@boboforces/input';
 import type { Platform } from '@boboforces/platform-api';
 import type { Renderer, ViewDesc } from '@boboforces/render/data';
-import { createRng, type Disposable, type Unsubscribe } from '@boboforces/shared';
+import { createRng, hashCombine, type Disposable, type Unsubscribe } from '@boboforces/shared';
 import {
   createDrawList,
   formatDecimal,
@@ -1411,11 +1411,17 @@ export function startGame(deps: GameDeps): GameHandle {
       );
     }
     const p1 = seats.length >= 1 ? seats[0]!.device : null;
+    // M14 (G): com a escada sorteada do Gun Game, a semente é ao acaso (a contada daria a mesma na 1ª partida). A hora
+    // do pedido (em µs) entra na conta: no Switch o boot varia pouco, e a do `onlineRng` sai do boot.
+    const localSeed =
+      recipe?.gunGame?.ladder !== undefined
+        ? hashCombine(onlineRng.nextU32(), Math.floor(platform.now() * 1000) >>> 0)
+        : 0x6b0b0 + matches * 0x9e37;
     pendingScene = {
       kind,
       bench,
       benchWarnings: bench ? (deps.benchWarnings ?? []) : [],
-      seed: online ? online.seed : bench ? bench.seed : (printSeed ?? 0x6b0b0 + matches * 0x9e37) >>> 0,
+      seed: online ? online.seed : bench ? bench.seed : (printSeed ?? localSeed) >>> 0,
       convention,
       device: p1 ? p1.kind : menuInput.lastDevice,
       gamepad: p1?.kind === 'gamepad' ? p1.index : menuInput.lastGamepad,

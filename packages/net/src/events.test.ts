@@ -130,6 +130,8 @@ const SAMPLES: SimEvent[] = [
   },
   // RF (o Royale de faca): a munição do abate.
   { type: 'ammo', tick: 18, entity: 0x20003, weapon: 21, amount: 8 },
+  // M14 (G): o nível do Gun Game.
+  { type: 'ladder', tick: 18, entity: 65_540, from: 3, to: 5, reason: 'catchUp', stab: true, by: 65_537 },
 ];
 
 /** O evento como o cliente deve ver: reais em f32. */

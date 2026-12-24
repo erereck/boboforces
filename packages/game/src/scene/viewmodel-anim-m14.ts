@@ -404,3 +404,6 @@ export function gumdropFlash(t: number, fuseS: number, reduced: boolean): number
 export function boomerangSpin(timeS: number, reduced: boolean): number {
   return (timeS * (reduced ? 7 : 19)) % TAU;
 }
+
+/** A inclinação do disco do bumerangue em voo (rad, ~35°): deitado na altura do olho ele era uma linha para quem jogou. */
+export const BOOMERANG_TILT_RAD = 0.6;

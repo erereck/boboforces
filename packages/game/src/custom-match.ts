@@ -503,12 +503,12 @@ export function customSummaryFirst(r: MatchRecipe, summary: string, separator: s
 }
 
 /**
- * M13 (Q3a): a receita de antes do card, sem o que é dele (a escada e a munição do Gun Game, a infecção, a Roleta, a
- * variante do Zombies). Os modos com regra própria (Juggernaut, BoboStrike, Paintball, Royale, Training) voltam aos Times
- * do JOGAR, com o nível, a visão e a tela de agora.
+ * M13 (Q3a): a receita de antes do card, sem o que é dele (a escada, as regras e a munição do Gun Game, a infecção, a
+ * Roleta, a variante do Zombies). Os modos com regra própria (Juggernaut, BoboStrike, Paintball, Royale, Training)
+ * voltam aos Times do JOGAR, com o nível, a visão e a tela de agora.
  */
 function plainOf(r: MatchRecipe, l: CustomLimits): MatchRecipe {
-  const { name: _name, infection: _infection, chaos: _chaos, ...rest } = r;
+  const { name: _name, infection: _infection, chaos: _chaos, gunGame: _gunGame, ...rest } = r;
   if (r.mode === 'warfare.tdm' || r.mode === 'warfare.ffa' || r.mode === 'warfare.domination') {
     if (r.weapons?.ladder === undefined) return r.infection === undefined && r.chaos === undefined ? r : rest;
     // Revisão: a munição infinita é do card (a escada), não da partida de antes.

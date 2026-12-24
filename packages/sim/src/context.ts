@@ -9,6 +9,7 @@ import type { SignalState } from './systems/signals.ts';
 import type { PartyState } from './systems/party.ts';
 import type { ControlPoints } from './systems/domination.ts';
 import type { OwnerState } from './systems/owner.ts';
+import type { PushQueue } from './systems/knockback.ts';
 import type { RewindState } from './rewind.ts';
 import type { FigurePart } from '@boboforces/format';
 import type { Rng } from '@boboforces/shared';
@@ -49,6 +50,8 @@ export class DamageQueue {
   readonly point: Float64Array;
   readonly dir: Float64Array;
   readonly force: Float32Array;
+  /** M14 (G): o dano da explosão de quem morreu ("explode ao morrer", "tudo explode"): o abate não sobe no Gun Game. */
+  readonly posthumous: Uint8Array;
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -61,6 +64,7 @@ export class DamageQueue {
     this.point = new Float64Array(capacity * 3);
     this.dir = new Float64Array(capacity * 3);
     this.force = new Float32Array(capacity);
+    this.posthumous = new Uint8Array(capacity);
   }
 
   /** Enfileira um dano; devolve o índice do item (para `setDirection`) ou -1 se a fila estiver cheia. */
@@ -75,7 +79,7 @@ export class DamageQueue {
     y: number,
     z: number,
   ): number {
-    // Cheio só com bug (o teto é 1 tiro ou golpe por entidade por tick): descarta em vez de alocar.
+    // Cheio só com bug (o tiro que atravessa e a área ferem vários, mas longe de encher a fila): descarta em vez de alocar.
     if (this.count >= this.capacity) return -1;
     const i = this.count++;
     this.target[i] = target;
@@ -91,6 +95,7 @@ export class DamageQueue {
     this.dir[i * 3 + 1] = 0;
     this.dir[i * 3 + 2] = 0;
     this.force[i] = 0;
+    this.posthumous[i] = 0;
     return i;
   }
 
@@ -198,6 +203,8 @@ export interface SimContext {
   readonly s: SimState;
   readonly events: EventQueue;
   readonly damage: DamageQueue;
+  /** M14 (C): os empurrões do tick (`systems/knockback.ts`), aplicados depois do dano. */
+  readonly pushes: PushQueue;
   readonly match: MatchState;
   readonly grid: WorldGrid;
   readonly blocks: BlockRegistry;

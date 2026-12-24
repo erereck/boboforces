@@ -464,8 +464,12 @@ describe('golden do Domination (M6, fase 1): 4 contra 4 bots no Construto, semen
  * níveis 6, 6, 6, 5, 4, 3, 3, 2), Infection `f6ca91ee` (os 8 infectados em 4.755 ticks).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): Gun Game `08bd54ae` (fecha em 7.156 ticks; níveis 7, 6, 5, 5, 4,
  * 4, 4, 2), Infection `578196ea` (os 8 infectados em 7.629 ticks).
+ * M14 (G, só o Gun Game): a faca sempre à mão (a facada sobe um e rebaixa o outro), o empurrãozinho, a velocidade do
+ * último degrau e os bots que usam a faca: `b393de8c` (um bot fecha em 4.618 ticks; níveis 7, 4, 4, 4, 4, 4, 4, 3).
+ * M14 (G, revisão; só o Gun Game): os abates do tick contam juntos no fim do dano, um empurrãozinho por tick, e o bot de
+ * escopeta não larga a arma carregada: `c425a697` (um bot fecha em 4.535 ticks; níveis 7, 6, 6, 5, 5, 4, 4, 2).
  */
-const GOLDEN_GUNGAME_HASH = '08bd54ae';
+const GOLDEN_GUNGAME_HASH = 'c425a697';
 const GOLDEN_INFECTION_HASH = '578196ea';
 const GUN_GAME_LADDER = ['rifle', 'smg', 'shotgun', 'lmg', 'sniper', 'pistol', 'knife'];
 

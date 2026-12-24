@@ -2,3 +2,4 @@
 // peças do Construto e a navegação de teste (dublê da frente mapa-nav), ambos puros e determinísticos.
 export * from './test-nav.ts';
 export * from './construto.ts';
+export * from './weapon-range.ts';

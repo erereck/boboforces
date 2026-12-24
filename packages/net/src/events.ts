@@ -70,7 +70,7 @@ export const EVENT_SCHEMA: { readonly [T in NetEventType]: readonly EvField<T>[]
   spawn: [['entity', 'u32']],
   move: [
     ['entity', 'u32'],
-    ['move', ['jump', 'land', 'slide', 'step']],
+    ['move', ['jump', 'land', 'slide', 'step', 'slam']],
     ['speed', 'f32'],
   ],
   weapon: [
@@ -161,6 +161,15 @@ export const EVENT_SCHEMA: { readonly [T in NetEventType]: readonly EvField<T>[]
     ['entity', 'u32'],
     ['weapon', 'u8'],
     ['amount', 'u8'],
+  ],
+  // M14 (G): o nível do Gun Game (quem subiu, quem caiu e por quê).
+  ladder: [
+    ['entity', 'u32'],
+    ['from', 'u8'],
+    ['to', 'u8'],
+    ['reason', ['kill', 'stab', 'catchUp', 'stabbed']],
+    ['stab', 'bool'],
+    ['by', 'u32'],
   ],
 };
 

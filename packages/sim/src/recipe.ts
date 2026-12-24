@@ -1,4 +1,4 @@
-import { isRoyaleMode, SANDBOX_DEFAULTS, type BotRef, type MatchRecipe } from '@boboforces/format';
+import { isRoyaleMode, LADDER_MODES, SANDBOX_DEFAULTS, type BotRef, type MatchRecipe } from '@boboforces/format';
 import { assert } from '@boboforces/shared';
 import { BOT_CONTROLLER_BASE, MAX_BOTS, MAX_HUMANS, MAX_TEAMS } from './constants.ts';
 
@@ -84,6 +84,10 @@ export function matchLimits(recipe: MatchRecipe): MatchLimits {
   if (rounds || isRoyaleMode(recipe.mode)) return { timeLimitS: 0, scoreLimit: 0 };
   const time = recipe.match?.timeLimitS;
   const score = recipe.match?.scoreLimit;
+  // M14 (G): no Gun Game quem fecha a escada vence; a meta de abates (a da Personalizada) acabaria a partida no meio.
+  if (recipe.weapons?.ladder !== undefined && LADDER_MODES.includes(recipe.mode)) {
+    return { timeLimitS: time ?? 0, scoreLimit: 0 };
+  }
   if (recipe.mode !== 'sandbox') return { timeLimitS: time ?? 0, scoreLimit: score ?? 0 };
   const objective = recipe.sandbox?.objective ?? SANDBOX_DEFAULTS.objective;
   if (objective === 'none') return { timeLimitS: 0, scoreLimit: 0 };

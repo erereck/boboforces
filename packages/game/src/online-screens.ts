@@ -49,6 +49,7 @@ import {
   type OnlineRoomView,
   type OnlineSession,
 } from './online-api.ts';
+import { resolveGunGame } from './gun-game.ts';
 import { ownerReserveFor } from './owner-reserve.ts';
 import { displayColorIndex, teamColorIndexRaw } from './team-colors.ts';
 import { capRoomRecipe, hostSnapshotHz, roomLimits, roomRecipeFor, type RoomLimits } from './online-presets.ts';
@@ -528,11 +529,12 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       return;
     }
     const lim = limits(r);
+    const seed = deps.seed() >>> 0;
+    // M14 (G): a escada do Gun Game sai pronta daqui, para todos jogarem a mesma.
     const placed = onlineRecipe(
-      capRoomRecipe(recipe, lim),
+      resolveGunGame(capRoomRecipe(recipe, lim), seed),
       view.members.map((m) => m.team),
     );
-    const seed = deps.seed() >>> 0;
     // M9 (fase 5): no Sandbox, a reserva do dono (no teto de bots da sala) vai aos amigos junto com o começo.
     const owner = ownerReserveFor(placed.recipe, view.members.length, lim.maxBots) ?? undefined;
     const match = r.start(placed.recipe, seed, placed.controllers, lim.maxZombies, owner);

@@ -1,4 +1,4 @@
-import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
+import { builtinBotRef, MATCH_RECIPE_FORMAT, type GunGameLadder, type MatchRecipe } from '@boboforces/format';
 import { t, type StringKey } from '@boboforces/ui';
 import { FORTRESS_MAPS } from './maps.ts';
 
@@ -74,8 +74,34 @@ export function fortressName(map: string): string {
   return `${t('mode.name.zombiesFortress')}: ${t(`map.${map}` as StringKey)}`;
 }
 
-/** M6 (fase 2): a escada do Gun Game (GDD: 7 níveis com o arsenal do M2; a faca por último). */
+/**
+ * M6 (fase 2): a escada de 7 do Gun Game (o arsenal do M2; a faca por último). M14 (G): congelada: o card joga a
+ * Sorteada (`gunGame.ladder`), e esta lista só segura o lugar em `weapons.ladder` até quem abre a partida montar a
+ * dela (`resolveGunGame`, no `gun-game.ts`).
+ */
 export const GUN_GAME_LADDER = ['rifle', 'smg', 'shotgun', 'lmg', 'sniper', 'pistol', 'knife'] as const;
+
+/**
+ * M14 (G): o tempo de partida de cada escada (s). A Arsenal completo, com as 29 armas, leva uns 10 min: nos 10 do card,
+ * metade das partidas acabaria pelo relógio.
+ */
+export const LADDER_TIME_S: Readonly<Record<GunGameLadder, number>> = {
+  random: 600,
+  classic: 600,
+  lightning: 600,
+  crazy: 600,
+  full: 1200,
+};
+
+/** M14 (G): o Gun Game `r` com a escada `kind`; o tempo acompanha, a não ser que alguém já tenha escolhido outro. */
+export function withLadder(r: MatchRecipe, kind: GunGameLadder): MatchRecipe {
+  const ours = r.match?.timeLimitS === LADDER_TIME_S[r.gunGame?.ladder ?? 'random'];
+  return {
+    ...r,
+    ...(ours ? { match: { ...r.match, timeLimitS: LADDER_TIME_S[kind] } } : {}),
+    gunGame: { ...r.gunGame, ladder: kind },
+  };
+}
 
 /** A receita de um card (o Bobo Training tem a dele, no `training.ts`); `null` = não é um card desta página. */
 export function moreModePreset(id: string): MatchRecipe | null {
@@ -93,14 +119,16 @@ export function moreModePreset(id: string): MatchRecipe | null {
       };
     case 'gunGame':
       // Todos contra todos com a escada; a reserva infinita (só a arma do nível na mão); até alguém fechar (10 min).
+      // M14 (G): a escada sorteada de cada partida.
       return {
         format: MATCH_RECIPE_FORMAT,
         name: 'Gun Game',
         mode: 'warfare.ffa',
         map: 'construto',
         seed: 0,
-        match: { timeLimitS: 600, scoreLimit: 0 },
+        match: { timeLimitS: LADDER_TIME_S.random, scoreLimit: 0 },
         weapons: { ladder: [...GUN_GAME_LADDER], ammo: 'infiniteReserve' },
+        gunGame: { ladder: 'random' },
         teams: [{ humans: 'all', bots: [{ ref: normal, count: 7 }] }],
       };
     case 'infection':

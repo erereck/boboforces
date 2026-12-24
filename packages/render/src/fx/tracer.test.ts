@@ -27,6 +27,14 @@ describe('traçante e clarão (M9, fase 1b)', () => {
     expect(tracerLife(rico, 500)).toBe(0.35);
   });
 
+  it('M14 (C): o jato do Hair Dryer: largo e translúcido, e um tiro ainda se vê quando sai o seguinte (15 por s)', () => {
+    const jet = tracerLookOf(TRACER_STYLE.jet);
+    const normal = tracerLookOf(TRACER_STYLE.normal);
+    expect(jet.size).toBeGreaterThan(3 * normal.size);
+    expect(jet.alpha).toBeLessThan(0.6);
+    for (const len of [2, 6, 12]) expect(tracerLife(jet, len)).toBeGreaterThan(1.5 / 15);
+  });
+
   it('a fila guarda o estilo do traçante e o tamanho do clarão (1 quando não dito)', () => {
     const q = createFxQueue(4);
     pushTracer(q, 0, 0, 0, 1, 0, 0);

@@ -6,6 +6,7 @@ import {
   MAX_ENTITIES,
   MAX_PICKUPS,
   MAX_PROJECTILES,
+  PROJ_HIT_WORDS,
   RECENT_ATTACKERS,
 } from './constants.ts';
 import { makeEntityId, NO_CONTROLLER, NO_TEAM, NULL_ENTITY, type EntityId } from './entity.ts';
@@ -125,6 +126,34 @@ export class SimState {
    * botão, joga a granada do slot de arremesso; a arma da mão não muda).
    */
   readonly quickNade = new Uint8Array(MAX_ENTITIES);
+  /**
+   * M14 (C): os jeitos novos de atirar (`systems/weapon-acts.ts`): as balas que faltam da rajada e o aperto guardado para
+   * a próxima, o giro e a carga (0 a 1), e a arma dona disso (`NO_WEAPON_CHOICE` = nada em curso; com outra na mão, não
+   * vale).
+   */
+  readonly burstLeft = new Uint8Array(MAX_ENTITIES);
+  readonly burstNext = new Uint8Array(MAX_ENTITIES);
+  readonly spin = new Float32Array(MAX_ENTITIES);
+  readonly charge = new Float32Array(MAX_ENTITIES);
+  readonly actWeapon = new Uint8Array(MAX_ENTITIES).fill(NO_WEAPON_CHOICE);
+  /**
+   * M14 (C): o último empurrão que o bobo levou (`systems/knockback.ts`): quem, quando e com que arma (a queda e o vazio
+   * logo depois são abate de quem empurrou; passada a janela, zera), se ele está no ar pelo próprio canhão (`PUSH_AIR`), se
+   * o baque na parede ainda vale (1 = não bateu), a altura do último chão que ele pisou (o teto da subida) e a conta dos
+   * empurrões que levou (dá a volta em 256; o amigo do Online sabe por ela que a correção é um empurrão).
+   */
+  readonly pushFrom = new Uint32Array(MAX_ENTITIES);
+  readonly pushTick = new Int32Array(MAX_ENTITIES);
+  readonly pushWeapon = new Uint8Array(MAX_ENTITIES);
+  readonly pushAir = new Uint8Array(MAX_ENTITIES);
+  readonly pushSlam = new Uint8Array(MAX_ENTITIES);
+  readonly pushGroundY = new Float64Array(MAX_ENTITIES);
+  readonly pushSeq = new Uint8Array(MAX_ENTITIES);
+  /**
+   * M14 (C): 1 = o bumerangue do bobo está fora da mão (não há ataque). DERIVADO do pool de projéteis no fim do tick
+   * (`updateWeaponAway`): fora do hash e do snapshot.
+   */
+  readonly weaponAway = new Uint8Array(MAX_ENTITIES);
   /** Vida e spawn. */
   readonly respawnTicks = new Int32Array(MAX_ENTITIES);
   readonly spawnProtectTicks = new Int32Array(MAX_ENTITIES);
@@ -160,6 +189,19 @@ export class SimState {
   readonly projFuseTicks = new Int32Array(MAX_PROJECTILES);
   /** Os campos dos projéteis, na ordem do snapshot e do hash (até `projCount`). */
   readonly projectileFields: readonly StateField[];
+  /**
+   * M14 (C): o chiclete e o bumerangue (`systems/projectile-acts.ts`): o estado (`PROJECTILE_STATE`), o bobo em que o
+   * chiclete está grudado (EntityId) e onde (m, nos eixos do bobo), e quem o bumerangue já acertou nesta passada (um bit
+   * por controlador).
+   */
+  readonly projState = new Uint8Array(MAX_PROJECTILES);
+  readonly projTarget = new Uint32Array(MAX_PROJECTILES);
+  readonly projStick = new Float32Array(MAX_PROJECTILES * 3);
+  readonly projHits = new Uint32Array(MAX_PROJECTILES * PROJ_HIT_WORDS);
+  /** M14 (C): o time de quem lançou, no lançamento (mudou de time, o chiclete e o bumerangue dele somem). */
+  readonly projTeam = new Uint8Array(MAX_PROJECTILES);
+  /** Os campos acima (sempre no snapshot; no hash, só com um deles no pool). */
+  readonly projectileActFields: readonly StateField[];
 
   // --- Pickups (M2, fase 2b): pool fixo da caixinha de munição ---
   /** Maior índice de pickup em uso + 1. */
@@ -193,6 +235,8 @@ export class SimState {
   readonly repairPoints = new Uint8Array(MAX_ENTITIES);
   /** M3 (fase 2b): os pontos de cada bobo no Bobo Zombies. */
   readonly points = new Int32Array(MAX_ENTITIES);
+  /** M14 (G): os abates já feitos no nível da escada do Gun Game (só com mais de 1 por nível). */
+  readonly ladderKills = new Uint8Array(MAX_ENTITIES);
   /**
    * M3 (fase 2c): o bobo caído: ticks até sangrar (ou até levantar sozinho, com `selfUp` 1), o progresso do reviver e
    * quem está levantando.
@@ -223,6 +267,10 @@ export class SimState {
   readonly arcadeFields: readonly StateField[];
   /** M14: as escolhas de secundária e de corpo a corpo (sempre no snapshot; no hash, só com alguma: `anyChoice`). */
   readonly choiceFields: readonly StateField[];
+  /** M14 (C): a rajada, o giro, a carga e o empurrão (sempre no snapshot; no hash, só com algum em curso: `anyAct`). */
+  readonly actFields: readonly StateField[];
+  /** M14 (G): os campos do Gun Game (o nível e os abates nele; só no hash e no snapshot com a escada). */
+  readonly ladderFields: readonly StateField[];
 
   constructor() {
     const f = (name: string, array: StateArray, stride = 1): StateField => ({ name, array, stride });
@@ -291,6 +339,13 @@ export class SimState {
       f('projVelocity', this.projVelocity, 3),
       f('projFuseTicks', this.projFuseTicks),
     ];
+    this.projectileActFields = [
+      f('projState', this.projState),
+      f('projTarget', this.projTarget),
+      f('projStick', this.projStick, 3),
+      f('projHits', this.projHits, PROJ_HIT_WORDS),
+      f('projTeam', this.projTeam),
+    ];
     this.pickupFields = [
       f('pickAlive', this.pickAlive),
       f('pickKind', this.pickKind),
@@ -325,7 +380,49 @@ export class SimState {
       f('slideSpeed', this.slideSpeed),
       f('wallKeys', this.wallKeys, 2),
     ];
+    this.ladderFields = [f('points', this.points), f('ladderKills', this.ladderKills)];
     this.choiceFields = [f('secondaryChoice', this.secondaryChoice), f('meleeChoice', this.meleeChoice)];
+    this.actFields = [
+      f('burstLeft', this.burstLeft),
+      f('burstNext', this.burstNext),
+      f('spin', this.spin),
+      f('charge', this.charge),
+      f('actWeapon', this.actWeapon),
+      f('pushFrom', this.pushFrom),
+      f('pushTick', this.pushTick),
+      f('pushWeapon', this.pushWeapon),
+      f('pushAir', this.pushAir),
+      f('pushSlam', this.pushSlam),
+      f('pushGroundY', this.pushGroundY),
+      f('pushSeq', this.pushSeq),
+    ];
+  }
+
+  /** M14 (C): alguém com uma rajada, um giro, uma carga ou um empurrão em curso? */
+  anyAct(): boolean {
+    for (let e = 0; e < this.count; e++) {
+      if (this.actWeapon[e] !== NO_WEAPON_CHOICE || this.pushFrom[e] !== NULL_ENTITY || this.pushAir[e] !== 0)
+        return true;
+    }
+    return false;
+  }
+
+  /** M14 (C): a rajada, o giro e a carga de `e` acabam (trocou de arma, morreu, caiu). */
+  clearAct(e: number): void {
+    this.burstLeft[e] = 0;
+    this.burstNext[e] = 0;
+    this.spin[e] = 0;
+    this.charge[e] = 0;
+    this.actWeapon[e] = NO_WEAPON_CHOICE;
+  }
+
+  /** M14 (C): esquece o empurrão que `e` levou. */
+  clearPush(e: number): void {
+    this.pushFrom[e] = NULL_ENTITY;
+    this.pushTick[e] = 0;
+    this.pushWeapon[e] = 0;
+    this.pushAir[e] = 0;
+    this.pushSlam[e] = 0;
   }
 
   /** M14: alguém escolheu a secundária ou o corpo a corpo? */
@@ -341,6 +438,10 @@ export class SimState {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       if (this.projAlive[i] === 0) {
         this.projAlive[i] = 1;
+        this.projState[i] = 0;
+        this.projTarget[i] = NULL_ENTITY;
+        this.projStick.fill(0, i * 3, i * 3 + 3);
+        this.projHits.fill(0, i * PROJ_HIT_WORDS, (i + 1) * PROJ_HIT_WORDS);
         if (i + 1 > this.projCount) this.projCount = i + 1;
         return i;
       }
@@ -386,6 +487,8 @@ export class SimState {
     this.staleWeapon[i] = -1;
     this.secondaryChoice[i] = NO_WEAPON_CHOICE;
     this.meleeChoice[i] = NO_WEAPON_CHOICE;
+    this.clearAct(i);
+    this.clearPush(i);
     if (i + 1 > this.count) this.count = i + 1;
     return makeEntityId(i, gen);
   }

@@ -1,6 +1,6 @@
 import { copyInputFrame, createInputFrame, type InputFrame } from '@boboforces/input';
 import { assert, BitReader, BitWriter } from '@boboforces/shared';
-import type { Sim, SimEvent } from '@boboforces/sim';
+import { PREDICT_PUSH, type Sim, type SimEvent } from '@boboforces/sim';
 import { EventQueue } from './events.ts';
 import { applyFrame, createRemoteState, type NetFrame } from './frame.ts';
 import { ownerMatches, type NetMatchDriver } from './host.ts';
@@ -76,6 +76,8 @@ export interface ClientNetStats {
   teleports: number;
   errorMaxM: number;
   mispredicts: number;
+  /** M14 (C): os empurrões que chegaram (fora da soma, dos `teleports` e dos `mispredicts`). */
+  pushes: number;
   /**
    * M13 (Q2): o ping (ms): da entrada saindo daqui até o snapshot que diz que o host a usou (o `inputSeq` devolvido),
    * suavizado (`PING_SMOOTH`); -1 até a 1ª medida. É o atraso que o jogador sente (ida e volta, a fila de entradas do
@@ -140,6 +142,13 @@ const REPLAY = 64;
  * comum fica abaixo de 10 cm, medido no M5). Acima de `snapM` (respawn, desentalar) é teleporte: salta tudo.
  */
 export const RECONCILE_SMOOTH = { tauS: 0.1, maxM: 0.15, snapM: 1, restM: 1e-4 } as const;
+/**
+ * M14 (C): o empurrão (o canhão de ar, a marreta) o amigo não prevê: ele aparece quando o snapshot chega, uma ida e volta
+ * depois, já com o boneco a uns 2 m de onde estava. O host avisa (a conta dos empurrões no estado do dono, `PREDICT_PUSH`),
+ * e a correção daquele snapshot, até `maxM`, desliza inteira (no mesmo `tauS`): o voo começa rápido em vez de saltar de um
+ * quadro para o outro. O erro comum da predição (a escada, a perda, morrer correndo) segue a regra de sempre.
+ */
+export const PUSH_SMOOTH = { maxM: 4 } as const;
 
 /**
  * O driver do cliente (M5): manda a entrada de cada tick (com as 3 anteriores). O próprio boneco é previsto com o
@@ -178,6 +187,7 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
     teleports: 0,
     errorMaxM: 0,
     mispredicts: 0,
+    pushes: 0,
     pingMs: -1,
   };
   const dt = 1 / sim.hz;
@@ -201,6 +211,8 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
   let pingSeq = -1;
   /** Onde o próprio boneco ficou depois de cada entrada (a medida do erro da predição). */
   const predicted = new Float64Array(REPLAY * 3);
+  /** M14 (C): a conta dos empurrões do último snapshot conferido (-1 = nenhum ainda). */
+  let pushSeq = -1;
   const ownView = new OwnView();
   let own = -1;
   let reconciledTick = -1;
@@ -288,9 +300,7 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
 
   const notePredicted = (k: number): void => {
     const p = sim.view().position;
-    predicted[k * 3] = p[own * 3]!;
-    predicted[k * 3 + 1] = p[own * 3 + 1]!;
-    predicted[k * 3 + 2] = p[own * 3 + 2]!;
+    for (let a = 0; a < 3; a++) predicted[k * 3 + a] = p[own * 3 + a]!;
   };
 
   /** Fase 2b: o próprio boneco volta ao estado do host e refaz as entradas que o host ainda não tinha usado. */
@@ -304,13 +314,20 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
     own = newest.privEntity;
     const used = assembler.newestInputSeq;
     const ku = used & (REPLAY - 1);
+    const seqNow = newest.priv[PREDICT_PUSH]! >> 2;
+    let pushed = sameOwn && pushSeq >= 0 && seqNow !== pushSeq;
+    pushSeq = seqNow;
     if (used >= 0 && inputSeqs[ku] === used) {
       const err = Math.hypot(
         predicted[ku * 3]! - newest.priv[0]!,
         predicted[ku * 3 + 1]! - newest.priv[1]!,
         predicted[ku * 3 + 2]! - newest.priv[2]!,
       );
-      if (err > 1) {
+      // Longe demais para um empurrão: renasceu ou mudou de lugar no meio.
+      if (err > PUSH_SMOOTH.maxM) pushed = false;
+      if (pushed) {
+        stats.pushes++;
+      } else if (err > 1) {
         stats.teleports++;
       } else {
         stats.errorSumM += err;
@@ -334,19 +351,24 @@ export function createClientDriver(config: ClientDriverConfig): ClientDriver {
     patchOwn(newest, sim.view(), own);
     reconciledTick = newest.tick;
     stats.reconciles++;
-    // A diferença vira deslocamento de render (que some em τ); teleporte (> `snapM`) salta.
+    // A diferença vira deslocamento de render (que some em τ); teleporte (> `snapM`) salta. O que ainda desliza de um
+    // empurrão continua: o teto nunca fica abaixo do que já se via.
+    const max = pushed
+      ? PUSH_SMOOTH.maxM
+      : Math.max(RECONCILE_SMOOTH.maxM, Math.hypot(ownOffset[0]!, ownOffset[1]!, ownOffset[2]!));
     if (!sameOwn) {
       ownOffset.fill(0);
       return;
     }
+    const jump = Math.hypot(ox - p[own * 3]!, oy - p[own * 3 + 1]!, oz - p[own * 3 + 2]!);
     const dx = ownOffset[0]! + ox - p[own * 3]!;
     const dy = ownOffset[1]! + oy - p[own * 3 + 1]!;
     const dz = ownOffset[2]! + oz - p[own * 3 + 2]!;
     const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (len > RECONCILE_SMOOTH.snapM) ownOffset.fill(0);
+    if (jump > (pushed ? PUSH_SMOOTH.maxM : RECONCILE_SMOOTH.snapM)) ownOffset.fill(0);
     else {
-      // Até `maxM` desliza; o resto salta agora.
-      const k = len > RECONCILE_SMOOTH.maxM ? RECONCILE_SMOOTH.maxM / len : 1;
+      // Até `max` desliza; o resto salta agora.
+      const k = len > max ? max / len : 1;
       ownOffset[0] = dx * k;
       ownOffset[1] = dy * k;
       ownOffset[2] = dz * k;

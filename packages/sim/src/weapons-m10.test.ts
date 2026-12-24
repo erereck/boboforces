@@ -251,7 +251,8 @@ describe('M10: onde as armas novas entram', () => {
     expect(Array.from(sim.view().loadout.slice(k, k + WEAPON_SLOT_COUNT))).toEqual([
       WEAPON_CODE.dmr,
       WEAPON_NONE,
-      WEAPON_NONE,
+      // M14 (G): a faca sempre à mão.
+      WEAPON_CODE.knife,
       WEAPON_NONE,
     ]);
   });

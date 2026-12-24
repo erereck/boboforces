@@ -35,6 +35,7 @@ import {
 } from '@boboforces/sim';
 import { CELLS_PER_METER, isCellSolid } from '@boboforces/world';
 import {
+  AI_GUN_GAME,
   AI_KNIFE,
   AI_LOD,
   AI_ORDERS,
@@ -57,6 +58,7 @@ import {
 } from './config.ts';
 import type { AiContext } from './context.ts';
 import { GroupState } from './group.ts';
+import { chooseLadderSlot, ladderPrey, ladderSlot } from './gun-game.ts';
 import { coverThreat, dropOrder, ORDER_GOAL, orderGoal, orderOwnerAlive, type OrderPoint } from './orders.ts';
 import { STRIKE_ACT, strikeBuy, strikeGoal, strikeObjective, strikeWander } from './strike.ts';
 import {
@@ -125,6 +127,7 @@ import {
   targetAimPoint,
 } from './senses.ts';
 import { aimErrorScale, burstAllows, burstLength, stepAimError, trackTarget } from './aim-feel.ts';
+import { canThrowBack, hasTriggerAct, holdTrigger, triggerAct } from './weapon-acts.ts';
 
 /**
  * Soldado N0 do M1 (gameplay.md §6.3 "Zumbi": vai pela rota e atira quando vê; ignora cobertura). Três camadas
@@ -569,6 +572,10 @@ export class SoldierBrain {
   /** M2: slot pedido no `InputFrame.weapon` (0 primária, 1 pistola, 2 faca) e o gatilho do tick anterior. */
   wantSlot = 0;
   fireHeld = false;
+  /** M14 (C): neste tick a arma de carga atira (o `triggerAct` do combate decidiu soltar). */
+  releaseCharge = false;
+  /** M14 (C): o gatilho da arma de carga ou de giro saiu apertado no tick passado (depois de tudo). */
+  actHeld = false;
   /** M12 (fase 7b): a vaga de quem segue um líder (o Vem comigo, o Me cobre, o Suporte; `group.ts`). */
   readonly group = new GroupState();
 
@@ -637,6 +644,8 @@ export class SoldierBrain {
     this.burstPauseUntil = 0;
     this.hasLastKnown = false;
     this.fireHeld = false;
+    this.releaseCharge = false;
+    this.actHeld = false;
   }
 
   /**
@@ -911,6 +920,8 @@ function pickWanderGoal(c: AiContext, b: SoldierBrain, x: number, y: number, z: 
     if (c.royaleMode && e >= 0 && pickRoyaleGoal(c, b, e, from)) return;
     // M9 (fase 2): na eliminação do Sandbox, caçar o inimigo vivo mais perto.
     if (c.sandboxHunt && e >= 0 && pickHuntGoal(c, b, e, x, z, from)) return;
+    // M14 (G): no Gun Game, às vezes o passeio vai atrás de quem está no último degrau.
+    if (view.ladder !== null && e >= 0 && pickLadderGoal(c, b, e, from)) return;
     // M2 (fase 3f): o N4 às vezes vai caçar onde os humanos ficam (a célula mais quente).
     if (board !== null && b.intelligence.learn && b.rng.chance(AI_TEAM.huntChance)) {
       const cell = board.hottest(team, x, z, AI_TEAM.huntMinM, AI_TEAM.huntMaxM, AI_TEAM.minHeat);
@@ -1279,6 +1290,24 @@ function pickHuntGoal(c: AiContext, b: SoldierBrain, e: number, x: number, z: nu
   return true;
 }
 
+/** M14 (G): o passeio atrás de quem está no último degrau do Gun Game (`ladderPrey`), num ponto perto dele. */
+function pickLadderGoal(c: AiContext, b: SoldierBrain, e: number, from: number): boolean {
+  const prey = ladderPrey(c, b, e);
+  if (prey < 0) return false;
+  const view = c.view!;
+  const nav = view.nav!;
+  const r = AI_GUN_GAME.huntSpreadM;
+  const n = nav.nearestNode(
+    view.position[prey * 3]! + b.rng.range(-r, r),
+    view.position[prey * 3 + 1]!,
+    view.position[prey * 3 + 2]! + b.rng.range(-r, r),
+  );
+  if (n < 0 || (from >= 0 && nav.component[n] !== nav.component[from])) return false;
+  nav.nodePosition(n, nodePos, 0);
+  setWanderGoal(c, b, e);
+  return true;
+}
+
 /** M7 (fase 3): rascunho do ponto de passeio do BoboStrike (x, y, z e o raio). */
 const strikeSpot = new Float64Array(4);
 
@@ -1392,7 +1421,8 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
   const estVz = b.estVz;
 
   // M2: slot pela distância e pela munição; a decisão de tiro vale para a arma NA MÃO (a troca leva 0,4 s).
-  chooseSlot(view, b, e, dist);
+  if (view.ladder !== null) chooseLadderSlot(view, b, e, dist);
+  else chooseSlot(view, b, e, dist);
   const held = weaponDef(view.weapon[e]!);
   const use: AiWeaponUse = aiWeaponUse(held);
   // M10 (fase 7): a besta e o lança-granadas sobem a mira pelo arco do projétil (a conta da granada, `throwPitch`).
@@ -1434,7 +1464,8 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
   let buttons = 0;
 
   // M12 (fase 7a): conta os tiros da rajada em todo tick de combate (o gatilho pode estar solto agora).
-  const burstOk = burstAllows(view, b, e, held, dist, tick, t);
+  // M14 (C): a giratória não solta o gatilho entre rajadas (perderia o giro).
+  const burstOk = (held !== null && held.spinUpS > 0) || burstAllows(view, b, e, held, dist, tick, t);
   if (ready) {
     // M12 (fase 7a): o erro deriva (Ornstein-Uhlenbeck, passo de 0,1 s) e fecha com a aquisição.
     stepAimError(b, tick, t);
@@ -1447,7 +1478,12 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
     b.aimPitch = clamp(moveToward(b.aimPitch, goalPitch, b.turnStep), -HALF_PI, HALF_PI);
     const remaining = Math.max(Math.abs(angleDelta(b.aimYaw, goalYaw)), Math.abs(goalPitch - b.aimPitch));
     const tolerance = FIRE_TOLERANCE + Math.atan(0.25 / Math.max(dist, 1));
-    if (remaining <= tolerance && burstOk && canFire(view, b, e, held, use, dist)) buttons |= BUTTON.fire;
+    let fire = remaining <= tolerance && burstOk && canFire(view, b, e, held, use, dist);
+    if (held !== null && hasTriggerAct(held)) {
+      fire = triggerAct(view, e, held, fire, remaining, tolerance);
+      b.releaseCharge = !fire;
+    }
+    if (fire) buttons |= BUTTON.fire;
     if (dist > use.adsMinM) buttons |= BUTTON.ads;
   } else {
     // M12 (fase 7a): durante a reação o bot ainda não "notou": gira devagar para o alvo, sem ADS (e, abaixo, sem andar).
@@ -1456,7 +1492,8 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
     b.aimPitch = clamp(moveToward(b.aimPitch, goalPitch, step), -HALF_PI, HALF_PI);
   }
   // Semiautomática: solta o gatilho um tick entre dois tiros (a sim só atira na borda).
-  if (held !== null && !held.automatic && (buttons & BUTTON.fire) !== 0 && b.fireHeld) buttons &= ~BUTTON.fire;
+  if (held !== null && !held.automatic && held.chargeS === 0 && (buttons & BUTTON.fire) !== 0 && b.fireHeld)
+    buttons &= ~BUTTON.fire;
   b.fireHeld = (buttons & BUTTON.fire) !== 0;
 
   local.x = 0;
@@ -1583,14 +1620,18 @@ function canFire(
   dist: number,
 ): boolean {
   if (held === null) return false;
+  if (held.returns) return canThrowBack(view, e, held, dist);
   if (held.fire === WEAPON_FIRE.melee) return dist <= held.meleeRangeM;
   if (held.clipSize > 0 && heldClip(view, e) === 0) return false;
   // M2 (fase 4e): sem ADS na partida, a sniper atira sem esperar a mira cheia.
   if (use.needFullAds && view.mods.ads && view.adsAmount[e]! < 0.95) return false;
   if (use.pistolBelowM > 0 && dist < use.pistolBelowM) {
+    // M14 (G): no Gun Game a mão já é a escolha (a faca só quando vale): a sniper de perto atira.
     const other = use.splash
       ? b.personality.preset !== 'kamikaze'
-      : !slotEmpty(view, e, WEAPON_SLOT.secondary) || hasSlotWeapon(view, e, WEAPON_SLOT.melee);
+      : view.ladder !== null
+        ? false
+        : !slotEmpty(view, e, WEAPON_SLOT.secondary) || hasSlotWeapon(view, e, WEAPON_SLOT.melee);
     if (other) return false;
   }
   return true;
@@ -2292,6 +2333,7 @@ export function thinkSoldier(c: AiContext, b: SoldierBrain, f: InputFrame, t: So
   if (b.wasTargetVisible && !b.targetVisible) onTargetLost(c, b, e, t);
   b.wasTargetVisible = b.targetVisible;
   let buttons: number;
+  b.releaseCharge = false;
   updateCover(view, b, e, tick, t);
   const closeFight = b.targetVisible && b.target >= 0 && targetDistance(view, e, b.target) < AI_COVER.fightBelowM;
   // M3 (fase 3a): no Bobo Zombies, o colega caído mais perto (sem zumbi colado: aí atira primeiro).
@@ -2538,7 +2580,16 @@ export function thinkSoldier(c: AiContext, b: SoldierBrain, f: InputFrame, t: So
   } else {
     b.jumpHeld = false;
   }
+  // M14 (C): a carga e o giro valem em qualquer caminho acima (soltar o gatilho da Kettle é atirar).
+  const inHand = weaponDef(view.weapon[e]!);
+  if (inHand !== null && hasTriggerAct(inHand)) {
+    const unseenS = b.targetVisible && b.target >= 0 ? 0 : (tick - b.lastSeenTick) / t.hz;
+    buttons = holdTrigger(view, e, inHand, buttons, b.releaseCharge, unseenS, b.actHeld);
+    b.actHeld = (buttons & BUTTON.fire) !== 0;
+  } else b.actHeld = false;
   f.buttons = buttons;
+  // M14 (G): no Gun Game, sem alvo à vista a mão volta à arma do nível (a faca da facada não fica nela).
+  if (view.ladder !== null && (b.target < 0 || !b.targetVisible)) b.wantSlot = ladderSlot(view, e);
   f.weapon = b.wantSlot;
   // M7 (fase 3): a compra do BoboStrike (uma por tick, só na compra).
   f.primary = c.strikeMode ? strikeBuy(c, e) : 0;

@@ -15,12 +15,16 @@ import {
 } from '../config/weapons.ts';
 import { AMMO_RULE, canHurt, hostile, isBody, PART_TORSO, type SimContext } from '../context.ts';
 import { partDamage } from './part-damage.ts';
-import { BOT_CONTROLLER_BASE, secondsToTicks } from '../constants.ts';
+import { BOT_CONTROLLER_BASE, MAX_CONTROLLERS_WITH_ZOMBIES, secondsToTicks } from '../constants.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { aimPointWorldWith, figurePostureOf, simEyeHeight, weaponGrip, type AimPoint } from '../hitbox.ts';
 import { isLivePhase } from '../view.ts';
 import { explode, launchProjectile, rocketFuseTicks } from './projectiles.ts';
 import { MOD, modOn } from './chaos.ts';
+import { clearHand } from './hand.ts';
+import { clearLine, pushCone, pushSelf, pushTarget } from './knockback.ts';
+import { boomerangOut, throwBoomerang } from './projectile-acts.ts';
+import { actTrigger, cancelsCharge, dropStaleAct, hasAct, idleAct, shotIntervalS } from './weapon-acts.ts';
 
 /**
  * Passo 3: armas (tecnico.md §7.2; M2 fase 1: as 8 armas). Troca de slot, ADS com tempo de entrada, recarga (pente
@@ -54,6 +58,8 @@ const RECOIL_PATTERN_STEP = 0.9;
 const KNIFE_HALF_ANGLE_COS = Math.cos(50 * DEG_TO_RAD);
 const KNIFE_MAX_DY = 1.0;
 const BACKSTAB_COS = 0.5;
+/** M14 (C): a altura (m) da linha livre do golpe da marreta. */
+const SWING_SIGHT_Y = 1.1;
 /** Granada: a mira sobe isto (rad) no arremesso, e a velocidade de quem joga entra por esta fração. */
 const THROW_LIFT = GRENADE_THROW.lift;
 const THROW_INHERIT = GRENADE_THROW.inherit;
@@ -110,12 +116,12 @@ export function weaponSystem(ctx: SimContext): void {
       s.slot[e] = want;
       s.weapon[e] = s.loadout[base + want]!;
       s.switchTicks[e] = switchTicks;
-      s.reloadTicks[e] = 0;
-      s.burstShots[e] = 0;
-      s.adsAmount[e] = 0;
+      clearHand(ctx, e);
       // RF (revisão): forçada = a sim escolheu outro slot que não o pedido (a última granada saiu da mão).
       ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'switch', want !== s.inWeapon[e]);
     }
+    // M14 (C): a rajada, o giro e a carga são da arma que os começou (e há trocas sem o `clearHand`: a compra, a tinta).
+    dropStaleAct(s, e);
     if (s.switchTicks[e]! > 0) s.switchTicks[e]!--;
     // M2 (fase 3b): munição infinita (regra do bot): pente ou reserva voltam ao cheio a cada tick.
     // M6 (fase 4): o modificador "munição infinita sem recarga" vale como pente infinito nas armas de tiro (a granada e
@@ -186,6 +192,7 @@ export function weaponSystem(ctx: SimContext): void {
     }
     // Cozinhando no arremesso rápido, a arma da mão não atira nem recarrega.
     if (s.quickNade[e] === 1) {
+      idleAct(ctx, e, weaponDef(s.weapon[e]!));
       s.flags[e] = fl;
       continue;
     }
@@ -222,7 +229,10 @@ export function weaponSystem(ctx: SimContext): void {
       (s.slotReserve[k]! > 0 || def.heatPerShot > 0) &&
       // M6 (fase 3): a de calor não recarrega no botão (o pente é o calor: esfria sozinha; só o zero trava).
       (s.slotClip[k] === 0 ||
-        ((pressed & BUTTON.reload) !== 0 && s.slotClip[k]! < def.clipSize && def.heatPerShot === 0))
+        ((pressed & BUTTON.reload) !== 0 &&
+          s.slotClip[k]! < def.clipSize &&
+          def.heatPerShot === 0 &&
+          !cancelsCharge(s, e, def, btn)))
     ) {
       s.reloadTicks[e] = Math.max(
         1,
@@ -284,10 +294,23 @@ export function weaponSystem(ctx: SimContext): void {
       }
     }
 
-    // Gatilho.
-    if (trigger && ready && def.fire !== WEAPON_FIRE.thrown) {
+    // Gatilho. M14 (C): a rajada, o giro e a carga decidem quando o tiro sai (`weapon-acts.ts`).
+    let pull = trigger && ready;
+    let power = 1;
+    if (hasAct(def)) {
+      const free = playing && s.reloadTicks[e] === 0 && s.switchTicks[e] === 0;
+      power = actTrigger(ctx, e, def, btn, pressed, (fl & F.ads) !== 0, s.slotClip[k]!, free, ready);
+      pull = power > 0;
+    }
+    if (pull && def.fire !== WEAPON_FIRE.thrown) {
       let fired = false;
-      if (def.fire === WEAPON_FIRE.melee) {
+      if (def.returns) {
+        // M14 (C): o bumerangue: o ataque é o arremesso, e com ele fora da mão não há nenhum.
+        if (!boomerangOut(s, s.idOf(e))) {
+          throwHeld(ctx, e, def, fl);
+          fired = true;
+        }
+      } else if (def.fire === WEAPON_FIRE.melee) {
         swingKnife(ctx, e, def);
         fired = true;
       } else if (
@@ -304,7 +327,7 @@ export function weaponSystem(ctx: SimContext): void {
           else {
             // M5 (fase 2d): o tiro de um jogador remoto testa os alvos onde ele os via.
             ctx.rewind?.select(s, e, ctx.tick);
-            fireHitscan(ctx, e, k, def, fl);
+            fireHitscan(ctx, e, k, def, fl, power);
             if (ctx.rewind !== null) ctx.rewind.active = 0;
           }
           fired = true;
@@ -465,24 +488,8 @@ function castRay(ctx: SimContext, e: number, ox: number, oy: number, oz: number,
   let bestBone: FigurePart = FIGURE_BONE.torso;
   for (let j = 0; j < s.count; j++) {
     if (s.alive[j] === 0 || !isBody(s.kind[j]!) || !canHurt(ctx, e, j)) continue;
-    const fj = s.flags[j]!;
-    if ((fj & F.dead) !== 0) continue;
-    // M5 (fase 2d): voltando no tempo, cada alvo é testado onde estava (postura daquele tick; o cache das caixas
-    // usa o tick antigo como chave). M9: no tamanho daquele tick (o Mini e o gigante, apertado ou não; `RewindState`).
-    const rw = ctx.rewind;
-    if (rw !== null && rw.active > 0) {
-      if (!rw.has(j)) continue;
-      rw.swapIn(s, j);
-      const old = figurePostureOf(rw.flagsOf(j), weaponGrip(s.weapon[j]!), s.kind[j]!);
-      const hitOld = figures.testEntity(s, j, old, rw.tick);
-      rw.swapOut(s, j);
-      if (hitOld >= 0) {
-        best = j;
-        bestBone = hitOld as FigurePart;
-      }
-      continue;
-    }
-    const bone = figures.testEntity(s, j, figurePostureOf(fj, weaponGrip(s.weapon[j]!), s.kind[j]!), ctx.tick);
+    if ((s.flags[j]! & F.dead) !== 0) continue;
+    const bone = testBody(ctx, j);
     if (bone >= 0) {
       best = j;
       bestBone = bone as FigurePart;
@@ -491,6 +498,25 @@ function castRay(ctx: SimContext, e: number, ox: number, oy: number, oz: number,
   castT = best >= 0 ? figures.bestT() : wallT;
   castBone = bestBone;
   return best;
+}
+
+/**
+ * O raio do `beginRay` contra o corpo `j`: o osso, ou -1. M5 (fase 2d): voltando no tempo, o alvo é testado onde estava
+ * (a postura daquele tick; o cache das caixas usa o tick antigo como chave). M9: no tamanho daquele tick (o Mini e o
+ * gigante, apertado ou não; `RewindState`).
+ */
+function testBody(ctx: SimContext, j: number): number {
+  const s = ctx.s;
+  const grip = weaponGrip(s.weapon[j]!);
+  const rw = ctx.rewind;
+  if (rw !== null && rw.active > 0) {
+    if (!rw.has(j)) return -1;
+    rw.swapIn(s, j);
+    const hit = ctx.figures.testEntity(s, j, figurePostureOf(rw.flagsOf(j), grip, s.kind[j]!), rw.tick);
+    rw.swapOut(s, j);
+    return hit;
+  }
+  return ctx.figures.testEntity(s, j, figurePostureOf(s.flags[j]!, grip, s.kind[j]!), ctx.tick);
 }
 
 function emitImpact(ctx: SimContext): void {
@@ -511,96 +537,155 @@ function emitImpact(ctx: SimContext): void {
   );
 }
 
-/** M9 (fase 1): o Ricochete: a bala recomeça a isto (m) da face, pela normal (o raio novo não nasce dentro dela). */
+/** M9 (fase 1): o quique: a bala recomeça a isto (m) da face, pela normal (o raio novo não nasce dentro dela). */
 const RICOCHET_LIFT_M = 0.05;
 /**
  * Saídas do `castShot`: a distância do 1º trecho (o `distance` do `shot`), a distância total até o alvo (o dano cai
- * com ela) e o ponto e a direção do acerto.
+ * com ela), o quanto os quiques multiplicam o dano, e o ponto e a direção do acerto.
  */
 let shotFirstT = 0;
 let shotTotalT = 0;
+let shotMul = 1;
 const shotPoint = new Float64Array(3);
 const shotDir = new Float64Array(3);
 
+/** Quantas vezes a bala de `def` quica no cenário: a da arma (M14) ou a do Ricochete (M9), a maior; nunca a soma. */
+function bouncesOf(ctx: SimContext, def: WeaponDef): number {
+  return modOn(ctx, MOD.ricochet) ? Math.max(1, def.bounces) : def.bounces;
+}
+
 /**
  * Um raio de bala ou de chumbo em `dir` a partir de (ox, oy, oz) até `range` (`castRay`; o `impact` do cenário sai
- * aqui). M9 (fase 1): com o Ricochete, uma volta no cenário: bateu numa face (normal não nula; o raio que começa
- * dentro do bloco não quica), a direção reflete (r = d − 2(d·n)n), o raio recomeça `RICOCHET_LIFT_M` fora da face com
- * o resto do alcance (as hitboxes valem, a volta no tempo também, e quem atirou continua fora) e sai o `ricochet`.
+ * aqui). M9 (fase 1) e M14 (C): com quiques (`bouncesOf`), a cada face (normal não nula; o raio que começa dentro do bloco
+ * não quica) a direção reflete (r = d − 2(d·n)n), o raio recomeça `RICOCHET_LIFT_M` fora dela com o resto do alcance (as
+ * hitboxes valem, a volta no tempo também, e quem atirou continua fora) e sai um `ricochet` por trecho; o dano sobe
+ * `bounceDamageMul` por quique. Com `pierce`, cada trecho entra na lista do `castPierce` e o raio só para no bloco.
  * Devolve o alvo (ou -1), com o osso em `castBone`. Sem sorteio: o RNG das armas não muda.
  */
 function castShot(
   ctx: SimContext,
   e: number,
   shooter: number,
-  code: number,
+  def: WeaponDef,
   ox: number,
   oy: number,
   oz: number,
   range: number,
 ): number {
+  const dx0 = dir[0]!;
+  const dy0 = dir[1]!;
+  const dz0 = dir[2]!;
+  const bounces = bouncesOf(ctx, def);
+  let x = ox;
+  let y = oy;
+  let z = oz;
+  let left = range;
+  let target = -1;
+  shotTotalT = 0;
+  shotMul = 1;
+  pierced = 0;
+  for (let n = 0; ; n++) {
+    const dx = dir[0]!;
+    const dy = dir[1]!;
+    const dz = dir[2]!;
+    if (def.pierce) castPierce(ctx, e, x, y, z, left);
+    else target = castRay(ctx, e, x, y, z, left);
+    const t = castT;
+    shotTotalT += t;
+    if (n === 0) shotFirstT = t;
+    else ctx.events.ricochet(ctx.tick, shooter, def.code, x, y, z, dx, dy, dz, t);
+    if (target >= 0) {
+      shotPoint[0] = x + dx * t;
+      shotPoint[1] = y + dy * t;
+      shotPoint[2] = z + dz * t;
+      shotDir[0] = dx;
+      shotDir[1] = dy;
+      shotDir[2] = dz;
+      break;
+    }
+    if (!rayHit.hit) break;
+    // A parede de depois de um quique que começa dentro de um canto não marca nada.
+    if (n === 0 || rayHit.distance > 0) emitImpact(ctx);
+    const nx = rayHit.normalX;
+    const ny = rayHit.normalY;
+    const nz = rayHit.normalZ;
+    if (n >= bounces || (nx === 0 && ny === 0 && nz === 0)) break;
+    const dn = 2 * (dx * nx + dy * ny + dz * nz);
+    x = rayHit.x + nx * RICOCHET_LIFT_M;
+    y = rayHit.y + ny * RICOCHET_LIFT_M;
+    z = rayHit.z + nz * RICOCHET_LIFT_M;
+    dir[0] = dx - dn * nx;
+    dir[1] = dy - dn * ny;
+    dir[2] = dz - dn * nz;
+    left = Math.max(0, left - t);
+    shotMul *= def.bounceDamageMul;
+  }
+  dir[0] = dx0;
+  dir[1] = dy0;
+  dir[2] = dz0;
+  return target;
+}
+
+/** M14 (C): os corpos que a bala que atravessa pegou neste tiro, na ordem do caminho (um item por corpo). */
+let pierced = 0;
+const pierceTarget = new Int32Array(MAX_CONTROLLERS_WITH_ZOMBIES);
+const pierceBone = new Uint8Array(MAX_CONTROLLERS_WITH_ZOMBIES);
+/** Distância do caminho, o multiplicador dos quiques, e o ponto e a direção (3 + 3) de cada um. */
+const pierceT = new Float64Array(MAX_CONTROLLERS_WITH_ZOMBIES);
+const pierceMul = new Float64Array(MAX_CONTROLLERS_WITH_ZOMBIES);
+const pierceHit = new Float64Array(MAX_CONTROLLERS_WITH_ZOMBIES * 6);
+
+/** Um trecho da bala que atravessa: até o bloco, junta todo corpo que o raio cruza e que ainda não está na lista. */
+function castPierce(ctx: SimContext, e: number, ox: number, oy: number, oz: number, range: number): void {
+  const s = ctx.s;
   const dx = dir[0]!;
   const dy = dir[1]!;
   const dz = dir[2]!;
-  const target = castRay(ctx, e, ox, oy, oz, range);
-  const t = castT;
-  shotFirstT = t;
-  shotTotalT = t;
-  if (target >= 0) {
-    shotPoint[0] = ox + dx * t;
-    shotPoint[1] = oy + dy * t;
-    shotPoint[2] = oz + dz * t;
-    shotDir[0] = dx;
-    shotDir[1] = dy;
-    shotDir[2] = dz;
-    return target;
+  raycastGrid(ctx.grid, ctx.blocks, ox, oy, oz, dx, dy, dz, range, BLOCK_FLAG.blocksBullets, rayHit, ctx.colliders);
+  const wallT = rayHit.hit ? rayHit.distance : range;
+  const first = pierced;
+  for (let j = 0; j < s.count; j++) {
+    if (s.alive[j] === 0 || !isBody(s.kind[j]!) || (s.flags[j]! & F.dead) !== 0 || !canHurt(ctx, e, j)) continue;
+    let seen = pierced >= pierceTarget.length;
+    for (let q = 0; q < first; q++) if (pierceTarget[q] === j) seen = true;
+    if (seen) continue;
+    // Um raio por corpo: a melhor entrada de um não pode esconder o de trás.
+    ctx.figures.beginRay(ox, oy, oz, dx, dy, dz, wallT);
+    const bone = testBody(ctx, j);
+    if (bone < 0) continue;
+    const t = ctx.figures.bestT();
+    // Na ordem do caminho (poucos corpos por raio: inserção).
+    let q = pierced++;
+    for (; q > first && pierceT[q - 1]! > shotTotalT + t; q--) {
+      pierceTarget[q] = pierceTarget[q - 1]!;
+      pierceBone[q] = pierceBone[q - 1]!;
+      pierceT[q] = pierceT[q - 1]!;
+      pierceMul[q] = pierceMul[q - 1]!;
+      pierceHit.copyWithin(q * 6, (q - 1) * 6, q * 6);
+    }
+    pierceTarget[q] = j;
+    pierceBone[q] = bone;
+    pierceT[q] = shotTotalT + t;
+    pierceMul[q] = shotMul;
+    pierceHit[q * 6] = ox + dx * t;
+    pierceHit[q * 6 + 1] = oy + dy * t;
+    pierceHit[q * 6 + 2] = oz + dz * t;
+    pierceHit[q * 6 + 3] = dx;
+    pierceHit[q * 6 + 4] = dy;
+    pierceHit[q * 6 + 5] = dz;
   }
-  if (!rayHit.hit) return -1;
-  emitImpact(ctx);
-  const nx = rayHit.normalX;
-  const ny = rayHit.normalY;
-  const nz = rayHit.normalZ;
-  if (!modOn(ctx, MOD.ricochet) || (nx === 0 && ny === 0 && nz === 0)) return -1;
-  const dn = 2 * (dx * nx + dy * ny + dz * nz);
-  const rx = dx - dn * nx;
-  const ry = dy - dn * ny;
-  const rz = dz - dn * nz;
-  const bx = rayHit.x + nx * RICOCHET_LIFT_M;
-  const by = rayHit.y + ny * RICOCHET_LIFT_M;
-  const bz = rayHit.z + nz * RICOCHET_LIFT_M;
-  dir[0] = rx;
-  dir[1] = ry;
-  dir[2] = rz;
-  const bounced = castRay(ctx, e, bx, by, bz, Math.max(0, range - t));
-  dir[0] = dx;
-  dir[1] = dy;
-  dir[2] = dz;
-  const t2 = castT;
-  shotTotalT = t + t2;
-  ctx.events.ricochet(ctx.tick, shooter, code, bx, by, bz, rx, ry, rz, t2);
-  if (bounced >= 0) {
-    shotPoint[0] = bx + rx * t2;
-    shotPoint[1] = by + ry * t2;
-    shotPoint[2] = bz + rz * t2;
-    shotDir[0] = rx;
-    shotDir[1] = ry;
-    shotDir[2] = rz;
-    return bounced;
-  }
-  // A 2ª parede (a que começa dentro de um canto não marca nada).
-  if (rayHit.hit && rayHit.distance > 0) emitImpact(ctx);
-  return -1;
+  castT = wallT;
 }
 
 /** Dano de 1 raio (ou chumbo): `partDamage` (M10: em módulo próprio, o virote da besta usa o mesmo). */
 const rayDamage = partDamage;
 
-/** Bala ou chumbos: gasta 1 do pente, carrega a cadência e o recuo, e lança o(s) raio(s). */
-function fireHitscan(ctx: SimContext, e: number, k: number, def: WeaponDef, fl: number): void {
+/** Bala ou chumbos: gasta 1 do pente, carrega a cadência e o recuo, e lança o(s) raio(s). `power` = a carga (M14). */
+function fireHitscan(ctx: SimContext, e: number, k: number, def: WeaponDef, fl: number, power: number): void {
   const s = ctx.s;
   s.slotClip[k] = s.slotClip[k]! - 1;
   // Carrega o resto do tick (no máximo 1 tick, para cadência acima do tick não acumular dívida).
-  s.fireCooldownS[e] = Math.max(s.fireCooldownS[e]!, -ctx.dt) + 60 / def.rpm;
+  s.fireCooldownS[e] = Math.max(s.fireCooldownS[e]!, -ctx.dt) + shotIntervalS(s, e, def);
   s.lastShotTick[e] = ctx.tick;
 
   const i3 = e * 3;
@@ -622,12 +707,29 @@ function fireHitscan(ctx: SimContext, e: number, k: number, def: WeaponDef, fl: 
   const code = s.weapon[e]!;
 
   if (def.fire === WEAPON_FIRE.bullet) {
-    const target = castShot(ctx, e, shooter, code, ox, oy, oz, def.rangeM);
+    const target = castShot(ctx, e, shooter, def, ox, oy, oz, def.rangeM);
+    for (let q = 0; q < pierced; q++) {
+      const j = pierceTarget[q]!;
+      const bone = pierceBone[q]! as FigurePart;
+      const h = q * 6;
+      const i = ctx.damage.push(
+        j,
+        shooter,
+        rayDamage(ctx, def, pierceT[q]!, bone, j) * pierceMul[q]! * power,
+        FIGURE_PART_CATEGORY[bone]!,
+        bone,
+        code,
+        pierceHit[h]!,
+        pierceHit[h + 1]!,
+        pierceHit[h + 2]!,
+      );
+      ctx.damage.setDirection(i, pierceHit[h + 3]!, pierceHit[h + 4]!, pierceHit[h + 5]!, def.killForce);
+    }
     if (target >= 0) {
       const i = ctx.damage.push(
         target,
         shooter,
-        rayDamage(ctx, def, shotTotalT, castBone, target),
+        rayDamage(ctx, def, shotTotalT, castBone, target) * shotMul * power,
         FIGURE_PART_CATEGORY[castBone]!,
         castBone,
         code,
@@ -652,9 +754,9 @@ function fireHitscan(ctx: SimContext, e: number, k: number, def: WeaponDef, fl: 
     const px = dir[0]!;
     const py = dir[1]!;
     const pz = dir[2]!;
-    const target = castShot(ctx, e, shooter, code, ox, oy, oz, def.rangeM);
+    const target = castShot(ctx, e, shooter, def, ox, oy, oz, def.rangeM);
     if (target >= 0) {
-      const amount = rayDamage(ctx, def, shotTotalT, castBone, target);
+      const amount = rayDamage(ctx, def, shotTotalT, castBone, target) * shotMul;
       let slot = -1;
       for (let q = 0; q < targets; q++) if (pelletTarget[q] === target) slot = q;
       if (slot < 0 && targets < MAX_PELLET_TARGETS) {
@@ -690,6 +792,9 @@ function fireHitscan(ctx: SimContext, e: number, k: number, def: WeaponDef, fl: 
     );
     ctx.damage.setDirection(i, pelletDir[q * 3]!, pelletDir[q * 3 + 1]!, pelletDir[q * 3 + 2]!, def.killForce);
   }
+  // M14 (C): o sopro do canhão de ar, pela mira do tiro, e o coice em quem atirou.
+  if (def.knockbackMps > 0) pushCone(ctx, e, def, ox, oy, oz, cx, cy, cz);
+  if (def.selfKnockbackMps > 0) pushSelf(ctx, e, def, cx, cy, cz);
 }
 
 /**
@@ -718,6 +823,20 @@ function swingKnife(ctx: SimContext, e: number, def: WeaponDef): void {
     if (d2 > bestD2 || Math.abs(s.position[j3 + 1]! - ey) > KNIFE_MAX_DY) continue;
     const d = Math.sqrt(d2);
     if (d > 0.05 && (dx * fx + dz * fz) / d < KNIFE_HALF_ANGLE_COS) continue;
+    // M14 (C): a marreta alcança mais que a grossura de uma parede: só com a linha livre, de peito a peito.
+    if (
+      def.knockbackMps > 0 &&
+      !clearLine(
+        ctx,
+        ex,
+        ey + SWING_SIGHT_Y,
+        ez,
+        s.position[j3]!,
+        s.position[j3 + 1]! + SWING_SIGHT_Y,
+        s.position[j3 + 2]!,
+      )
+    )
+      continue;
     best = j;
     bestD2 = d2;
   }
@@ -757,6 +876,17 @@ function swingKnife(ctx: SimContext, e: number, def: WeaponDef): void {
     knifePoint.z,
   );
   ctx.damage.setDirection(i, dx, 0, dz, def.killForce);
+  // M14 (C): a marreta joga longe quem não morreu (golpe não perde força com a distância: ou pega, ou não pega).
+  if (def.knockbackMps > 0) pushTarget(ctx, e, best, def, dx, 0, dz, def.knockbackMps);
+}
+
+/** M14 (C): joga o bumerangue que está na mão, do olho, na mira. */
+function throwHeld(ctx: SimContext, e: number, def: WeaponDef, fl: number): void {
+  const s = ctx.s;
+  s.fireCooldownS[e] = Math.max(s.fireCooldownS[e]!, -ctx.dt) + 60 / def.rpm;
+  s.lastShotTick[e] = ctx.tick;
+  aimDirection(ctx, e);
+  throwBoomerang(ctx, e, def, dir[0]!, dir[1]!, dir[2]!, s.position[e * 3 + 1]! + simEyeHeight(ctx, e, fl));
 }
 
 /** Recuo de um disparo (sobe e anda no padrão horizontal da arma, mais o ruído). */

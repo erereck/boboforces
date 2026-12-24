@@ -57,6 +57,7 @@ function unstuckZombie(ctx: SimContext, e: number): void {
   s.velocity[e3 + 1] = 0;
   s.velocity[e3 + 2] = 0;
   s.airPeakY[e] = sp.y;
+  s.pushGroundY[e] = sp.y;
   s.slideTicks[e] = 0;
   ctx.events.unstuck(ctx.tick, s.idOf(e), from, 0, sp.x, sp.y, sp.z, true);
 }
@@ -98,6 +99,7 @@ function unstuck(ctx: SimContext, e: number): void {
   s.velocity[e3 + 2] = 0;
   // Sem dano de queda do lugar de onde saiu.
   s.airPeakY[e] = target[1]!;
+  s.pushGroundY[e] = target[1]!;
   s.slideTicks[e] = 0;
   ctx.events.unstuck(ctx.tick, s.idOf(e), from, 0, target[0]!, target[1]!, target[2]!, false);
 }

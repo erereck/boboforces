@@ -3,8 +3,9 @@ import { MAX_CONTROLLERS_WITH_ZOMBIES, MAX_TEAMS } from './constants.ts';
 import type { SimContext } from './context.ts';
 import type { StateArray } from './state.ts';
 import type { MatchPhase } from './view.ts';
-import { partyActive, syncJuggRules } from './systems/party.ts';
+import { partyActive, syncPartyRules } from './systems/party.ts';
 import { applyChaos } from './systems/chaos.ts';
+import { anyProjectileAct } from './systems/projectile-acts.ts';
 
 /**
  * Snapshot simples (M0) e hash do estado. Os dois percorrem a MESMA lista (`SimState.fields`, na ordem fixa) até
@@ -25,7 +26,9 @@ const SNAPSHOT_MAGIC = 0x50414e53; // 'SNAP'
 // 20 (M9, fase 4): os campos do dono (só com as Ferramentas do Dono).
 // 21 (M12, fase 6): o agachar guardado para o deslize no pouso (`slideBufferTicks`).
 // 22 (M14): a máscara de armas do dono em 32 bits e as escolhas de secundária e de corpo a corpo (`choiceFields`).
-const SNAPSHOT_VERSION = 22;
+// 23 (M14): (G) o nível do Gun Game e os abates nele (só com a escada); e (C) a rajada, o giro, a carga e o empurrão
+// (`actFields`) e o chiclete e o bumerangue (`projectileActFields`).
+const SNAPSHOT_VERSION = 23;
 
 const PHASES: readonly MatchPhase[] = ['warmup', 'playing', 'ended', 'suddenDeath'];
 
@@ -82,6 +85,7 @@ export function hashState(ctx: SimContext, h: StateHasher): number {
     ctx.rngParty.saveState(rngScratch);
     h.bytes(rngScratch);
     if (party.jugg !== null) h.i32(party.juggTicks);
+    if (party.ladder !== null) for (const f of s.ladderFields) h.bytes(f.array.subarray(0, s.count * f.stride));
   }
   // M6 (fase 6a): a vida do gerador do Fortress (só nele).
   if (ctx.fortress !== null) h.bytes(ctx.fortress.hp);
@@ -115,6 +119,9 @@ export function hashState(ctx: SimContext, h: StateHasher): number {
   if (ctx.owner !== null) for (const f of ctx.owner.fields) h.bytes(f.array.subarray(0, s.count * f.stride));
   // M14: as escolhas de secundária e de corpo a corpo (só quando alguém escolheu: o hash dos outros não muda).
   if (s.anyChoice()) for (const f of s.choiceFields) h.bytes(f.array.subarray(0, s.count * f.stride));
+  // M14 (C): os jeitos novos de atirar (só com algum em curso, pelo mesmo motivo).
+  if (s.anyAct()) for (const f of s.actFields) h.bytes(f.array.subarray(0, s.count * f.stride));
+  if (anyProjectileAct(s)) for (const f of s.projectileActFields) h.bytes(f.array.subarray(0, s.projCount * f.stride));
   return h.digest();
 }
 
@@ -210,6 +217,7 @@ export function writeState(ctx: SimContext, w: BitWriter): void {
       ctx.rngParty.saveState(rngScratch);
       writeArray(w, rngScratch, RNG_STATE_WORDS);
       if (party.jugg !== null) w.writeBits(party.juggTicks >>> 0, 32);
+      if (party.ladder !== null) for (const f of s.ladderFields) writeArray(w, f.array, s.count * f.stride);
     }
     if (ctx.fortress !== null) writeArray(w, ctx.fortress.hp, 1);
     if (ctx.rounds !== null) writeArray(w, ctx.rounds.data, ctx.rounds.data.length);
@@ -239,6 +247,8 @@ export function writeState(ctx: SimContext, w: BitWriter): void {
     if (ctx.arcade) for (const f of s.arcadeFields) writeArray(w, f.array, s.count * f.stride);
     if (ctx.owner !== null) for (const f of ctx.owner.fields) writeArray(w, f.array, s.count * f.stride);
     for (const f of s.choiceFields) writeArray(w, f.array, s.count * f.stride);
+    for (const f of s.actFields) writeArray(w, f.array, s.count * f.stride);
+    for (const f of s.projectileActFields) writeArray(w, f.array, s.projCount * f.stride);
   }
 }
 
@@ -325,11 +335,10 @@ export function readState(ctx: SimContext, r: BitReader): void {
       party.winnerTeam = r.readBits(32) | 0;
       readArray(r, rngScratch, RNG_STATE_WORDS);
       ctx.rngParty.loadState(rngScratch);
-      if (party.jugg !== null) {
-        party.juggTicks = r.readBits(32) | 0;
-        // As regras saem do time que acabou de chegar.
-        syncJuggRules(ctx);
-      }
+      if (party.jugg !== null) party.juggTicks = r.readBits(32) | 0;
+      if (party.ladder !== null) for (const f of s.ladderFields) readArray(r, f.array, s.count * f.stride);
+      // As regras saem do time (e do nível) que acabou de chegar.
+      syncPartyRules(ctx);
     }
     if (ctx.fortress !== null) readArray(r, ctx.fortress.hp, 1);
     if (ctx.rounds !== null) readArray(r, ctx.rounds.data, ctx.rounds.data.length);
@@ -360,5 +369,7 @@ export function readState(ctx: SimContext, r: BitReader): void {
     if (ctx.arcade) for (const f of s.arcadeFields) readArray(r, f.array, s.count * f.stride);
     if (ctx.owner !== null) for (const f of ctx.owner.fields) readArray(r, f.array, s.count * f.stride);
     for (const f of s.choiceFields) readArray(r, f.array, s.count * f.stride);
+    for (const f of s.actFields) readArray(r, f.array, s.count * f.stride);
+    for (const f of s.projectileActFields) readArray(r, f.array, s.projCount * f.stride);
   }
 }

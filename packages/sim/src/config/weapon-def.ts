@@ -180,8 +180,8 @@ export interface WeaponDef {
   readonly selfDamageMul: number;
 
   // --- M14 (#91): os jeitos novos de atirar. Cada campo tem um valor neutro (`WEAPON_BASE`): as armas de antes não
-  // mudam. A base (A0) só PREENCHE os campos (menos o calor, que já vale); quem os faz valer na sim é a frente C. Até
-  // lá, cada arma atira do jeito simples do `fire` dela.
+  // mudam. Quem os lê: `systems/weapon-acts.ts` (a rajada, o giro, a carga), `systems/weapons.ts` (o calor, o quique, o
+  // atravessar), `systems/knockback.ts` (o empurrão) e `systems/projectile-acts.ts` (grudar e voltar).
   /**
    * Rajada: quantas balas saem por aperto do gatilho (1 = sem rajada). Com rajada, `rpm` é a cadência MÉDIA de quem
    * emenda uma rajada na outra (balas por minuto) e `burstRpm` a de dentro da rajada: a pausa entre a última bala de uma
@@ -238,7 +238,7 @@ export interface WeaponDef {
   /**
    * O projétil volta para a mão de quem jogou (bumerangue). Contrato (C): `returns` manda sobre o `fire` (o ataque é o
    * arremesso, não o golpe); `rangeM` é a distância da ida; o arremesso solta só o evento `projectile` de lançamento,
-   * nunca o `melee`; e com a arma fora da mão não há ataque nenhum (o golpe curto de agora é só até o voo existir).
+   * nunca o `melee`; e com a arma fora da mão não há ataque nenhum.
    */
   readonly returns: boolean;
 }

@@ -151,6 +151,7 @@ import {
   PERK,
   PERK_IDS,
   PICKUP_KIND,
+  PROJECTILE_STATE,
   predictThrow,
   resolveMapMovementProfile,
   type Sim,
@@ -431,6 +432,8 @@ import { createCameraPose, poseFromCamera, sampleRoute, type CameraPose } from '
 import { sameRival, showsRivalry, updateNemesis, type MatchBotTally } from './nemesis.ts';
 import { botCopies, nameRepeatedBots } from './rival-names.ts';
 import { applyHudContrast, crosshairRgba } from './hud-access.ts';
+import { autoTrigger, dropCharge } from './trigger-guard.ts';
+import { fillWeaponStateHud, shotTracerStyle } from './weapon-state-hud.ts';
 import { playerDisplayName } from '../player-name.ts';
 import {
   AQUARIUM,
@@ -489,6 +492,7 @@ import {
 import { VIEWMODEL_TWEAK_M14, viewmodelYawM14 } from './viewmodel-m14.ts';
 import {
   animM14,
+  BOOMERANG_TILT_RAD,
   boomerangSpin,
   createAnimM14,
   createAnimM14Sample,
@@ -514,6 +518,7 @@ import {
   ownerHidden,
   type OwnerTools,
 } from './owner-tools.ts';
+import { resolveGunGame } from '../gun-game.ts';
 import { ownerReserveFor } from '../owner-reserve.ts';
 import { createMenuEntry } from '../menu-entry.ts';
 
@@ -938,7 +943,8 @@ export function sceneRecipe(request: SceneRequest, profile: PlatformProfile): Sc
     seatControllers = [request.online.localController];
   } else if (request.kind === 'play' && request.recipe) {
     // M2 (fase 4c): o preset pedido, com a semente desta partida (o validador abaixo corta no teto do aparelho).
-    recipe = { ...request.recipe, seed: request.seed >>> 0 };
+    // M14 (G): a opção de escada do Gun Game vira a lista (no Online, a do host já veio pronta).
+    recipe = resolveGunGame({ ...request.recipe, seed: request.seed >>> 0 }, request.seed);
     // M7 (fase 9): o Aquário: o lugar do jogador vira um bot do mesmo time (a partida é só de bots).
     if (request.spectate === true && recipe.mode !== 'training') {
       recipe = spectateRecipe(recipe, ref);
@@ -2750,7 +2756,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           pushMuzzleFlash(fx, ev.shooter, mx, my, mz, ev.dirX, ev.dirY, ev.dirZ, owner, weapon, size);
           if (ev.distance > 1.5 * size) {
             const d = ev.distance;
-            pushTracer(fx, mx, my, mz, ev.originX + ev.dirX * d, ev.originY + ev.dirY * d, ev.originZ + ev.dirZ * d);
+            const x1 = ev.originX + ev.dirX * d;
+            const y1 = ev.originY + ev.dirY * d;
+            const z1 = ev.originZ + ev.dirZ * d;
+            pushTracer(fx, mx, my, mz, x1, y1, z1, shotTracerStyle(ev.weapon));
           }
           flashViews(mx, my, mz, owner);
           ejectCasing(v, i, ev.tick, ev.weapon, ev.originX, ev.originY, ev.originZ, ev.dirX, ev.dirZ, owner);
@@ -2818,11 +2827,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
                   ev.shooter,
                 );
               // M12 (fase 1): o solavanco de quem levou (trauma pequeno e o empurrão para longe do tiro). Sem direção:
-              // a queda (no pé, sem atirador) empurra para baixo; a zona e o sangrar, só o trauma. O ângulo de onde veio
+              // a queda (no pé; M14: de quem o empurrou, com o nome dele) empurra para baixo; a zona e o sangrar, só o trauma. O ângulo de onde veio
               // o tiro (o contrário da direção), relativo à mira (positivo = à esquerda, como o yaw).
               const hurtAngle = wrapAngle(Math.atan2(ev.dirX, ev.dirZ) - slot.desc.camera.yaw);
               const aimed = ev.dirX * ev.dirX + ev.dirZ * ev.dirZ > 1e-6;
-              const fall = !aimed && ev.shooter === NULL_ENTITY && ev.bodyPart === FIGURE_BONE.footR;
+              const fall = !aimed && ev.bodyPart === FIGURE_BONE.footR;
               const push = aimed ? HURT_PUSH.away : fall ? HURT_PUSH.down : HURT_PUSH.none;
               feelHurt(slot.feel, ev.damage, hurtAngle, push, reducedFx);
             }
@@ -2888,7 +2897,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           break;
         case 'move': {
           // M12 (fase 5): o pouso forte levanta pó do chão (`visual-fx.ts`).
-          const strength = ev.move === 'land' ? landDustStrength(ev.speed) : 0;
+          // M14 (C): e o baque do empurrado na parede.
+          const strength = ev.move === 'land' ? landDustStrength(ev.speed) : ev.move === 'slam' ? 1 : 0;
           const i = strength > 0 ? entityIndex(ev.entity) : -1;
           if (i >= 0 && i < v.count && hiddenNow[i] !== 1) {
             pushDust(fx, v.position[i * 3]!, v.position[i * 3 + 1]!, v.position[i * 3 + 2]!, strength);
@@ -3024,7 +3034,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             break;
           }
           // M10 (fase 7): o virote cravado fica no bloco alguns segundos (só do render; `fillStuckBolts`).
+          // M14 (C): o chiclete que gruda não é virote: segue vivo no pool até estourar.
           if (ev.action === 'stick') {
+            if ((weaponDef(ev.weapon)?.stickFuseS ?? 0) > 0) {
+              gumStuckTick[ev.index] = ev.tick;
+              break;
+            }
             stickBolt(ev.x, ev.y, ev.z, ev.vx, ev.vy, ev.vz);
             break;
           }
@@ -3105,6 +3120,25 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
   };
 
+  // M14 (C): os jogadores do sofá (um bit cada) de quem o jogo tirou o gatilho até o próximo quadro (a volta da pausa, o
+  // bobo que o Aquário assumiu): a carga da Kettle some em vez de virar tiro.
+  let chargeDrop = 0;
+  /** M14 (C): o último quadro do P1 apertava o gatilho (no online, a carga da tela atrasa). */
+  let firedLast = false;
+  const guardCharge = (seat: number, out: InputFrame, taken: boolean): void => {
+    const bit = 1 << seat;
+    if (taken || (chargeDrop & bit) !== 0) {
+      const v = sim.view();
+      const e = entityIndex(sim.controllerEntity(seat === 0 ? me : seatCtrl[seat]!));
+      if (e >= 0 && e < v.count) {
+        const late = driver.online && seat === 0 && firedLast;
+        out.buttons = dropCharge(out.buttons, weaponDef(v.weapon[e]!), v.charge[e]!, late);
+      }
+      chargeDrop &= ~bit;
+    }
+    if (seat === 0) firedLast = (out.buttons & BUTTON.fire) !== 0;
+  };
+
   const driver = createSceneDriver(
     {
       recipe,
@@ -3118,6 +3152,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // Sofá: os jogadores 2..4 só pelo dispositivo de cada um (sem 3ª pessoa, toque nem Destravar).
           if (seat > 0) {
             extras[seat - 1]!.writeFrame(out, seq);
+            guardCharge(seat, out, false);
             writeOrder(seat, out);
           }
           return;
@@ -3125,7 +3160,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         player.writeFrame(out, seq);
         // M9 (fase 5, revisão): no online a sim anda com a pausa aberta: o que se aperta no menu (o clique num item, o
         // confirmar do controle) não chega ao bobo.
-        if (paused && pausedBy === 0 && driver.online) {
+        const menuOpen = paused && pausedBy === 0 && driver.online;
+        if (menuOpen) {
           out.buttons &= FRAME_HUMAN;
           out.moveX = 0;
           out.moveY = 0;
@@ -3140,8 +3176,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           out.pitch = pitchToI16(thirdAim[1]!);
         }
         // M2 (fase 6e): no toque, "atirar sozinho" aperta o gatilho com a retícula num inimigo.
-        if (device === 'touch' && host.settings.current.controls.touch.autoFire && enemyUnderCrosshair()) {
-          out.buttons |= BUTTON.fire;
+        // M14 (C): a de carga solta cheia e com ele na mira (`autoTrigger`).
+        if (device === 'touch' && host.settings.current.controls.touch.autoFire && !menuOpen) {
+          const v = sim.view();
+          const e = entityIndex(sim.controllerEntity(me));
+          out.buttons = autoTrigger(out.buttons, weaponDef(v.weapon[e]!), v.charge[e]!, enemyUnderCrosshair());
         }
         // M9 (fase 5): com uma ferramenta do dono armada, o tiro e a mira são dela (o bobo não atira nem mira). Revisão:
         // a mira que cancelou fica fora até soltar (senão o aperto do cancelar vira um ADS).
@@ -3149,6 +3188,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           if (ownerTools.armed !== OWNER_NO_TOOL) out.buttons &= ~(BUTTON.fire | BUTTON.ads);
           else if (ownerAdsLock) out.buttons &= ~BUTTON.ads;
         }
+        guardCharge(0, out, menuOpen || (ownerTools !== null && ownerTools.armed !== OWNER_NO_TOOL));
         // M2 (fase 2e): "Destravar" da pausa vira o botão por um tick (a sim age na borda).
         if (unstuckPending) {
           out.buttons |= BUTTON.unstuck;
@@ -3446,6 +3486,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M13 (C1): o botão que assumiu (ou devolveu) não age até ser solto (o botão da esquerda não recarrega o bot).
     player.holdUntilReleased();
     player.writeFrame(drain, 0);
+    chargeDrop |= 1;
     player.setPrimary(0);
     seatPrimary[0] = DEFAULT_PRIMARY;
     seatChose[0] = false;
@@ -5561,6 +5602,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     player.writeFrame(drain, 0);
     player.holdUntilReleased();
     for (let k = 0; k < extras.length; k++) extras[k]!.holdUntilReleased();
+    // M14 (C): e o que estava apertado antes da pausa e o jogo soltou não é soltar a carga.
+    chargeDrop = 15;
   }
 
   /** M9 (fase 1b): quantos atores do frame são entidades da sim (os primeiros; depois vêm os manequins). */
@@ -5665,7 +5708,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       actors.posture[n] = figurePostureOf(flags, weaponGrip(v.weapon[i]!), kind);
       actors.team[n] = ffa ? 255 : v.team[i]!;
       const zombie = kind === ENTITY_KIND.zombie;
-      actors.weapon[n] = zombie ? NO_MODEL : modelOf(v.weapon[i]!);
+      // M14 (C): com o bumerangue no ar, a mão fica vazia.
+      const empty = v.weaponAway[i] === 1 && v.weapon[i] === WEAPON_CODE.boomerang;
+      actors.weapon[n] = zombie || empty ? NO_MODEL : modelOf(v.weapon[i]!);
       actors.damageFlash[n] = flash[i]!;
       // M13 (Q1b): o protegido brilha de leve (a piscada branca do dano, abaixo do limiar do encolher).
       if (spawnGuard.on[i] === 1 && flash[i]! < guardGlow) actors.damageFlash[n] = guardGlow;
@@ -5825,8 +5870,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     return layout;
   }
 
-  /** M14 (frente V): quando cada chiclete do pool parou (grudou), no `timeS`. */
-  let gumStuckAt = new Float64Array(0);
+  /** M14 (frente V): o tick em que cada chiclete do pool grudou (o evento `stick`). */
+  const gumStuckTick = new Float64Array(sim.view().projectiles.alive.length);
   /**
    * M2: foguetes e granadas em voo, da `SimView.projectiles` (posição interpolada). O foguete aponta para a velocidade e
    * gira em volta dela, soltando o rastro; a granada rola enquanto voa e fica em pé parada.
@@ -5838,7 +5883,6 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M12 (fase 5): todo item com sombra, salvo os que a cena marca (arma na parede, arma da Caixa Misteriosa).
     projectiles.noShadow.fill(0);
     projectiles.flash.fill(0);
-    if (gumStuckAt.length < pv.alive.length) gumStuckAt = new Float64Array(pv.alive.length);
     for (let p = 0; p < pv.count && n < projectiles.capacity; p++) {
       if (pv.alive[p] !== 1) continue;
       const code = pv.weapon[p]!;
@@ -5904,17 +5948,20 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         projectiles.pitch[n] = Math.atan2(vy, Math.max(flat, 1e-6));
         projectiles.roll[n] = 0;
       } else if (look === PROJECTILE_LOOK.spin) {
-        // M14 (frente V): o bumerangue voa deitado, girando em volta do eixo de pé.
-        projectiles.yaw[n] = boomerangSpin(timeS, reducedFx) + p;
-        projectiles.pitch[n] = 0;
-        projectiles.roll[n] = 0;
+        // M14 (frente V): o bumerangue gira num disco inclinado para quem joga (deitado, era uma linha); caído, para.
+        const rest = pv.state[p] === PROJECTILE_STATE.resting;
+        const back = pv.state[p] === PROJECTILE_STATE.returning ? -1 : 1;
+        const spin = rest ? p : boomerangSpin(timeS, reducedFx) + p;
+        const tilt = rest ? 0 : back * BOOMERANG_TILT_RAD + Math.atan2(vy, Math.max(flat, 1e-6));
+        projectiles.yaw[n] = projectiles.yaw[n]! + Math.atan2(Math.sin(spin), Math.cos(tilt) * Math.cos(spin));
+        projectiles.pitch[n] = Math.asin(Math.sin(tilt) * Math.cos(spin));
+        projectiles.roll[n] = Math.atan2(Math.sin(tilt) * Math.sin(spin), Math.cos(tilt));
       } else {
         projectiles.pitch[n] = speed > 0.5 ? timeS * 9 + p : 0;
         projectiles.roll[n] = 0;
         // M14 (frente V): o chiclete grudado (parado) pisca até explodir.
-        if (code === WEAPON_CODE.stickyLauncher) {
-          if (speed > 0.5) gumStuckAt[p] = timeS;
-          else projectiles.flash[n] = gumdropFlash(timeS - gumStuckAt[p]!, GUMDROP_FUSE_S, reducedFx);
+        if (code === WEAPON_CODE.stickyLauncher && pv.state[p] !== PROJECTILE_STATE.flying) {
+          projectiles.flash[n] = gumdropFlash((v.tick + alpha - gumStuckTick[p]!) / sim.hz, GUMDROP_FUSE_S, reducedFx);
         }
       }
       sampleLightGrid(loaded.lightGrid, x, y, z, lightScratch, 0);
@@ -7580,15 +7627,6 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     return feelOut;
   }
 
-  /** M14 (frente V): o bumerangue da entidade `e` está voando (há um projétil dele no ar)? */
-  function boomerangOut(v: SimView, e: number): boolean {
-    const pv = v.projectiles;
-    for (let p = 0; p < pv.count; p++) {
-      if (pv.alive[p] === 1 && pv.weapon[p] === WEAPON_CODE.boomerang && entityIndex(pv.owner[p]!) === e) return true;
-    }
-    return false;
-  }
-
   /**
    * Quanto a câmera pode subir acima do olho (até `max`) sem entrar no teto: o degrau para baixo agachado num túnel
    * baixo segurava a câmera acima do teto por uns frames. Anda pelas células da grade acima do olho (só com o degrau
@@ -8043,14 +8081,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     vm.yaw = fo.vmYaw + (inHand ? viewmodelYawM14(vmCode, away) : 0);
     vm.roll = fo.vmRoll;
     // M14 (frente V): o que a arma nova faz na mão, por cima do `feelFrame`. O tiro e a recarga vêm do `feelFrameFor`.
-    // O giro e a carga (0..1) são da frente C: até a sim dizer, -1 (o giro sai dos tiros).
+    // O giro, a carga (0..1) e o bumerangue fora da mão são da sim.
     const an = animSample;
     an.dt = dt;
     an.code = inHand && vmCode === vmBase ? vmBase : -1;
     an.ads = ads;
-    an.spin = -1;
-    an.charge = -1;
-    an.away = vmBase === WEAPON_CODE.boomerang && boomerangOut(v, e);
+    an.spin = v.spin[e]!;
+    an.charge = v.charge[e]!;
+    an.away = v.weaponAway[e] === 1;
     an.reduced = reducedFx;
     animM14(slot.anim, an, vm);
     // Braços do viewmodel com a skin do boneco do dono (1ª das 2 camadas, a mesma do `ActorBuffer.skin`). M12 (fase 1):
@@ -8670,6 +8708,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     // M12 (fase 2): a HUD com peso (os tempos em `hud-feel.ts`).
     fillFeel(s, m, v, e, held);
+    // M14 (C): o calor no lugar do pente e a carga em volta da mira.
+    fillWeaponStateHud(m, v, e, held, timeS, reduceFx());
     // M13 (Q1a): "SEGURE [E] LEVANTAR" perto do colega caído; no Royale, "SEGURE [E] CURAR".
     fillHelpPrompt(s, m, v, e);
     // M13 (Q4): a retícula (cor e tamanho) e o alto contraste dos Ajustes.

@@ -21,7 +21,7 @@ import {
   ZOMBIE_CONTROLLER_BASE,
 } from '../constants.ts';
 import { isBody, WEAPON_NONE, type SimContext } from '../context.ts';
-import { lockStaleRequest } from './hand.ts';
+import { clearHand, lockStaleRequest } from './hand.ts';
 import { chooseWeapon, sideWeapon } from './loadout.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY, type EntityId } from '../entity.ts';
 import { expandRecipe, type ControllerSlot } from '../recipe.ts';
@@ -369,6 +369,7 @@ function spawnBot(ctx: SimContext, o: OwnerState, team: number, x: number, y: nu
   s.yaw[e] = facing;
   s.prevYaw[e] = facing;
   s.airPeakY[e] = spot[1]!;
+  s.pushGroundY[e] = spot[1]!;
   // Neste passo a entrada dele fica de fora (o quadro velho da IA viraria o rumo); no próximo, o cérebro pega o da view.
   if (o.fresh[e] === 0 && o.freshCount < o.freshList.length) {
     o.fresh[e] = 1;
@@ -430,11 +431,7 @@ function reequip(ctx: SimContext, e: number): void {
     s.slot[e] = first;
   }
   s.weapon[e] = s.loadout[k + s.slot[e]!]!;
-  s.reloadTicks[e] = 0;
-  s.burstShots[e] = 0;
-  s.adsAmount[e] = 0;
-  s.cookTicks[e] = -1;
-  s.quickNade[e] = 0;
+  clearHand(ctx, e);
   s.switchTicks[e] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
   ctx.events.weapon(ctx.tick, s.idOf(e), s.weapon[e]!, 'switch', true);
 }
@@ -552,13 +549,14 @@ export function ownerSpotTaken(
 
 /**
  * Congela (ou solta) o bot: a sim troca a entrada dele por nenhuma (`applyInputs`). Congelar com a granada cozinhando
- * põe o pino de volta (soltar o botão jogaria a granada).
+ * põe o pino de volta (soltar o botão jogaria a granada), e a carga e a rajada (M14) acabam sem tiro.
  */
 function freezeBot(ctx: SimContext, o: OwnerState, e: number, on: boolean): void {
   o.frozen[e] = on ? 1 : 0;
   if (on) {
     ctx.s.cookTicks[e] = -1;
     ctx.s.quickNade[e] = 0;
+    ctx.s.clearAct(e);
   }
 }
 
@@ -588,6 +586,7 @@ function removeBot(ctx: SimContext, o: OwnerState, e: number): void {
   s.slideTicks[e] = 0;
   s.adsAmount[e] = 0;
   s.burstShots[e] = 0;
+  s.clearAct(e);
   s.recoilPitch[e] = 0;
   s.recoilYaw[e] = 0;
   o.frozen[e] = 0;
@@ -618,12 +617,8 @@ export function giveWeapon(ctx: SimContext, e: number, code: number): void {
   lockStaleRequest(ctx, e, slot);
   s.slot[e] = slot;
   s.weapon[e] = live;
-  s.reloadTicks[e] = 0;
-  s.burstShots[e] = 0;
-  s.adsAmount[e] = 0;
+  clearHand(ctx, e);
   s.fireCooldownS[e] = 0;
-  s.cookTicks[e] = -1;
-  s.quickNade[e] = 0;
   s.switchTicks[e] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
   ctx.events.weapon(ctx.tick, s.idOf(e), live, 'switch', true);
 }

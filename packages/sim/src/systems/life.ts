@@ -1,5 +1,6 @@
 import { DROP_KINDS, PICKUP_KIND } from '../view.ts';
 import { partyActive, partyKill, partyLoadout } from './party.ts';
+import { ladderScore, ladderTeamLeader, resolveLadder } from './gun-game.ts';
 import { canSwap, MOD, modOn, swapPrimary } from './chaos.ts';
 import { paintDamage, paintLoadout } from './paintball.ts';
 import { strikeArmor, strikeKill } from './strike.ts';
@@ -7,6 +8,8 @@ import { ROYALE, ROYALE_UNDECIDED, royaleDrops, royaleKillReward, royaleLoadout,
 import { lockStaleRequest } from './hand.ts';
 import { SANDBOX_UNDECIDED, sandboxLeader, sandboxSurvivor } from './sandbox.ts';
 import { mapWeaponLoadout } from './map-weapons.ts';
+import { recentPusher } from './knockback.ts';
+import { recallBoomerangs } from './projectile-acts.ts';
 import type { FigurePart } from '@boboforces/format';
 import { BLOCK_FLAG, createRayHit, raycastGrid } from '@boboforces/world';
 import { METRICS } from '../config/metrics.ts';
@@ -150,10 +153,19 @@ export function damageSystem(ctx: SimContext): void {
     if (source !== NULL_ENTITY && ctx.zombiesMode && selfUpGraceOn(ctx, t)) amount = 0;
     if (ctx.match.phase === 'ended' && source !== NULL_ENTITY) amount = 0;
     // Plano de morte: o abate vai para quem feriu a vítima pouco antes (GDD §3.8); sem ninguém, é acidente.
-    const attacker =
-      source === NULL_ENTITY && q.weapon[i] === WEAPON_KILL_PLANE
-        ? recentAttacker(ctx, t, ctx.killPlaneCreditTicks)
-        : source;
+    let attacker = source;
+    let killWeapon = weaponOf;
+    if (source === NULL_ENTITY && (weaponOf === WEAPON_KILL_PLANE || weaponOf === WEAPON_NONE)) {
+      // M14 (C): o vazio, e a queda (o único dano sem dono e sem arma) logo depois de um empurrão, são do que for mais
+      // recente: o empurrão ou o último dano de inimigo.
+      const pusher = recentPusher(ctx, t);
+      const plane = weaponOf === WEAPON_KILL_PLANE;
+      const hurt = plane || pusher !== NULL_ENTITY ? recentAttacker(ctx, t, ctx.killPlaneCreditTicks) : NULL_ENTITY;
+      const pushed = pusher !== NULL_ENTITY && (hurt === NULL_ENTITY || hurt === pusher || s.pushTick[t]! >= recentAt);
+      attacker = pushed ? pusher : hurt;
+      // Na queda, a arma do empurrão; de quem só feriu, a que ele tem na mão.
+      if (!plane && attacker !== NULL_ENTITY) killWeapon = pushed ? s.pushWeapon[t]! : s.weapon[attacker & 0xffff]!;
+    }
     const id = s.idOf(t);
     const part = q.part[i]!;
     const bodyPart = q.bodyPart[i]! as FigurePart;
@@ -198,10 +210,12 @@ export function damageSystem(ctx: SimContext): void {
       else if (royaleFall) {
         knockDown(ctx, t, attacker);
         s.health[t] = ROYALE.downHp;
-      } else kill(ctx, t, attacker, weaponOf, part === PART_HEAD, bodyPart, i);
+      } else kill(ctx, t, attacker, killWeapon, part === PART_HEAD, bodyPart, i);
     }
   }
   q.count = 0;
+  // M14 (G): os níveis do Gun Game, com todos os abates do tick.
+  resolveLadder(ctx);
 }
 
 /**
@@ -218,6 +232,8 @@ function knockDown(ctx: SimContext, t: number, by: EntityId): void {
   s.perks[t] = 0;
   s.cookTicks[t] = -1;
   s.quickNade[t] = 0;
+  s.clearAct(t);
+  s.clearPush(t);
   s.reviveTicks[t] = 0;
   s.reviver[t] = NULL_ENTITY;
   let helper = false;
@@ -360,7 +376,13 @@ function noteAttacker(ctx: SimContext, t: number, attacker: EntityId, amount: nu
   s.recentTick[slot] = ctx.tick;
 }
 
-/** O inimigo que feriu `t` por último, se foi há no máximo `windowTicks` e ele ainda existe; senão `NULL_ENTITY`. */
+/** O tick do último dano achado pelo `recentAttacker`. */
+let recentAt = 0;
+
+/**
+ * O inimigo que feriu `t` por último, se foi há no máximo `windowTicks` e ele ainda existe; senão `NULL_ENTITY`. O tick
+ * fica em `recentAt`.
+ */
 function recentAttacker(ctx: SimContext, t: number, windowTicks: number): EntityId {
   const s = ctx.s;
   let best: EntityId = NULL_ENTITY;
@@ -371,6 +393,7 @@ function recentAttacker(ctx: SimContext, t: number, windowTicks: number): Entity
     best = from;
     bestTick = s.recentTick[k]!;
   }
+  recentAt = bestTick;
   return best;
 }
 
@@ -447,6 +470,8 @@ function kill(
   s.slideTicks[t] = 0;
   s.adsAmount[t] = 0;
   s.burstShots[t] = 0;
+  s.clearAct(t);
+  s.clearPush(t);
   s.recoilPitch[t] = 0;
   s.recoilYaw[t] = 0;
   s.deaths[t] = s.deaths[t]! + 1;
@@ -490,7 +515,7 @@ function kill(
   }
   // M6 (fase 2): o Gun Game (o nível e a arma) e o Infection (quem morre vira infectado). Fase 3: o Juggernaut (quem
   // derruba o Jugg vira o Jugg).
-  if (partyActive(ctx.party)) partyKill(ctx, t, killer, weapon);
+  if (partyActive(ctx.party)) partyKill(ctx, t, killer, weapon, q.posthumous[item] === 1);
   // M3 (fase 3b): o Chonker explode em gosma ao morrer (machuca os bobos perto; no vazio, não).
   if (ctx.zombiesMode && zombie && s.zombieType[t] === ZOMBIE_TYPE.chonker && weapon !== WEAPON_KILL_PLANE) {
     explode(ctx, s.position[t * 3]!, s.position[t * 3 + 1]! + 1, s.position[t * 3 + 2]!, ZOMBIE_GOO, s.idOf(t), -1);
@@ -517,7 +542,16 @@ function kill(
   if (ctx.royale !== null && !zombie && weapon !== WEAPON_KILL_PLANE) royaleDrops(ctx, t);
   // M2 (fase 3b): "explode ao morrer" (regra do bot): a explosão do foguete no peito, de quem morreu.
   if ((ctx.rules.flags[t]! & RULE_FLAG.explodeOnDeath) !== 0 && weapon !== WEAPON_KILL_PLANE) {
-    explode(ctx, s.position[t * 3]!, s.position[t * 3 + 1]! + 1, s.position[t * 3 + 2]!, WEAPON_ROCKET, s.idOf(t), -1);
+    explode(
+      ctx,
+      s.position[t * 3]!,
+      s.position[t * 3 + 1]! + 1,
+      s.position[t * 3 + 2]!,
+      WEAPON_ROCKET,
+      s.idOf(t),
+      -1,
+      true,
+    );
   }
   // M6 (fase 4): tudo explode (quem morre, menos no vazio; não no Infection e no Juggernaut, que trocam o time de
   // quem morre antes de a explosão ferir) e a troca de arma por abate (fora dos modos de festa e do Bobo Zombies).
@@ -527,7 +561,16 @@ function kill(
     ctx.party.infectedSpeed <= 0 &&
     ctx.party.jugg === null
   ) {
-    explode(ctx, s.position[t * 3]!, s.position[t * 3 + 1]! + 1, s.position[t * 3 + 2]!, CHAOS_BLAST, s.idOf(t), -1);
+    explode(
+      ctx,
+      s.position[t * 3]!,
+      s.position[t * 3 + 1]! + 1,
+      s.position[t * 3 + 2]!,
+      CHAOS_BLAST,
+      s.idOf(t),
+      -1,
+      true,
+    );
   }
   if (
     modOn(ctx, MOD.swapOnKill) &&
@@ -682,7 +725,7 @@ function leader(ctx: SimContext): number {
       // M9 (fase 4, revisão): o bot que o dono tirou de jogo (morto sem contagem, `respawnTicks` -1) não lidera.
       if (s.respawnTicks[e]! < 0 && (s.flags[e]! & F.dead) !== 0) continue;
       // M6 (fase 2): no Gun Game vence o nível mais alto (os pontos), não os abates.
-      let k = ctx.party.ladder !== null || ctx.party.jugg !== null ? s.points[e]! : s.kills[e]!;
+      let k = ctx.party.ladder !== null ? ladderScore(ctx, e) : ctx.party.jugg !== null ? s.points[e]! : s.kills[e]!;
       // M7 (fase 0, revisão): no Jugg Fixo, quem aguenta as rodadas empata nos pontos: desempata pelos abates e depois
       // por menos mortes (escolha minha, revisável).
       if (ctx.party.juggFixed)
@@ -696,6 +739,8 @@ function leader(ctx: SimContext): number {
     }
     return tie ? -1 : best;
   }
+  // M14 (G): nos Times com a escada, o nível também manda (não o placar de abates).
+  if (ctx.party.ladder !== null) return ladderTeamLeader(ctx);
   for (let t = 0; t < MAX_TEAMS; t++) {
     const sc = ctx.match.teamScore[t]!;
     if (sc > bestScore) {
@@ -1026,6 +1071,9 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
   s.quickNade[e] = 0;
   s.adsAmount[e] = 0;
   s.burstShots[e] = 0;
+  s.clearAct(e);
+  s.clearPush(e);
+  recallBoomerangs(s, s.idOf(e));
   s.recoilPitch[e] = 0;
   s.recoilYaw[e] = 0;
   s.coyoteTicks[e] = 0;
@@ -1041,6 +1089,7 @@ export function respawn(ctx: SimContext, e: number, index: number): void {
   s.wallKeys[e * 2] = 0;
   s.wallKeys[e * 2 + 1] = 0;
   s.airPeakY[e] = sp.y;
+  s.pushGroundY[e] = sp.y;
   s.fireCooldownS[e] = 0;
   s.reloadTicks[e] = 0;
   s.switchTicks[e] = 0;

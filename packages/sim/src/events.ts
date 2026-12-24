@@ -2,6 +2,7 @@ import type { FigurePart } from '@boboforces/format';
 import type { BlockId } from '@boboforces/world';
 import type { HitPart } from './config/metrics.ts';
 import type { EntityId } from './entity.ts';
+import type { LadderReason } from './systems/gun-game.ts';
 import type { OwnerCommandKind, OwnerFail } from './systems/owner.ts';
 import type { MatchPhase } from './view.ts';
 
@@ -119,11 +120,14 @@ export interface SpawnEvent extends EventBase {
   readonly entity: EntityId;
 }
 
-/** Movimento com som/câmera: pulo, pouso (com a velocidade de queda), deslize, degrau. */
+/**
+ * Movimento com som/câmera: pulo, pouso (com a velocidade de queda), deslize, degrau; M14 (C): `slam` = o empurrado bateu
+ * num bloco (a velocidade contra ele; o dano vem no `hit` do mesmo tick).
+ */
 export interface MoveEvent extends EventBase {
   readonly type: 'move';
   readonly entity: EntityId;
-  readonly move: 'jump' | 'land' | 'slide' | 'step';
+  readonly move: 'jump' | 'land' | 'slide' | 'step' | 'slam';
   readonly speed: number;
 }
 
@@ -337,6 +341,24 @@ export interface AmmoEvent extends EventBase {
   readonly amount: number;
 }
 
+/**
+ * M14 (G): o nível de `entity` mudou no Gun Game, de `from` para `to` (0 = o primeiro degrau; `to` igual ao tamanho da
+ * escada = fechou e venceu). `reason`: `kill` (um abate), `stab` (deu a facada), `catchUp` (o empurrãozinho: subiu 2 ou
+ * 3) ou `stabbed` (levou a facada e caiu; com `from` e `to` 0, estava no primeiro degrau e só perdeu os abates dele).
+ * `by` é o outro lado: quem morreu nas subidas, quem deu a facada na queda. Sai no fim do dano, depois dos `kill` do
+ * tick: um por bobo que subiu (com todos os abates dele no tick), o de quem venceu e depois as quedas.
+ */
+export interface LadderEvent extends EventBase {
+  readonly type: 'ladder';
+  readonly entity: EntityId;
+  readonly from: number;
+  readonly to: number;
+  readonly reason: LadderReason;
+  /** Foi de facada (o `reason` pode ser `catchUp`). */
+  readonly stab: boolean;
+  readonly by: EntityId;
+}
+
 export type SimEvent =
   | ShotEvent
   | HitEvent
@@ -361,6 +383,7 @@ export type SimEvent =
   | PointEvent
   | RicochetEvent
   | OwnerEvent
-  | AmmoEvent;
+  | AmmoEvent
+  | LadderEvent;
 
 export type SimEventType = SimEvent['type'];

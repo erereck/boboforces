@@ -76,7 +76,7 @@ import { damageSystem, finishMatch, respawn, rulesSystem, spawnSystem } from './
 import { NO_STALE, requestWeapon } from './systems/hand.ts';
 import { createSignalState, signalSystem } from './systems/signals.ts';
 import { ControlPoints, dominationSystem, type ControlPointDef } from './systems/domination.ts';
-import { createPartyState, partySystem, syncJuggRules } from './systems/party.ts';
+import { createPartyState, partySystem, syncPartyRules } from './systems/party.ts';
 import {
   applyChaos,
   ChaosState,
@@ -97,6 +97,8 @@ import {
   strikeWarmupLoadout,
 } from './systems/strike.ts';
 import { JUGG_FIXED } from './systems/party.ts';
+import { PushQueue, pushSystem } from './systems/knockback.ts';
+import { updateWeaponAway } from './systems/projectile-acts.ts';
 import {
   createRoyaleState,
   planZone,
@@ -292,7 +294,12 @@ export interface SimRemote {
  */
 /** M8 (fase 7): mais os 6 do Arcade (pulos no ar, chão desde o pouso, velocidade do pouso e do deslize, as 2 paredes). */
 /** M12 (fase 6): mais o agachar guardado para o deslize no pouso. */
-export const PREDICT_STATE_SIZE = 23;
+export const PREDICT_STATE_SIZE = 24;
+/**
+ * M14 (C): onde está a conta dos empurrões (`SimState.pushSeq`, × 4, com o `pushAir` nos 2 bits de baixo): mudou, o host
+ * empurrou este boneco (o que a predição não tinha como saber).
+ */
+export const PREDICT_PUSH = 23;
 
 /**
  * M5 (fase 2b, só o cliente online): o cliente prediz o próprio movimento com o mesmo código do `step`. O host manda,
@@ -680,6 +687,7 @@ export function createSim(config: SimConfig): Sim {
     s,
     events,
     damage: new DamageQueue(MAX_ENTITIES),
+    pushes: new PushQueue(MAX_ENTITIES),
     match,
     grid: map.grid,
     blocks: map.blocks,
@@ -964,6 +972,8 @@ export function createSim(config: SimConfig): Sim {
     position: s.projPosition,
     prevPosition: s.projPrevPosition,
     velocity: s.projVelocity,
+    state: s.projState,
+    target: s.projTarget,
   };
   const pickView: Mutable<PickupView> = {
     // M7 (fase 6): o loot do Royale já está no chão no tick 0.
@@ -997,6 +1007,7 @@ export function createSim(config: SimConfig): Sim {
     chaosScale: s.chaosScale,
     perks: s.perks,
     points: s.points,
+    ladderKills: s.ladderKills,
     armor: s.armor,
     kit: s.kit,
     heals: s.heals,
@@ -1071,6 +1082,19 @@ export function createSim(config: SimConfig): Sim {
     primaryChoice: s.primaryChoice,
     secondaryChoice: s.secondaryChoice,
     meleeChoice: s.meleeChoice,
+    charge: s.charge,
+    spin: s.spin,
+    burstLeft: s.burstLeft,
+    weaponAway: s.weaponAway,
+    ladder:
+      ctx.party.ladder === null
+        ? null
+        : {
+            weapons: ctx.party.ladder.weapons,
+            stab: ctx.party.ladder.stab,
+            catchUp: ctx.party.ladder.catchUp,
+            killsPerLevel: ctx.party.ladder.killsPerLevel,
+          },
   };
   const syncView = (): void => {
     view.tick = ctx.tick;
@@ -1113,6 +1137,8 @@ export function createSim(config: SimConfig): Sim {
       s.inButtons[e] = 0;
       s.inMoveX[e] = 0;
       s.inMoveY[e] = 0;
+      // M14 (C): ficar sem entrada não é soltar o gatilho: a carga e a rajada acabam sem tiro.
+      s.clearAct(e);
       return;
     }
     // Contagem inicial: só a mira e a primária valem (a troca de arma pedida agora entra quando a partida começar).
@@ -1121,6 +1147,7 @@ export function createSim(config: SimConfig): Sim {
     s.inButtons[e] = frozen ? 0 : f.buttons & 0xffff;
     s.inMoveX[e] = frozen ? 0 : dequantizeAxis(f.moveX);
     s.inMoveY[e] = frozen ? 0 : dequantizeAxis(f.moveY);
+    if (frozen && !predicting) s.clearAct(e);
     // RF (o vai-e-volta do online): o pedido do humano que a sim deixou velho é ignorado até mudar (`systems/hand.ts`).
     if (!frozen) requestWeapon(ctx, e, f.weapon & 0xff, (f.buttons & FRAME_HUMAN) !== 0);
     if ((s.flags[e]! & ENTITY_FLAG.downed) !== 0) {
@@ -1214,8 +1241,8 @@ export function createSim(config: SimConfig): Sim {
           if (s.kind[e] === ENTITY_KIND.bobo) ctx.rules.speed[e] = s.team[e] === 1 ? ctx.party.infectedSpeed : 1;
         }
       }
-      // M6 (fase 3): as regras do Jugg (a velocidade dele) também saem do time.
-      syncJuggRules(ctx);
+      // M6 (fase 3): as regras do Jugg (a velocidade dele) também saem do time; M14 (G): a do último degrau, do nível.
+      syncPartyRules(ctx);
       // M6 (fase 4): os modificadores que chegaram (a gravidade e a velocidade da predição).
       applyChaos(ctx);
       mapObjects?.sync();
@@ -1254,11 +1281,12 @@ export function createSim(config: SimConfig): Sim {
       out[20] = s.wallKeys[e * 2]!;
       out[21] = s.wallKeys[e * 2 + 1]!;
       out[22] = s.slideBufferTicks[e]!;
+      out[PREDICT_PUSH] = (s.pushSeq[e]! << 2) | s.pushAir[e]!;
     },
     load(e, from): void {
       // M6 (fase 3, revisão): o próprio time chega do snapshot mais novo (os outros, do atrasado): as regras do Jugg
-      // (a velocidade) saem dele antes de refazer as entradas.
-      syncJuggRules(ctx);
+      // (a velocidade) saem dele antes de refazer as entradas. M14 (G): e a do último degrau.
+      syncPartyRules(ctx);
       applyChaos(ctx);
       const e3 = e * 3;
       s.position[e3] = from[0]!;
@@ -1284,6 +1312,8 @@ export function createSim(config: SimConfig): Sim {
       s.wallKeys[e * 2] = from[20]!;
       s.wallKeys[e * 2 + 1] = from[21]!;
       s.slideBufferTicks[e] = from[22]!;
+      s.pushSeq[e] = from[PREDICT_PUSH]! >> 2;
+      s.pushAir[e] = from[PREDICT_PUSH]! & 3;
     },
     round(phase, ticks): void {
       if (ctx.rounds === null) return;
@@ -1400,6 +1430,8 @@ export function createSim(config: SimConfig): Sim {
       // M7 (fase 6): a zona do Royale (o dano dela vale neste tick).
       royaleZoneSystem(ctx);
       damageSystem(ctx);
+      // M14 (C): os empurrões dos tiros deste tick, em quem sobrou.
+      pushSystem(ctx);
       // M6 (fase 1): os pontos do Domination (antes das regras, que olham o placar).
       dominationSystem(ctx);
       // M6 (fase 2): o Infection (a largada, o placar e quem venceu).
@@ -1415,6 +1447,8 @@ export function createSim(config: SimConfig): Sim {
       // M9 (fase 1b): de novo, pelo estado do fim do tick (o renascer e as rodadas teleportam): a view, a IA, o
       // snapshot lido de volta e o histórico do tiro no passado leem esta.
       updateChaosScales(ctx);
+      // M14 (C): quem está com o bumerangue fora da mão (a view).
+      updateWeaponAway(s);
       ctx.tick++;
       ctx.rewind?.record(s, ctx.tick);
       syncView();
@@ -1438,6 +1472,7 @@ export function createSim(config: SimConfig): Sim {
       mapObjects?.sync();
       // M9 (fase 1b): a escala de cada corpo é derivada (fora do snapshot): refeita do estado lido.
       updateChaosScales(ctx);
+      updateWeaponAway(s);
       // O tick volta e as posições mudam: as caixas guardadas do tick não valem mais.
       ctx.figures.invalidate();
       events.clear();

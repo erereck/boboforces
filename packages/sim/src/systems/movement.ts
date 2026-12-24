@@ -17,6 +17,7 @@ import { ARCADE_TUNING, type MovementProfile } from '../config/movement.ts';
 import { isBody, PART_TORSO, WEAPON_KILL_PLANE, WEAPON_NONE, type SimContext } from '../context.ts';
 import { secondsToTicks } from '../constants.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
+import { PUSH, riseCap, riseLeft, wallSlam } from './knockback.ts';
 
 /**
  * Passo 2: movimento e colisão (tecnico.md §7.2, gameplay.md §3.3). Perfil de movimento como dado; AABB varrida eixo a
@@ -189,6 +190,11 @@ function zombieTicksFor(type: number): ProfileTicks {
   if (type === ZOMBIE_TYPE.sprinter) return sprinterTicks;
   if (type === ZOMBIE_TYPE.chonker || type === ZOMBIE_TYPE.boss) return slowTicks;
   return zombieTicks;
+}
+
+/** M14 (C): o pulo no ar do Arcade depois do canhão não passa do teto de altura dele (`riseCap`). */
+function airJump(ctx: SimContext, e: number, y: number, vy: number, jump: number): number {
+  return ctx.s.pushAir[e] === 0 ? jump : Math.min(jump, Math.max(vy, riseCap(ctx, e, y)));
 }
 
 export function movementSystem(ctx: SimContext): void {
@@ -448,7 +454,7 @@ function moveBody(ctx: SimContext, e: number): void {
       p.wallJump === true && human && used1 === 0 ? touchingWall(ctx, x, y, z, height, colliders, used0, used1) : 0;
     if (wall !== 0) {
       s.wallKeys[e * 2 + (used0 === 0 ? 0 : 1)] = wall;
-      vy = pt.jumpSpeed;
+      vy = airJump(ctx, e, y, vy, pt.jumpSpeed);
       const side = wall >> 16;
       const push = ARCADE_TUNING.wallPushSpeed;
       if (side === 1) vx = -push;
@@ -466,7 +472,7 @@ function moveBody(ctx: SimContext, e: number): void {
       ctx.events.move(ctx.tick, s.idOf(e), 'jump', pt.jumpSpeed);
     } else if (p.doubleJump === true && s.airJumps[e]! < 1 && !groundBelow(ctx, x, y, z, vy, height, p, colliders)) {
       s.airJumps[e] = s.airJumps[e]! + 1;
-      vy = pt.jumpSpeed * ARCADE_TUNING.doubleJumpMul;
+      vy = airJump(ctx, e, y, vy, pt.jumpSpeed * ARCADE_TUNING.doubleJumpMul);
       // Vira para onde o jogador aponta, sem perder a velocidade que tinha (o analógico pela metade também).
       if (wishLen > 0) {
         const sp = Math.min(arcadeCap, Math.max(Math.sqrt(vx * vx + vz * vz), p.walk * ctx.rules.speed[e]!));
@@ -487,12 +493,17 @@ function moveBody(ctx: SimContext, e: number): void {
   if (vy < -MATCH_DEFAULTS.terminalSpeed) vy = -MATCH_DEFAULTS.terminalSpeed;
   const fallSpeed = -vy;
   setBox(box, x, y, z, crouching ? METRICS.aabbCrouchHeight : METRICS.aabbHeight);
-  const stepHeight = wasOnGround && !jumped ? METRICS.stepHeight : pt.airStep;
+  let stepHeight = wasOnGround && !jumped ? METRICS.stepHeight : pt.airStep;
+  // M14 (C): no salto do canhão, a borda também não passa do teto de altura dele.
+  if (!wasOnGround && s.pushAir[e] !== 0) stepHeight = Math.min(stepHeight, riseLeft(ctx, e, y));
   // Rampa linear até o alvo (média de início e fim) e depois velocidade constante; no atrito, a integral exata.
   const ramp = rampFrac * 0.5;
   const moveX = frictionTravel >= 0 ? vx0 * frictionTravel : (vx0 * ramp + vx * (1 - ramp)) * dt;
   const moveZ = frictionTravel >= 0 ? vz0 * frictionTravel : (vz0 * ramp + vz * (1 - ramp)) * dt;
   sweepAabb(ctx.grid, ctx.blocks, box, moveX, dy, moveZ, stepHeight, sweep, colliders);
+  // M14 (C): empurrado há pouco, a batida no bloco (a parte da velocidade contra ele).
+  const slamX = s.pushSlam[e] === 1 && sweep.hitX ? vx : 0;
+  const slamZ = s.pushSlam[e] === 1 && sweep.hitZ ? vz : 0;
   if (sweep.hitX) vx = 0;
   if (sweep.hitZ) vz = 0;
   if (sweep.hitY) vy = 0;
@@ -594,4 +605,7 @@ function moveBody(ctx: SimContext, e: number): void {
   if (sliding) fl |= F.sliding;
   if (ads) fl |= F.ads;
   s.flags[e] = fl;
+  if (onGround) s.pushGroundY[e] = y;
+  const slam = Math.sqrt(slamX * slamX + slamZ * slamZ);
+  if (slam >= PUSH.slamMps) wallSlam(ctx, e, slam, slamX / slam, slamZ / slam);
 }

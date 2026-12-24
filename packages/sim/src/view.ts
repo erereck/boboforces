@@ -1,5 +1,6 @@
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
 import type { ControlPointsView } from './systems/domination.ts';
+import type { LadderView } from './systems/gun-game.ts';
 import type { OwnerView } from './systems/owner.ts';
 import type { NavGrid } from '@boboforces/nav';
 import type { BlockRegistry, StaticColliders, WorldGrid } from '@boboforces/world';
@@ -55,6 +56,8 @@ export interface SimView {
   readonly perks: Uint8Array;
   /** M3 (fase 2b): os pontos de cada bobo no Bobo Zombies (0 fora do modo). */
   readonly points: Int32Array;
+  /** M14 (G): os abates já feitos no nível da escada do Gun Game (só passa de 0 com mais de 1 por nível). */
+  readonly ladderKills: Uint8Array;
   /** M7 (fase 2): o colete (0..100) e o kit de desarme (0/1) do BoboStrike. */
   readonly armor: Uint8Array;
   readonly kit: Uint8Array;
@@ -182,6 +185,20 @@ export interface SimView {
   readonly primaryChoice: Uint8Array;
   readonly secondaryChoice: Uint8Array;
   readonly meleeChoice: Uint8Array;
+  /**
+   * M14 (C): o que a arma na mão está fazendo (a HUD, as animações e o som; viaja na rede, o grupo `acts`): a carga da
+   * Kettle e o giro da Blender (0 a 1; 0 = parada), quantas balas da rajada ainda vão sair, e 1 = o bumerangue está fora da
+   * mão (não há ataque; ele voltou quando cai para 0).
+   */
+  readonly charge: Float32Array;
+  readonly spin: Float32Array;
+  readonly burstLeft: Uint8Array;
+  readonly weaponAway: Uint8Array;
+  /**
+   * M14 (G): a escada do Gun Game (`null` sem ela). O nível de cada bobo são os `points` (0 = o primeiro degrau; o
+   * tamanho da escada = fechou); `ladderLevel`, `onLastRung`, `ladderLeader` e `ladderTop` (`gun-game.ts`) leem daqui.
+   */
+  readonly ladder: LadderView | null;
 }
 
 /** M11 (fase 4): os pontos das armas no mapa (metros nos pés; o código da arma) e os ticks até a arma pega voltar. */
@@ -196,6 +213,19 @@ export interface MapWeaponsView {
  * Projéteis em voo (pool fixo; iterar de 0 a `count - 1` conferindo `alive[i]`). 3 valores por projétil em
  * `position`, `prevPosition` (o render interpola) e `velocity` (m/s; o render orienta o foguete por ela).
  */
+/** M14 (C): onde o chiclete e o bumerangue estão na vida deles (`ProjectileView.state`; os outros ficam no 0). */
+export const PROJECTILE_STATE = {
+  flying: 0,
+  /** O chiclete num bloco, e num bobo (`target`: ele acompanha o corpo). */
+  stuck: 1,
+  onBody: 2,
+  /** O chiclete de quem morreu: cai e gruda no chão, com o mesmo pavio. */
+  loose: 3,
+  /** O bumerangue voltando para a mão, e caído depois de bater num bloco (volta sozinho). */
+  returning: 4,
+  resting: 5,
+} as const;
+
 export interface ProjectileView {
   readonly count: number;
   readonly alive: Uint8Array;
@@ -205,6 +235,9 @@ export interface ProjectileView {
   readonly position: Float64Array;
   readonly prevPosition: Float64Array;
   readonly velocity: Float64Array;
+  /** M14 (C): `PROJECTILE_STATE`, e o bobo em que o chiclete está grudado (EntityId; `NULL_ENTITY` = nenhum). */
+  readonly state: Uint8Array;
+  readonly target: Uint32Array;
 }
 
 /** M2 (fase 2b): tipos de pickup (`PickupView.kind`). Valor novo entra no fim. */

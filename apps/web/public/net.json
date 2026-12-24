@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "protocolVersion": 18,
+  "protocolVersion": 19,
   "relays": [
     "wss://nos.lol",
     "wss://relay.nostr.dev.br",

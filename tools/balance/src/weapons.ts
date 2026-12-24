@@ -43,6 +43,11 @@ export const WEAPON_CLASS_BANDS = {
   secondary: { minS: 0.4, maxS: 0.55 },
   shotgunMaxShots: 2,
   precision: { body: 2, head: 1 },
+  /**
+   * M14 (C): a de carga (a Kettle): cheia, mata com 1 no corpo, mas só depois de ferver pelo menos `minChargeS` (o tempo
+   * dela é o da carga); o toque, sem ferver, precisa de 2 ou mais até na cabeça.
+   */
+  charged: { body: 1, tapHead: 2, minChargeS: 0.5 },
   explosiveMaxHits: 2,
 } as const;
 
@@ -53,7 +58,7 @@ export const WEAPON_TABLE: readonly {
   readonly cls: WeaponClass;
   readonly distanceM: number;
   /**
-   * M14: o comportamento que a sim ainda não faz (a frente C). Com ele, a arma mede e aparece no relatório, mas estar
+   * M14: o comportamento que a sim ainda não faz (hoje, nenhum). Com ele, a arma mede e aparece no relatório, mas estar
    * fora da faixa da classe não reprova. Fez o comportamento? Tire a linha.
    */
   readonly pending?: string;
@@ -70,20 +75,20 @@ export const WEAPON_TABLE: readonly {
   { code: WEAPON_CODE.crossbow, name: 'Twang', cls: 'precision', distanceM: 25 },
   { code: WEAPON_CODE.rocket, name: 'Kaboomer', cls: 'explosive', distanceM: 20 },
   { code: WEAPON_CODE.grenadeLauncher, name: 'Bloop', cls: 'explosive', distanceM: 16 },
-  { code: WEAPON_CODE.burstRifle, name: 'Hiccup', cls: 'auto', distanceM: 20, pending: 'rajada de 3' },
+  { code: WEAPON_CODE.burstRifle, name: 'Hiccup', cls: 'auto', distanceM: 20 },
   { code: WEAPON_CODE.heavyRifle, name: 'Woodpecker', cls: 'auto', distanceM: 20 },
-  { code: WEAPON_CODE.ricochetRifle, name: 'Pinball', cls: 'auto', distanceM: 20, pending: 'bala que quica' },
+  { code: WEAPON_CODE.ricochetRifle, name: 'Pinball', cls: 'auto', distanceM: 20 },
   { code: WEAPON_CODE.rapidSmg, name: 'Popcorn', cls: 'auto', distanceM: 10 },
   { code: WEAPON_CODE.drumSmg, name: 'Sewing Machine', cls: 'auto', distanceM: 10 },
   { code: WEAPON_CODE.beamSmg, name: 'Hair Dryer', cls: 'auto', distanceM: 8 },
-  { code: WEAPON_CODE.minigun, name: 'Blender', cls: 'auto', distanceM: 20, pending: 'giro' },
+  { code: WEAPON_CODE.minigun, name: 'Blender', cls: 'auto', distanceM: 20 },
   { code: WEAPON_CODE.autoPistol, name: 'Chatterbox', cls: 'secondary', distanceM: 10 },
   { code: WEAPON_CODE.pocketShotgun, name: 'Party Popper', cls: 'shotgun', distanceM: 3 },
   { code: WEAPON_CODE.doubleShotgun, name: 'Toaster', cls: 'shotgun', distanceM: 6 },
-  { code: WEAPON_CODE.airCannon, name: 'Big Sneeze', cls: 'shotgun', distanceM: 5, pending: 'empurrão' },
-  { code: WEAPON_CODE.chargeSniper, name: 'Kettle', cls: 'precision', distanceM: 40, pending: 'tiro carregado' },
+  { code: WEAPON_CODE.airCannon, name: 'Big Sneeze', cls: 'shotgun', distanceM: 5 },
+  { code: WEAPON_CODE.chargeSniper, name: 'Kettle', cls: 'precision', distanceM: 40 },
   { code: WEAPON_CODE.miniRocket, name: 'Bottle Rocket', cls: 'explosive', distanceM: 20 },
-  { code: WEAPON_CODE.stickyLauncher, name: 'Gumdrop', cls: 'explosive', distanceM: 16, pending: 'grudar e detonar' },
+  { code: WEAPON_CODE.stickyLauncher, name: 'Gumdrop', cls: 'explosive', distanceM: 16 },
 ];
 
 export interface WeaponTheory {
@@ -93,6 +98,10 @@ export interface WeaponTheory {
   readonly headShots: number;
   /** Intervalo entre disparos (s): a cadência, ou a recarga no pente de 1 (a besta). */
   readonly intervalS: number;
+  /** M14 (C): antes do 1º tiro (s): a carga cheia da Kettle (o resto atira na hora; o giro da Blender é medido à parte). */
+  readonly windupS: number;
+  /** M14 (C): os tiros na cabeça sem carregar nada (0 = a arma não carrega). */
+  readonly tapHeadShots: number;
   readonly ttkBodyS: number;
   readonly ttkHeadS: number;
 }
@@ -104,13 +113,23 @@ export function weaponTheory(def: WeaponDef): WeaponTheory {
   const bodyShots = Math.ceil(BASE_HP / perShot);
   const headShots = Math.ceil(BASE_HP / (perShot * headMul));
   const intervalS = def.clipSize === 1 ? Math.max(60 / def.rpm, def.reloadS) : 60 / def.rpm;
+  // M14 (C): na rajada, os tiros de dentro dela saem na cadência dela; o `rpm` é a média com a pausa.
+  const inBurst = def.burstCount > 1 ? 60 / def.burstRpm : intervalS;
+  const at = (shots: number): number => {
+    const n = shots - 1;
+    const bursts = Math.floor(n / def.burstCount);
+    return bursts * def.burstCount * intervalS + (n % def.burstCount) * inBurst;
+  };
+  const windupS = def.chargeS;
   return {
     perShot,
     bodyShots,
     headShots,
     intervalS,
-    ttkBodyS: (bodyShots - 1) * intervalS,
-    ttkHeadS: (headShots - 1) * intervalS,
+    windupS,
+    tapHeadShots: def.chargeS > 0 ? Math.ceil(BASE_HP / (def.chargeMinDamage * headMul)) : 0,
+    ttkBodyS: windupS + at(bodyShots),
+    ttkHeadS: windupS + at(headShots),
   };
 }
 
@@ -129,6 +148,12 @@ export function classProblem(cls: WeaponClass, t: WeaponTheory): string | null {
     case 'shotgun':
       return t.bodyShots > b.shotgunMaxShots ? out(`${t.bodyShots} tiros de perto`) : null;
     case 'precision':
+      if (t.windupS > 0) {
+        const c = b.charged;
+        return t.bodyShots !== c.body || t.tapHeadShots < c.tapHead || t.windupS < c.minChargeS - 1e-9
+          ? out(`carga de ${t.windupS} s: ${t.bodyShots} no corpo cheia, ${t.tapHeadShots} na cabeça sem ferver`)
+          : null;
+      }
       return t.bodyShots !== b.precision.body || t.headShots !== b.precision.head
         ? out(`${t.bodyShots}/${t.headShots} tiros (corpo/cabeça)`)
         : null;
@@ -143,7 +168,7 @@ export interface WeaponRow {
   readonly cls: WeaponClass;
   readonly distanceM: number;
   readonly theory: WeaponTheory;
-  /** O comportamento que falta (a frente C do M14), ou `null`. */
+  /** O comportamento que falta na sim, ou `null`. */
   readonly pending: string | null;
   rounds: number;
   /** Duelos que acabaram com uma morte pela arma (o resto: empate, ou morte por outra arma). */
@@ -339,7 +364,7 @@ export function formatWeaponReport(r: WeaponReport): string {
   }
   lines.push('');
   lines.push(
-    'TTK teórico: sem errar, de perto (corpo/cabeça). TTK medido: do 1º acerto no inimigo à morte, nos duelos decididos.',
+    'TTK teórico: sem errar, de perto (corpo/cabeça; na Kettle, a partir do gatilho: a carga cheia). TTK medido: do 1º acerto no inimigo à morte, nos duelos decididos.',
   );
   lines.push(r.ok ? 'OK: toda arma na faixa da classe dela.' : `FALHOU:\n  ${r.problems.join('\n  ')}`);
   return lines.join('\n');

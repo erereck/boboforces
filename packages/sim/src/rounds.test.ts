@@ -1,10 +1,12 @@
 import { MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
-import { quantizeAxis } from '@boboforces/input';
+import { BUTTON, quantizeAxis } from '@boboforces/input';
 import { BitReader, BitWriter } from '@boboforces/shared';
 import { cellCenter, createTestBlocks, createWorldGrid, fillBox, makeCell, type MapSpawn } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
+import { WEAPON_CODE, weaponDef } from './config/weapons.ts';
 import { SIM_HZ } from './constants.ts';
 import { ENTITY_FLAG, entityIndex } from './entity.ts';
+import type { SimEvent } from './events.ts';
 import { createInputFrames } from './loop.ts';
 import { createSim, type Sim, type SimMap } from './sim.ts';
 import { JUGG_FIXED, juggernautHp } from './systems/party.ts';
@@ -41,6 +43,40 @@ const recipe: MatchRecipe = {
 
 const entity = (sim: Sim, c: number): number => entityIndex(sim.controllerEntity(c));
 const DEAD = ENTITY_FLAG.dead;
+
+describe('M14 (C): a rodada que congela não atira por ninguém', () => {
+  it('a Kettle carregando e a Hiccup no meio da rajada quando a rodada acaba: nenhum tiro', () => {
+    for (const code of [WEAPON_CODE.chargeSniper, WEAPON_CODE.burstRifle]) {
+      const id = weaponDef(code)!.id;
+      const sim = createSim({ recipe: { ...recipe, weapons: { allowed: [id] } }, map: flatMap(), humans: 3 });
+      const v = sim.view();
+      const r = v.rounds!;
+      const f = createInputFrames();
+      for (let t = 0; t < JUGG_FIXED.startS * SIM_HZ + 120; t++) sim.step(f);
+      expect(r.data[ROUND.phase]).toBe(ROUND_PHASE.live);
+      const e = entity(sim, 1);
+      expect(v.weapon[e], id).toBe(code);
+      f[1]!.buttons = BUTTON.fire;
+      for (let t = 0; t < (code === WEAPON_CODE.burstRifle ? 1 : 40); t++) sim.step(f);
+      expect(v.charge[e]! + v.burstLeft[e]!, id).toBeGreaterThan(0);
+      const out: SimEvent[] = [];
+      sim.drainEvents(out);
+      v.position[entity(sim, 0) * 3 + 1] = -100;
+      let after = 0;
+      for (let t = 0; t < 60; t++) {
+        const over = r.data[ROUND.phase] === ROUND_PHASE.over;
+        out.length = 0;
+        sim.step(f);
+        sim.drainEvents(out);
+        if (over) after += out.filter((ev) => ev.type === 'shot').length;
+      }
+      expect(r.data[ROUND.phase], id).toBe(ROUND_PHASE.over);
+      expect(after, id).toBe(0);
+      expect(v.charge[e]! + v.burstLeft[e]!, id).toBe(0);
+      sim.dispose();
+    }
+  });
+});
 
 describe('rodadas: o Juggernaut Fixo (M7 fase 0)', () => {
   it('cada um é o Jugg numa rodada; a compra congela; cair entrega a rodada; o tempo dá a rodada ao Jugg', () => {

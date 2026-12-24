@@ -9,6 +9,7 @@ import type {
   MeleeEvent,
   ImpactEvent,
   KillEvent,
+  LadderEvent,
   MatchPhaseEvent,
   WaveEvent,
   BarricadeEvent,
@@ -29,6 +30,7 @@ import type {
   UnstuckEvent,
   WeaponEvent,
 } from './events.ts';
+import type { LadderReason } from './systems/gun-game.ts';
 import type { OwnerCommandKind, OwnerFail } from './systems/owner.ts';
 import type { MatchPhase } from './view.ts';
 
@@ -260,6 +262,12 @@ export class EventQueue {
     4,
   );
 
+  /** M14 (G): o nível do Gun Game. */
+  private readonly ladders = new EventPool<Mutable<LadderEvent>>(
+    () => ({ type: 'ladder', tick: 0, entity: 0, from: 0, to: 0, reason: 'kill', stab: false, by: 0 }),
+    4,
+  );
+
   get size(): number {
     return this.length;
   }
@@ -290,6 +298,7 @@ export class EventQueue {
     this.ricochets.reset();
     this.owners.reset();
     this.ammos.reset();
+    this.ladders.reset();
   }
 
   /** Copia as referências para `out` (sem limpar `out`) e esvazia a fila. Os objetos valem até o próximo `clear`. */
@@ -604,6 +613,27 @@ export class EventQueue {
     e.entity = entity;
     e.ok = ok;
     e.reason = reason;
+    this.push(e);
+  }
+
+  /** M14 (G): o nível de `entity` mudou na escada do Gun Game. */
+  ladder(
+    tick: number,
+    entity: EntityId,
+    from: number,
+    to: number,
+    reason: LadderReason,
+    stab: boolean,
+    by: EntityId,
+  ): void {
+    const e = this.ladders.acquire();
+    e.tick = tick;
+    e.entity = entity;
+    e.from = from;
+    e.to = to;
+    e.reason = reason;
+    e.stab = stab;
+    e.by = by;
     this.push(e);
   }
 

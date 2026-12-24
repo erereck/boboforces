@@ -2299,7 +2299,7 @@ describe('Bobo Training (M2, fase 5d)', () => {
     game.dispose();
   }, 60_000);
 
-  it('M6 (fase 2; M13, E): Modos → Gun Game: a escada na receita e só a 1ª arma na mão', async () => {
+  it('M6 (fase 2; M13, E): Modos → Gun Game: a escada na receita, a 1ª arma na mão e a faca do lado', async () => {
     const { platform, game } = await bootToTitle();
     titleTo(platform, 'modes');
     // O Gun Game abre a Festa, embaixo dos Times.
@@ -2307,14 +2307,39 @@ describe('Bobo Training (M2, fase 5d)', () => {
     platform.tap('Enter');
     platform.tap('Enter');
     await untilRunning(platform, game);
+    // M14 (G): o recente guarda a opção (a escada sorteada muda a cada partida).
+    expect(game.save.presets.recent[0]!.gunGame?.ladder).toBe('random');
     expect(game.save.presets.recent[0]!.weapons?.ladder?.[0]).toBe('rifle');
     const sim = game.match!.sim;
     const v = sim.view();
     const me = entityIndex(sim.controllerEntity(0));
-    // Só o fuzil: os outros slots vazios.
+    // A cena montou a Sorteada (13 armas com o arsenal de antes do M14; a faca fecha): a 1ª na mão, a faca do lado (6)
+    // e os outros slots vazios.
+    const ladder = [...v.ladder!.weapons];
+    expect(ladder.length).toBeGreaterThanOrEqual(13);
+    expect(ladder.at(-1)).toBe(6);
+    expect(v.weapon[me]).toBe(ladder[0]);
     const slots = [...v.loadout.subarray(me * 4, me * 4 + 4)];
-    expect(slots.filter((c) => c !== 255)).toHaveLength(1);
+    expect(slots.filter((c) => c !== 255)).toEqual([ladder[0], 6]);
     game.dispose();
+  }, 60_000);
+
+  it('M14 (G): a Sorteada da 1ª partida muda com a hora do pedido, mesmo com o boot igual', async () => {
+    const first = async (waitMs: number): Promise<string> => {
+      const { platform, game } = await bootToTitle();
+      platform.pump(1, waitMs);
+      titleTo(platform, 'modes');
+      platform.tap('ArrowDown');
+      platform.tap('Enter');
+      platform.tap('Enter');
+      await untilRunning(platform, game);
+      const ladder = [...game.match!.sim.view().ladder!.weapons].join();
+      game.dispose();
+      return ladder;
+    };
+    const base = await first(16);
+    expect(await first(16)).toBe(base);
+    expect(await first(17)).not.toBe(base);
   }, 60_000);
 
   it('M11 (fase 3; M13, E): Modos → Fortaleza: a cena carrega a Fazenda à noite com o gerador na sala', async () => {

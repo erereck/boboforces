@@ -38,11 +38,21 @@ export const TRACER_LOOK: Readonly<Record<TracerStyle, TracerLook>> = {
     color: 0xfff6c8,
     alpha: 1,
   },
+  // M14 (C): 15 tiros por segundo de até 12 m: cada um vive o bastante para o seguinte sair por cima da cauda dele.
+  [TRACER_STYLE.jet]: {
+    size: 0.09,
+    speed: 60,
+    minLife: 0.12,
+    maxLife: 0.22,
+    tail: 5,
+    color: 0xffb27a,
+    alpha: 0.45,
+  },
 };
 
 /** O estilo do número guardado no pedido (qualquer outro valor vira o de sempre). */
 export function tracerLookOf(style: number): TracerLook {
-  return style === TRACER_STYLE.ricochet ? TRACER_LOOK[TRACER_STYLE.ricochet] : TRACER_LOOK[TRACER_STYLE.normal];
+  return TRACER_LOOK[style as TracerStyle] ?? TRACER_LOOK[TRACER_STYLE.normal];
 }
 
 /** Vida (s) do traçante de `len` metros no estilo `look`. */

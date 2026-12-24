@@ -67,7 +67,9 @@ Cada uma num worktree, com revisão do Opus antes da junção.
 3. **Os sons (S):** os tiros sintetizados, a sensação (coice, vibração), os sons do Gun Game.
    - **feita em 23/12** (ARCHITECTURE §26.2).
 4. **O Gun Game na sim (G):** as escadas, a facada, o empurrãozinho, o final, os consertos, os bots.
+   - **feita em 23/12** (ARCHITECTURE §26.5).
 5. **Os comportamentos (C):** depois da base; rajada, quique, calor, giro, carga, atravessar, empurrão, grudar, voltar.
+   - **feita em 23/12** (ARCHITECTURE §26.6).
 6. **O Gun Game na tela (T):** depois da base; as fichas, a prévia, a coroa, o Tab, o resultado, os menus, o Online.
 7. **A escolha de armas (E):** depois da base; o seletor em 2 passos (classe → arma), a Personalizada, o card do bot, o
    Laboratório.
@@ -93,4 +95,4 @@ Cada uma num worktree, com revisão do Opus antes da junção.
 | AO3 | **A facada sobe você e rebaixa a vítima**, com a faca sempre à mão no Gun Game. | Assim |
 | AO4 | **O empurrãozinho:** quem ficou muito para trás (mais de 1/4 da escada) sobe 2 por abate, ou 3 se passou da metade. | Assim |
 | AO5 | **As armas novas nos outros modos:** no loot do Royale, na Caixa Misteriosa e na mão dos bots. | Assim |
-| AO6 | **O salto do Big Sneeze:** atirar no chão sobe você até 2,5 m acima do último chão (alcança muros e caixas altas, não os telhados), em qualquer mapa e gravidade. | Assim |
+| AO6 | **O salto do Big Sneeze:** atirar no chão sobe você até 2,25 m acima do último chão (alcança muros e caixotes, não os contêineres nem os telhados), em qualquer mapa e gravidade. | Assim |

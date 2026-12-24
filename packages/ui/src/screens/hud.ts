@@ -223,6 +223,16 @@ export interface HudModel {
   readonly damageWeights?: Float32Array;
   /** O tamanho do pente (a ≤ 25% dele o pente fica âmbar); 0 = não sabe. */
   clipSize?: number;
+  /**
+   * M14 (C): a arma que esquenta: o calor (0..1; < 0 ou ausente = a arma tem pente) numa barra no lugar do número, do
+   * mesmo tamanho; quente (âmbar), travada (vermelha) e o apagado do pisca.
+   */
+  heat?: number;
+  heatWarm?: boolean;
+  heatLocked?: boolean;
+  heatDim?: boolean;
+  /** M14 (C): a carga do tiro (0..1; < 0 = nenhuma): os pontos em volta da retícula acendem até fechar o anel. */
+  charge?: number;
   /** A recarga, 0..1 (< 0 = nenhuma): a barra embaixo da retícula, no lugar da do pavio. */
   reload?: number;
   /** "R recarrega" embaixo da retícula (pente vazio com reserva): a tecla, o glifo (como `tipGlyph`) e o texto. */
@@ -371,6 +381,27 @@ export function hitPrimaryOption(hit: PrimaryHit, x: number, y: number, slack = 
 
 /** M2: modos da munição no HUD (`HudModel.ammoMode`). */
 export const HUD_AMMO = { none: 0, clip: 1, full: 2 } as const;
+
+/** M14 (C): a barra do calor (× s) no lugar do número do pente, e o anel da carga: quantos pontos e o menor raio (× s). */
+const HEAT_BAR_W = 44;
+const CHARGE_DOTS = 12;
+const CHARGE_RING = 22;
+/** O lado (px) de um ponto do anel cheio, o maior. */
+const chargeDot = (s: number): number => Math.max(3, Math.round(3.4 * s));
+
+/** M14 (C): a carga do tiro: os pontos acendem no sentido do relógio a partir do alto; cheia, todos maiores. */
+function drawChargeRing(out: DrawList, cx: number, cy: number, r: number, charge: number, s: number): void {
+  const full = charge >= 1;
+  const lit = full ? CHARGE_DOTS : Math.floor(charge * CHARGE_DOTS);
+  const size = full ? chargeDot(s) : Math.max(3, Math.round(2.6 * s));
+  for (let i = 0; i < CHARGE_DOTS; i++) {
+    const a = (i * Math.PI * 2) / CHARGE_DOTS;
+    const x = Math.round(cx + Math.sin(a) * r - size / 2);
+    const y = Math.round(cy - Math.cos(a) * r - size / 2);
+    pushRect(out, x - 1, y - 1, size + 2, size + 2, withAlpha(COLORS.bunker, 0.6));
+    pushRect(out, x, y, size, size, i < lit ? COLORS.acao : withAlpha(COLORS.texto, 0.3));
+  }
+}
 
 /** M2: formas da retícula (`HudModel.crosshair`). */
 export const HUD_CROSSHAIR = { cross: 0, dot: 1 } as const;
@@ -1541,13 +1572,19 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     let edge =
       touch === HUD_TOUCH_SIDE.none ? right : touch === HUD_TOUCH_SIDE.rightHanded ? hpX + hpW + gap : hpX - gap;
     if (mode !== HUD_AMMO.none) {
-      const withReserve = mode === HUD_AMMO.full && !compact;
-      let w = numberWidth(hud, clip, 0, numberPx);
+      const heat = model.heat ?? -1;
+      const withReserve = mode === HUD_AMMO.full && !compact && heat < 0;
+      let w = heat >= 0 ? Math.round(HEAT_BAR_W * s) : numberWidth(hud, clip, 0, numberPx);
       if (withReserve) w += textWidth(hud, sep, numberPx) + numberWidth(hud, reserve, 0, numberPx);
       const x = toRight ? edge : edge - w - pad * 2;
       plate(out, x, y, w + pad * 2, h, s);
       let tx0 = x + pad;
-      tx0 += paintNumber(out, hud, clip, 0, tx0, y + pad, numberPx, clipColor);
+      if (heat >= 0) {
+        const bh = Math.max(4, Math.round(capN * 0.6));
+        const color = model.heatLocked ? COLORS.perigo : model.heatWarm ? COLORS.acao : COLORS.texto;
+        const dim = model.heatDim ? withAlpha(color, 0.45) : color;
+        paintBar(out, tx0, Math.round(y + (h - bh) / 2), w, bh, clamp01(heat), COLORS.linha, dim);
+      } else tx0 += paintNumber(out, hud, clip, 0, tx0, y + pad, numberPx, clipColor);
       if (withReserve) {
         tx0 += paintText(out, hud, sep, tx0, y + pad, numberPx, COLORS.textoBaixo);
         paintNumber(out, hud, reserve, 0, tx0, y + pad, numberPx, COLORS.textoBaixo);
@@ -1698,6 +1735,14 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
         );
       } else pushRect(out, Math.round(cx - w / 2), below, Math.round(w * clamp01(reload)), h, COLORS.acao);
       below += h + gap;
+    }
+    const charge = model.charge ?? -1;
+    if (charge >= 0) {
+      // Em volta da retícula, por maior que ela esteja (o tamanho dos Ajustes, a abertura), e o texto começa embaixo dele.
+      const dot = chargeDot(s) + 2;
+      const r = Math.max(CHARGE_RING * s, crossGap + len + dot / 2 + Math.max(2, 2 * s));
+      drawChargeRing(out, cx, cy, r, charge, s);
+      below = Math.max(below, Math.round(cy + r + dot / 2 + gap));
     }
     const marker = Math.max(model.hitMarker, model.headshotMarker);
     if (marker > 0.01) {
