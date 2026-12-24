@@ -2159,6 +2159,19 @@ describe('Novidades (M2, fase 4g)', () => {
     game.dispose();
   }, 60_000);
 
+  it('o splash sai já nas Novidades do boot, uma vez só', async () => {
+    const stats = { ...EMPTY_STATS, totals: { ...EMPTY_STATS.totals, matches: 3 } };
+    const { platform, game, events } = await bootToTitle('web', {}, { stats: JSON.stringify(stats) });
+    expect(game.screen).toBe('news');
+    expect(events).toEqual(['menuReady']);
+    expect(platform.logLines.filter((l) => l.startsWith(MENU_READY_MARKER))).toHaveLength(0);
+    platform.tap('Enter');
+    expect(game.screen).toBe('title');
+    expect(events).toEqual(['menuReady']);
+    expect(platform.logLines.filter((l) => l.startsWith(MENU_READY_MARKER))).toHaveLength(1);
+    game.dispose();
+  }, 60_000);
+
   it('instalação nova: direto no título, com a versão marcada como vista', async () => {
     const { game } = await bootToTitle();
     expect(game.screen).toBe('title');

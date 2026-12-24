@@ -51,6 +51,8 @@ e as ondas do Zombies (#90). Lançada a pedido do Erick (#92).
 - **O fim da partida:** no Online, o amigo não lê mais "EMPATE" quando alguém venceu, e no sofá a vitória do P2 no todos
   contra todos toca o som de vitória.
 - **As Novidades** falam da v4. Na v3, o item dos menus novos era o sexto de uma tela que mostra cinco e nunca apareceu.
+  E quem voltava ao jogo numa versão nova, na web, ficava preso no CARREGANDO com as Novidades escondidas atrás: agora
+  a capa sai.
 
 ## v3 — Primeiro Bloco — 2026-11-29
 

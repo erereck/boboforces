@@ -144,7 +144,7 @@ export const MENU_READY_MARKER = '[boot] menu-ready';
 export interface GameHooks {
   /** Progresso do carregamento inicial, de 0 a 1 (barra do splash na web). */
   onProgress?(fraction: number): void;
-  /** O primeiro frame do título foi desenhado (a web troca o splash pela canvas). */
+  /** O primeiro frame do título, ou das Novidades do boot, foi desenhado (a web troca o splash pela canvas). */
   onMenuReady?(): void;
   /** Falha que impede o jogo de seguir (asset essencial, erro dentro do frame). O laço para. */
   onError?(error: unknown): void;
@@ -2108,12 +2108,23 @@ export function startGame(deps: GameDeps): GameHandle {
     thumbs.start();
   }
 
-  /** O primeiro frame do título (ou do aviso de retrato por cima dele): o splash da casca pode sair. */
+  /** O splash da casca já saiu. */
+  let coverLifted = false;
+
+  /**
+   * O primeiro frame do título (ou do aviso de retrato por cima dele). O splash sai também nas Novidades do boot: quem
+   * vem de outra versão abre nelas e ficava preso no CARREGANDO. O resto (som, link de sala) espera o título.
+   */
   function checkMenuReady(): void {
-    if (menuReady || screen !== (localEdition ? 'couch' : 'title')) return;
+    if (menuReady) return;
+    const home = screen === (localEdition ? 'couch' : 'title');
+    if (!coverLifted && (home || screen === 'news')) {
+      coverLifted = true;
+      hooks.onMenuReady?.();
+    }
+    if (!home) return;
     menuReady = true;
     log(`${MENU_READY_MARKER} ${Math.round(platform.now() - bootAt)} ms`);
-    hooks.onMenuReady?.();
     void startSoundFiles();
     pickAutoQuality();
     // M13 (E, AN7): o pedaço dos editores não é pedido aqui (`autoLoadEditors`); se ele já chegou (um Ajustes aberto
