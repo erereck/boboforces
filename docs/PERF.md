@@ -621,6 +621,10 @@ O `size-check` depois de cada junção (o portão de cada fase, no `main`):
 - **Os modelos** entraram quase de graça: a tira passou a PNG de paleta (26,8 → 11,4 KB).
 - **O desenho:** 7 programas de shader, como antes. A arma nova que gira no cartão de subir é +1 draw, só com ela na tela;
   a peça que se mexe (os canos, as torradas, a tampa) é um 2º draw com os mesmos vértices e o mesmo material.
+- **O quadro não mudou:** bench pareado no Edge headless (placa integrada, 1280×720, 24 bots de fuzil, 25 s), antes do M14
+  (`55268c5`) / agora (`03496e6`). 1 vista: CPU p50 3,6 / 3,7 ms, 44,8 / 44,8 draws. 4 vistas: CPU p50 7,1 / 7,8 ms, 32,2 /
+  32,3 draws na 1ª vista, 33 / 30 fps (outra rodada do mesmo build deu 37: é ruído). 7 programas nos dois. O bench põe todos
+  de fuzil: o custo das armas novas atirando não está medido aqui.
 
 ## 2. Frame no aparelho (painel F2)
 
