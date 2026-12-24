@@ -1,6 +1,7 @@
 import {
   BOT_LEVELS,
   builtinBotRef,
+  GUN_GAME_LADDERS,
   PLATFORM_PROFILES,
   presetLevel,
   recipeLimitsFor,
@@ -14,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { MAP_MODES, type MenuMap } from './maps.ts';
 import {
   BRIEF_ROWS,
+  briefLine,
   briefRecipe,
   briefValue,
   buildHub,
@@ -29,7 +31,7 @@ import {
   type BriefSettings,
   type HubEntry,
 } from './modes-catalog.ts';
-import { MORE_MODE_CARDS, moreModePreset } from './more-modes.ts';
+import { LADDER_TIME_S, MORE_MODE_CARDS, moreModePreset, withLadder } from './more-modes.ts';
 import { roomPreset } from './online-presets.ts';
 import { factoryPresets, quickToPreset } from './quick-match.ts';
 import { STORAGE_RECIPE_LIMITS } from './save-store.ts';
@@ -90,15 +92,18 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     const gun = moreModePreset('gunGame')!;
     const tdm = quickToPreset({ mode: 'warfare.tdm', map: 'port', level: 'tryhard', size: 5, minutes: 10 });
     const room = (family: PlatformFamily): HubEntry[] =>
-      buildHub({ family, recent: [gun, tdm], favorites: [moreModePreset('paintball')!], room: true }).flatMap(
-        (s) => s.entries,
-      );
+      buildHub({
+        family,
+        recent: [moreModePreset('infection')!, gun, tdm],
+        favorites: [moreModePreset('paintball')!],
+        room: true,
+      }).flatMap((s) => s.entries);
     const pc = room('pc');
     const modes = pc.filter((e) => e.category !== 'continue' && e.category !== 'ready').map((e) => e.id);
     expect(modes).toEqual(ROOM_HUB_IDS);
     expect(room('mobile').map((e) => e.id)).not.toContain('royaleGrande');
     // O Continuar só com o que a sala joga; os Prontos (Times e Zombies) todos.
-    expect(pc.filter((e) => e.category === 'continue').map((e) => e.recipe)).toEqual([tdm]);
+    expect(pc.filter((e) => e.category === 'continue').map((e) => e.recipe)).toEqual([gun, tdm]);
     expect(pc.filter((e) => e.category === 'ready')).toHaveLength(factoryPresets().length);
     const limits = limitsOf('pc');
     const at = (id: string): MatchRecipe => {
@@ -174,6 +179,37 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     expect(at('zombies').map).toBe('base');
     expect(at('training').mode).toBe('training');
     expect(at('sandbox').mode).toBe('sandbox');
+  });
+
+  it('M14 (T): a linha Escada do Gun Game no lugar da Duração: a frase, o tempo e a receita de cada uma', () => {
+    const limits = limitsOf('pc');
+    const gun = entries('pc').find((e) => e.id === 'gunGame')!;
+    expect(gun.rows).toEqual(['map', 'level', 'size', 'ladder']);
+    let s = settingsFor(gun, 'normal', limits);
+    const seen: string[] = [];
+    const lines = new Set<string>();
+    for (const kind of GUN_GAME_LADDERS) {
+      expect(s.ladder).toBe(kind);
+      const r = briefRecipe(gun, s, limits)!;
+      expect(r.gunGame).toEqual({ ladder: kind });
+      expect(r.match!.timeLimitS).toBe(LADDER_TIME_S[kind]);
+      expect(durationText(r)).toMatch(/^uns \d+ min$/);
+      seen.push(briefValue(gun, s, 'ladder'));
+      lines.add(briefLine(gun, s));
+      s = stepBrief(gun, s, 'ladder', 1, limits);
+    }
+    expect(s.ladder).toBe('random');
+    expect(stepBrief(gun, s, 'ladder', -1, limits).ladder).toBe('full');
+    expect(seen).toEqual(['Sorteada', 'Clássica', 'Relâmpago', 'Maluca', 'Arsenal completo']);
+    expect(lines.size).toBe(5);
+    expect(briefLine(gun, s)).toBe(gun.line);
+    // A última partida abre com a escada dela; a lista à mão de uma partida antiga, na Sorteada.
+    const full = withLadder(moreModePreset('gunGame')!, 'full');
+    expect(settingsFor(gun, 'normal', limits, full).ladder).toBe('full');
+    const { gunGame: _none, ...old } = full;
+    expect(settingsFor(gun, 'normal', limits, old).ladder).toBe('random');
+    // Com outro tempo escolhido na Personalizada, o resumo diz o tempo.
+    expect(durationText({ ...full, match: { ...full.match, timeLimitS: 300 } })).toBe('5 min');
   });
 
   it('as linhas: os mapas dão a volta, o tamanho cabe no mapa novo, o nível para nas pontas', () => {
@@ -330,7 +366,7 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     const ffa = quickToPreset({ mode: 'warfare.ffa', map: 'port', level: 'normal', size: 5, minutes: 5 });
     expect(cardForRecipe(ffa)).toBe('warfare.ffa');
     expect(cardForRecipe({ ...ffa, mode: 'outro' })).toBeNull();
-    expect(BRIEF_ROWS).toEqual(['map', 'level', 'size', 'minutes']);
+    expect(BRIEF_ROWS).toEqual(['map', 'level', 'size', 'ladder', 'minutes']);
     expect(BOT_LEVELS).toContain(
       presetLevel({ ...ffa, teams: [{ humans: 'all', bots: [{ ref: builtinBotRef('vibe'), count: 1 }] }] }),
     );

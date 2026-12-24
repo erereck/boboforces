@@ -908,6 +908,31 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
     },
     walled: (v, x, y, z) => occluded(v, x, y, z, listenerDistance(x, y, z)),
   });
+  let closer: number = NULL_ENTITY;
+  /** O fim chegou e a view ainda não sabe quem venceu (o amigo online). */
+  let endPending = false;
+  /** O som do fim: a vitória é de quem joga nesta tela (no sofá, em qualquer das vistas) ou do time dele. */
+  const playEnd = (v: SimView, nowS: number): void => {
+    endPending = false;
+    const me = deps.localEntity(0);
+    const i = entityIndex(me);
+    let win = false;
+    let tie = false;
+    if (closer !== NULL_ENTITY) {
+      win = localIndex(closer) >= 0 || (!deps.ffa && me !== NULL_ENTITY && v.team[entityIndex(closer)] === v.team[i]);
+    } else if (deps.ffa || deps.soloWinner === true) {
+      const winner = v.match.winnerEntity;
+      win = winner !== NULL_ENTITY && localIndex(winner) >= 0;
+      tie = winner === NULL_ENTITY;
+    } else {
+      win = me !== NULL_ENTITY && i < v.count && v.match.winnerTeam === v.team[i];
+      // Revisão: contra os zumbis, sem vencedor é a derrota (a sim grava -1 quando o time cai).
+      tie = v.match.winnerTeam < 0 && deps.coop !== true;
+    }
+    // M12 (fase 4): as vinhetas de 3 s e o empate (antes mudo), com a música 8 dB abaixo durante.
+    playFlat(tie ? 'empate' : win ? 'vitoria' : 'derrota', nowS);
+    mixer.duckMusic(MATCH_SOUND.jingleDuckDb, MATCH_SOUND.duckS, MATCH_SOUND.jingleS);
+  };
   const gunGame = createGunGameSound({
     flat(id, nowS, volume, rate) {
       // Por fora do "duck" da morte: cair de nível acontece justo quando você morre.
@@ -1423,23 +1448,15 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
           } else if (ev.action === 'move') playAt(v, 'caixa-ursinho', null, x, y, z, nowS, rank);
           break;
         }
+        // M14 (T): quem fechou a escada do Gun Game: no online, o fim chega ao amigo antes do vencedor na view.
+        case 'ladder':
+          if (v.ladder !== null && ev.to >= v.ladder.weapons.length) closer = ev.entity;
+          break;
         case 'matchPhase': {
           if (ev.phase !== 'ended') break;
-          const me = deps.localEntity(0);
-          const i = entityIndex(me);
-          let win = false;
-          let tie = false;
-          if (deps.ffa || deps.soloWinner === true) {
-            win = v.match.winnerEntity === me && me !== NULL_ENTITY;
-            tie = v.match.winnerEntity === NULL_ENTITY;
-          } else {
-            win = me !== NULL_ENTITY && i < v.count && v.match.winnerTeam === v.team[i];
-            // Revisão: contra os zumbis, sem vencedor é a derrota (a sim grava -1 quando o time cai).
-            tie = v.match.winnerTeam < 0 && deps.coop !== true;
-          }
-          // M12 (fase 4): as vinhetas de 3 s e o empate (antes mudo), com a música 8 dB abaixo durante.
-          playFlat(tie ? 'empate' : win ? 'vitoria' : 'derrota', nowS);
-          mixer.duckMusic(MATCH_SOUND.jingleDuckDb, MATCH_SOUND.duckS, MATCH_SOUND.jingleS);
+          // No online, o evento pode chegar ao amigo antes de a view saber quem venceu: espera por ela (`frame`).
+          if (closer === NULL_ENTITY && v.match.phase !== 'ended') endPending = true;
+          else playEnd(v, nowS);
           break;
         }
         default:
@@ -1453,6 +1470,7 @@ export function createMatchSound(deps: MatchSoundDeps): MatchSound {
       for (let k = 0; k < blipAge.length; k++) blipAge[k] = blipAge[k]! + dt;
       // Contagem: 3, 2, 1 e o "vai" quando a partida começa a valer.
       const phase = v.match.phase;
+      if (endPending && phase === 'ended') playEnd(v, nowS);
       if (phase === 'warmup') {
         const secs = Math.ceil(v.match.countdownTicks / SIM_HZ);
         if (secs !== lastCount && secs >= 1 && secs <= 3) playFlat('contagem-bipe', nowS);

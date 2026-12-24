@@ -125,6 +125,7 @@ function setup(
     humans?: number;
     reduce?: boolean;
     coop?: boolean;
+    ffa?: boolean;
     ambient?: { wind: boolean; night: boolean };
   } = {},
 ) {
@@ -156,9 +157,9 @@ function setup(
   const sound = createMatchSound({
     mixer,
     humans,
-    localEntity: (p) => (p === 0 ? me : NULL_ENTITY),
+    localEntity: (p) => (p === 0 ? me : p === 1 && humans > 1 ? makeEntityId(9, 1) : NULL_ENTITY),
     hitmarker,
-    ffa: false,
+    ffa: opts.ffa === true,
     reduceEffects: () => opts.reduce === true,
     ...(opts.coop === true ? { coop: true } : {}),
     ...(opts.ambient ? { ambient: opts.ambient } : {}),
@@ -723,7 +724,8 @@ describe('sons da partida (fase 7b)', () => {
 
   it('M12 (fase 4): as vinhetas de fim (o empate também) abaixam a música 8 dB durante 3 s', () => {
     const { v, mixer, sound } = setup();
-    const match = v.match as { winnerTeam: number };
+    const match = v.match as { winnerTeam: number; phase: string };
+    match.phase = 'ended';
     match.winnerTeam = -1;
     sound.event({ type: 'matchPhase', tick: 0, phase: 'ended' }, v, 1);
     match.winnerTeam = 0;
@@ -734,9 +736,62 @@ describe('sons da partida (fase 7b)', () => {
     expect(mixer.ducks[0]).toEqual(['music', MATCH_SOUND.jingleDuckDb, MATCH_SOUND.duckS, MATCH_SOUND.jingleS]);
   });
 
+  it('M14 (T): a escada do Gun Game fechada: a vitória para quem é desta tela (P1 ou P2), a derrota para os outros', () => {
+    // A view do amigo online ainda não tem o vencedor quando o fim chega: vale o evento da escada.
+    const jingle = (by: number, extra: { ffa?: boolean; humans?: number }): string[] => {
+      const s = setup(extra);
+      const v = { ...s.v, ladder: { weapons: new Uint8Array(5) } } as unknown as SimView;
+      const p2 = makeEntityId(9, 1);
+      const who = by === 0 ? s.me : by === 1 ? p2 : s.bot;
+      const up = (to: number): SimEvent =>
+        ({ type: 'ladder', tick: 1, entity: who, from: to - 1, to, reason: 'kill', stab: false, by: s.bot }) as never;
+      s.sound.event(up(4), v, 1);
+      s.sound.event(up(5), v, 1);
+      s.sound.event({ type: 'matchPhase', tick: 1, phase: 'ended' }, v, 1);
+      return s.mixer.played.map((p) => p.sound);
+    };
+    expect(jingle(0, { ffa: true })).toEqual(['vitoria']);
+    expect(jingle(1, { ffa: true, humans: 2 })).toEqual(['vitoria']);
+    expect(jingle(2, { ffa: true, humans: 2 })).toEqual(['derrota']);
+    // Nos Times, o adversário que fecha é derrota.
+    expect(jingle(2, {})).toEqual(['derrota']);
+  });
+
+  it('M14: o fim que chega ao amigo online antes do vencedor espera por ele, e toca uma vez só', () => {
+    const { v, mixer, sound } = setup();
+    const match = v.match as { winnerTeam: number; phase: string };
+    match.phase = 'playing';
+    match.winnerTeam = -1;
+    sound.event({ type: 'matchPhase', tick: 0, phase: 'ended' }, v, 1);
+    sound.frame(v, 1 / 60, 1);
+    const jingles = (): string[] =>
+      mixer.played.map((p) => p.sound).filter((id) => id === 'empate' || id === 'vitoria' || id === 'derrota');
+    expect(jingles()).toEqual([]);
+    match.phase = 'ended';
+    match.winnerTeam = 0;
+    sound.frame(v, 1 / 60, 1.1);
+    sound.frame(v, 1 / 60, 1.2);
+    expect(jingles()).toEqual(['vitoria']);
+  });
+
+  it('M14: no todos contra todos do sofá, a vitória do P2 é vitória; a de um bot, derrota; sem ninguém, empate', () => {
+    const jingle = (who: 'p2' | 'bot' | 'none'): string[] => {
+      const { v, bot, mixer, sound } = setup({ ffa: true, humans: 2 });
+      const match = v.match as { winnerEntity: number; phase: string };
+      match.phase = 'ended';
+      match.winnerEntity = who === 'p2' ? makeEntityId(9, 1) : who === 'bot' ? bot : NULL_ENTITY;
+      sound.event({ type: 'matchPhase', tick: 0, phase: 'ended' }, v, 1);
+      return mixer.played.map((p) => p.sound);
+    };
+    expect(jingle('p2')).toEqual(['vitoria']);
+    expect(jingle('bot')).toEqual(['derrota']);
+    expect(jingle('none')).toEqual(['empate']);
+  });
+
   it('M12 (fase 4, revisão): no Bobo Zombies, o fim sem vencedor (o time caiu) é a derrota', () => {
     const { v, mixer, sound } = setup({ coop: true });
-    const match = v.match as { winnerTeam: number };
+    const match = v.match as { winnerTeam: number; phase: string };
+    match.phase = 'ended';
     match.winnerTeam = -1;
     sound.event({ type: 'matchPhase', tick: 0, phase: 'ended' }, v, 1);
     match.winnerTeam = 0;

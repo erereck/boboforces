@@ -19,6 +19,7 @@ import type { Renderer, TextureMode, VertexAttributeMode } from '@boboforces/ren
 import type { Disposable } from '@boboforces/shared';
 import type { DrawList, UiAtlasImage, UiFonts } from '@boboforces/ui';
 import type { createArsenal } from './arsenal.ts';
+import type { createGunGameHud } from './gun-game-hud.ts';
 import type { BenchConfig, GameDebugApi } from './bench/types.ts';
 import type { EndSeat, LocalSeat } from './scene/seats.ts';
 import type { OnlineSession } from './online-api.ts';
@@ -85,6 +86,8 @@ export interface SceneRequest {
   readonly weapon?: number;
   /** M14 (E): só com `kind: 'arsenal'`: a fábrica da tela (`arsenal.ts`), que mora no pedaço das telas de edição. */
   readonly arsenal?: typeof createArsenal;
+  /** M14 (T): só numa partida com escada: a fábrica do Gun Game na tela (`gun-game-hud.ts`), do mesmo pedaço. */
+  readonly gunGame?: typeof createGunGameHud;
 }
 
 /**

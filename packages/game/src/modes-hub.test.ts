@@ -291,7 +291,7 @@ describe('M13 (C): a navegação do hub de Modos', { timeout: 60_000 }, () => {
     registerStrings(STRINGS_ONLINE_PT_BR);
     const flow = createModesHubFlow({
       platform: platformOf('pc'),
-      recent: () => [moreModePreset('gunGame')!, tdm],
+      recent: () => [moreModePreset('infection')!, tdm],
       favorites: () => [],
       reduceMotion: () => true,
       room: true,
@@ -299,8 +299,16 @@ describe('M13 (C): a navegação do hub de Modos', { timeout: 60_000 }, () => {
     flow.open({ focusId: 'x1' });
     step(flow);
     expect(flow.focusedId).toBe('hub:x1');
-    // O Continuar só com o que a sala joga (o Gun Game fica de fora); nem Festa nem o Bobo Training.
-    expect(flow.sections.map((s) => s.category)).toEqual(['continue', 'classics', 'survival', 'create', 'ready']);
+    // O Continuar só com o que a sala joga (o Infection fica de fora); da Festa, só o Gun Game (M14); nem o Bobo Training.
+    expect(flow.sections.map((s) => s.category)).toEqual([
+      'continue',
+      'classics',
+      'party',
+      'survival',
+      'create',
+      'ready',
+    ]);
+    expect(flow.sections[2]!.entries.map((e) => e.id)).toEqual(['gunGame']);
     expect(flow.sections[0]!.entries.map((e) => e.recipe)).toEqual([tdm]);
     expect(flow.layout!.byId.get('heading')).toMatchObject({ text: { key: 'online.match.title' } });
     // As receitas da sala: o X1 no Ringue, o Bobo Zombies coop com os 3 de apoio, o Royale em duplas.

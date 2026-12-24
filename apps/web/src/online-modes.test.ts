@@ -2,17 +2,23 @@ import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforce
 import { createSceneDriver, onlineRecipe, type OnlineSession, type SceneDriver } from '@boboforces/game';
 import { moreModePreset } from '@boboforces/game/editors';
 import { roomPreset, type RoomPresetMode } from '@boboforces/game/online';
+import * as SIM from '@boboforces/sim';
+import { createGunGameHud } from '@boboforces/game/editors';
+import { resolveGunGame } from '@boboforces/game/scene';
 import { BUTTON, FRAME_HUMAN, quantizeAxis, type InputFrame } from '@boboforces/input';
 import * as net from '@boboforces/net';
 import { yawToU16 } from '@boboforces/shared';
 import {
+  ARSENAL,
   ENTITY_KIND,
   entityIndex,
+  makeEntityId,
   PICKUP_KIND,
   ROYALE_AMMO_BASE,
   WEAPON_CODE,
   WEAPON_SLOT,
   weaponDef,
+  type Sim,
   type SimEvent,
 } from '@boboforces/sim';
 import { describe, expect, it } from 'vitest';
@@ -50,7 +56,7 @@ function playRoom(
     readonly zombies: number;
     readonly maxS: number;
     /** RF (o Royale de faca): os eventos de cada lado (0 = o host; 1.. = os amigos), como a cena recebe. */
-    readonly onEvents?: (who: number, events: readonly SimEvent[]) => void;
+    readonly onEvents?: (who: number, events: readonly SimEvent[], sim: Sim) => void;
   },
 ): RoomRun {
   const map = loadRealMap(recipe.map);
@@ -77,7 +83,9 @@ function playRoom(
     map,
     humans: teams.length,
     writeHumanFrame: play,
-    ...(options.onEvents ? { onEvents: (events: readonly SimEvent[]) => options.onEvents!(who, events) } : {}),
+    ...(options.onEvents
+      ? { onEvents: (events: readonly SimEvent[], sim: Sim) => options.onEvents!(who, events, sim) }
+      : {}),
     ...(session.zombiePool !== undefined && recipe.mode === 'zombies' ? { zombies: session.zombiePool } : {}),
   });
   const drive = (session: OnlineSession, who: number): SceneDriver =>
@@ -360,23 +368,62 @@ describe('as partidas da sala pela rede de mentira (M5 fase 6a)', () => {
   }, 240_000);
 
   it('M14 (G): o Gun Game com o amigo: a mesma escada, a arma e a faca do nível, os avisos e o mesmo fim', () => {
-    const base = moreModePreset('gunGame')!;
-    const r: MatchRecipe = {
-      ...base,
-      weapons: { ...base.weapons, ladder: ['rifle', 'smg', 'shotgun', 'pistol', 'lmg', 'knife'] },
-    };
+    // M14 (T): a do card da sala, com a Relâmpago, montada pelo host (a Sorteada sai da mesma semente).
+    const r = resolveGunGame({ ...moreModePreset('gunGame')!, gunGame: { ladder: 'lightning' } }, 77);
+    const ladder = r.weapons!.ladder!.map((id) => ARSENAL.find((w) => w.id === id)!.code);
     const ladders: Extract<SimEvent, { type: 'ladder' }>[][] = [[], []];
+    // Os avisos da tela em cada aparelho, com 4 vistas nos mesmos bobos (os bots, que sobem de verdade).
+    const seen: string[][] = [[], []];
+    const huds = seen.map((out) =>
+      createGunGameHud(
+        {
+          sim: SIM,
+          sees: () => true,
+          ladder,
+          hz: 60,
+          views: () => 4,
+          ffa: true,
+          viewEntity: (s) => makeEntityId(s + 2, 1),
+          hidden: () => false,
+          seatOf: (i) => (i < 2 ? i : -1),
+          nameOf: (i) => `Bobo ${i}`,
+          weaponName: (code) => weaponDef(code)!.id,
+          notice: (text) => out.push(text),
+          level: (from, to) => out.push(`${from}>${to}`),
+          leader: (local) => out.push(local ? 'líder: um de nós' : 'líder: um bot'),
+        },
+        8,
+      ),
+    );
     const run = playRoom(r, [-1, -1], {
       snapshotHz: 30,
       zombies: 0,
       maxS: 300,
-      onEvents: (who, events) => {
+      onEvents: (who, events, sim) => {
         for (const ev of events) if (ev.type === 'ladder') ladders[who]!.push({ ...ev });
+        const hud = huds[who]!;
+        const view = sim.view();
+        hud.events(events, view, view.tick / 60);
+        // A faixa do fim, no mesmo instante em que a partida acaba neste aparelho.
+        if (events.some((ev) => ev.type === 'matchPhase' && ev.phase === 'ended')) {
+          const m = { endBanner: 'EMPATE' } as Parameters<typeof hud.end>[0];
+          hud.end(m, view, who);
+          seen[who]!.push(`fim: ${m.endBanner}`);
+        }
+        for (let s = 0; s < 4; s++) {
+          const m = hud.models[s]!;
+          const text = `vista ${s}: ${m.cardTitle} | ${m.cardTag} | ${m.cardNext}`;
+          if (m.cardTitle !== '' && !seen[who]!.includes(text)) seen[who]!.push(text);
+        }
       },
     });
     expectSameResult(run);
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[0]!.at(-1)).toMatch(/^fim: BOBO \d FECHOU A ESCADA!$/);
+    expect(seen[0]!.filter((x) => x.startsWith('vista')).length).toBeGreaterThan(3);
     const h = run.host.sim.view();
     const v = run.clients[0]!.sim.view();
+    expect([...v.ladder!.weapons]).toEqual(ladder);
     expect([...v.ladder!.weapons]).toEqual([...h.ladder!.weapons]);
     for (let e = 0; e < h.count; e++) {
       expect(v.ladderKills[e], `abates no nível de ${e}`).toBe(h.ladderKills[e]);

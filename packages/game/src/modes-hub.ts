@@ -31,6 +31,7 @@ import { createMenuController, type UiFrame } from './menu.ts';
 import { firstContentCommand } from './menu-entry.ts';
 import {
   BRIEF_ROWS,
+  briefLine,
   briefRecipe,
   briefValue,
   buildHub,
@@ -48,6 +49,7 @@ import {
   type HubSection,
 } from './modes-catalog.ts';
 import { roomLimits } from './online-presets.ts';
+import { hasLadder, ladderPhrase } from './gun-game-rows.ts';
 import { presetSummary } from './presets-ui.ts';
 
 /**
@@ -143,6 +145,7 @@ const ROW_LABEL: Readonly<Record<BriefRow, StringKey>> = {
   map: 'quick.map',
   level: 'quick.level',
   size: 'quick.size',
+  ladder: 'quick.ladder' as StringKey,
   minutes: 'quick.minutes',
 };
 
@@ -156,7 +159,7 @@ function firstLevel(recipes: readonly MatchRecipe[]): BotLevel | null {
 }
 
 /** A ajuda de cada linha do briefing (a linha Bots e a Duração dizem o que contam no modo). */
-function rowHelp(entry: HubEntry, row: BriefRow): string {
+function rowHelp(entry: HubEntry, row: BriefRow, s: BriefSettings): string {
   switch (row) {
     case 'map':
       return t('brief.help.map');
@@ -174,6 +177,8 @@ function rowHelp(entry: HubEntry, row: BriefRow): string {
               : 'brief.help.sizeBots',
       );
     }
+    case 'ladder':
+      return ladderPhrase(s.ladder ?? 'random');
     case 'minutes':
       return entry.card === 'zombies' ? t('brief.help.waves') : t('brief.help.minutes');
   }
@@ -296,7 +301,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       icon: `icon:${e.category}`,
       color: HUB_CATEGORY_COLORS[e.category] ?? HUB_CATEGORY_COLORS['classics']!,
       name: e.name,
-      line: e.line,
+      line: briefLine(e, settingsOf(e)),
       chips: entryChips(e, recipeOf(e), family, room ? limits().maxBots : undefined),
     };
   }
@@ -348,7 +353,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
         : briefFocus === BRIEF_ACTION.custom
           ? t('brief.help.custom')
           : focusRow !== null && e.rows.includes(focusRow)
-            ? rowHelp(e, focusRow)
+            ? rowHelp(e, focusRow, s)
             : '';
     const index = Math.max(0, e.maps.indexOf(s.map));
     return {
@@ -356,14 +361,13 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       icon: `icon:${e.category}`,
       color: HUB_CATEGORY_COLORS[e.category] ?? HUB_CATEGORY_COLORS['classics']!,
       name: e.name,
-      line: e.line,
+      line: briefLine(e, s),
       image: `map:${s.map}`,
       strip: e.maps.map((m) => `map:${m}`),
       stripIndex: index,
       caption: e.maps.length > 1 ? t('brief.mapOf', { i: index + 1, n: e.maps.length }) : t('brief.mapOnly'),
       rows,
-      summary:
-        r === null ? '' : [presetSummary(r), durationText(r)].filter((p) => p !== '').join(t('summary.separator')),
+      summary: r === null ? '' : briefSummary(r),
       help,
       // M13 (E): na sala, sem o ASSISTIR (o Aquário não é online) e o COMEÇAR leva a partida para a sala.
       watch: !room && r !== null && r.mode !== 'training',
@@ -372,6 +376,17 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       metrics: briefingMetrics(ui, rows.length, e.maps.length),
       ...(room ? { startLabel: { key: 'custom.useInRoom' } as const } : {}),
     };
+  }
+
+  /**
+   * "Times · Normal · 4 contra 4 · Construto · 5 min ou 30 abates". M14 (T): no Gun Game, sem o "Todos contra todos" que ele
+   * é por baixo (no celular, o tempo da escada não cabia).
+   */
+  function briefSummary(r: MatchRecipe): string {
+    const sep = t('summary.separator');
+    const text = presetSummary(r);
+    const parts = [hasLadder(r) ? text.slice(text.indexOf(sep) + sep.length) : text, durationText(r)];
+    return parts.filter((p) => p !== '').join(sep);
   }
 
   /** As árvores do quadro: refeitas quando o tamanho, o dispositivo ou o estado mudaram. */

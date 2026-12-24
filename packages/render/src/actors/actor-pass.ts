@@ -158,6 +158,16 @@ interface ViewmodelMeshes {
   readonly loose: { readonly mesh: InstancedMesh; readonly part: PartRange } | null;
 }
 
+/** M14 (T): a malha de um modelo mostrado ao lado da HUD (`ViewDesc.item`), nos vértices da arma da 3ª pessoa. */
+interface ItemMeshes {
+  readonly set: InstanceSet;
+  readonly mesh: InstancedMesh;
+}
+
+/** A distância do item até a câmera (m) e quanto ele brilha (lê no escuro). */
+const ITEM_DEPTH_M = 1;
+const ITEM_GLOW = 0.4;
+
 interface PropMeshes {
   readonly group: PropGroupData;
   readonly set: InstanceSet;
@@ -212,6 +222,8 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
   let modelVertex: (VertexBuffers | null)[] = [];
   let weapons: (WeaponMeshes | null)[] = [];
   let viewmodels: (ViewmodelMeshes | null)[] = [];
+  /** M14 (T): criadas no 1º uso, por modelo. */
+  const items = new Map<number, ItemMeshes>();
   let layersResolved = true;
   const warnedLayers = new Set<string>();
 
@@ -280,6 +292,11 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       vm.loose?.mesh.removeFromParent();
       vm.loose?.mesh.geometry.dispose();
     }
+    for (const item of items.values()) {
+      item.mesh.removeFromParent();
+      item.mesh.geometry.dispose();
+    }
+    items.clear();
     weapons = [];
     viewmodels = [];
     bindings = [];
@@ -367,6 +384,72 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       }
       return { set, mesh, vertex, handR, muzzle: binding.sockets.get('muzzle') ?? null, loose };
     });
+  }
+
+  /**
+   * M14 (T): o modelo do `ViewDesc.item`, no espaço da câmera do viewmodel: o centro dele cai no px pedido e o tamanho é
+   * o da esfera envolvente. Só mais um draw enquanto aparece, no mesmo programa.
+   */
+  function drawItem(v: ViewContext): void {
+    const it = v.view.item;
+    if (it === undefined || it.model === NO_MODEL || it.size <= 0) return;
+    const binding = bindings[it.model];
+    const vertex = modelVertex[it.model];
+    if (!binding || !vertex || vertex.vertexCount === 0 || binding.bounds.radius <= 0) return;
+    let item = items.get(it.model);
+    if (item === undefined) {
+      const set = createInstanceSet(1);
+      m4Identity(set.matrices, 0);
+      const mesh = instancedMesh(
+        instancedGeometry(vertex, set.dataBuffer),
+        material,
+        set.matrixAttribute,
+        `item-${binding.id}`,
+      );
+      mesh.count = 1;
+      mesh.visible = false;
+      vmScene.add(mesh);
+      item = { set, mesh };
+      items.set(it.model, item);
+    }
+    const w = Math.max(1, v.view.width);
+    const h = Math.max(1, v.view.height);
+    vmCamera.position.copy(v.camera.position);
+    vmCamera.quaternion.copy(v.camera.quaternion);
+    vmCamera.fov = 40;
+    vmCamera.aspect = w / h;
+    vmCamera.near = 0.01;
+    vmCamera.far = 10;
+    vmCamera.updateProjectionMatrix();
+    vmCamera.updateMatrixWorld();
+    const mPerPx = (2 * ITEM_DEPTH_M * Math.tan((vmCamera.fov * Math.PI) / 360)) / h;
+    const x = (it.x - w / 2) * mPerPx;
+    const b = binding.bounds;
+    const s = (it.size * mPerPx) / (2 * b.radius);
+    const e = vmCamera.matrixWorld.elements;
+    for (let k = 0; k < 16; k++) vmMatrix[k] = e[k]!;
+    m4Translate(vmMatrix, x, (h / 2 - it.y) * mPerPx, -ITEM_DEPTH_M);
+    // Longe do meio da tela a câmera vê o modelo de lado: o giro desconta o ângulo.
+    m4RotateY(vmMatrix, it.yaw - Math.atan2(x, ITEM_DEPTH_M));
+    m4RotateX(vmMatrix, it.pitch);
+    m4Scale(vmMatrix, s, s, s);
+    m4Translate(vmMatrix, -b.x, -b.y, -b.z);
+    item.mesh.matrix.fromArray(vmMatrix);
+    item.mesh.matrixWorldNeedsUpdate = true;
+    const d = item.set.data;
+    writeInstanceDefaults(d, 0);
+    d[INST.emissive] = ITEM_GLOW;
+    if (it.gold) d[INST.flash] = -1;
+    uploadInstances(item.set, 1, 0, 0);
+    for (const vm of viewmodels) if (vm) vm.mesh.visible = false;
+    item.mesh.visible = true;
+    const three = ctx.three;
+    const autoClear = three.autoClear;
+    three.autoClear = false;
+    three.clearDepth();
+    three.render(vmScene, vmCamera);
+    three.autoClear = autoClear;
+    item.mesh.visible = false;
   }
 
   function disposeProps(): void {
@@ -807,6 +890,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
 
     afterView(v: ViewContext) {
       if (disposed) return;
+      drawItem(v);
       const view = v.view;
       const vm = view.viewmodel;
       if (v.debug.hideViewmodel || !vm.visible || view.thirdPerson || vm.model === NO_MODEL) return;
@@ -852,6 +936,7 @@ export function createActorPass(ctx: PassContext): ActorPass & ActorPassFigureSt
       d[INST.sky] = Math.max(ACTOR_SKY_FLOOR, vm.lightSky);
       d[INST.sun] = vm.lightSun;
       d[INST.emissive] = vm.lightEmissive;
+      if (vm.gold === true) d[INST.flash] = -1;
       d[INST.slot] = NO_SLOT;
       d[INST.team] = view.team;
       uploadRange(set.set.dataBuffer, set.set.dataRange, INSTANCE_FLOATS, 0, 0);

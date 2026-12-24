@@ -11,13 +11,24 @@ import {
   ZOMBIES_WAVE_CHOICES,
   type BotLevel,
   type BotRef,
+  type GunGameLadder,
   type MatchRecipe,
   type PlatformFamily,
   type TeamRecipe,
 } from '@boboforces/format';
 import { t, type StringKey } from '@boboforces/ui';
+import {
+  hasLadder,
+  ladderAbout,
+  ladderKind,
+  ladderLine,
+  ladderName,
+  ladderPhrase,
+  ladderTime,
+  stepLadder,
+} from './gun-game-rows.ts';
 import { FORTRESS_MAPS, mapBotCap, mapName, mapsForMode, playableOn, soloViewMode } from './maps.ts';
-import { fortressName, moreModePreset } from './more-modes.ts';
+import { fortressName, moreModePreset, withLadder } from './more-modes.ts';
 import { roomPreset } from './online-presets.ts';
 import { presetSummary, zombieWaves } from './presets-ui.ts';
 import { factoryPresets, QUICK_MINUTES, quickToPreset, scoreFor } from './quick-match.ts';
@@ -36,8 +47,11 @@ import { trainingPreset } from './training.ts';
 export const HUB_CATEGORIES = ['continue', 'classics', 'party', 'survival', 'create', 'ready'] as const;
 export type HubCategory = (typeof HUB_CATEGORIES)[number];
 
-/** As linhas do briefing, na ordem da tela. */
-export const BRIEF_ROWS = ['map', 'level', 'size', 'minutes'] as const;
+/**
+ * As linhas do briefing, na ordem da tela. M14 (T): a Escada do Gun Game fica no lugar da Duração (quem acaba a partida
+ * é ela, e o tempo de cada uma vai junto; o tempo à mão continua na Personalizada): no celular só cabem 4.
+ */
+export const BRIEF_ROWS = ['map', 'level', 'size', 'ladder', 'minutes'] as const;
 export type BriefRow = (typeof BRIEF_ROWS)[number];
 
 /**
@@ -64,6 +78,8 @@ interface ModeDef {
   /** As durações da linha Duração em minutos (ou em ondas, com `waves`); vazio = sem a linha. */
   readonly durations: readonly number[];
   readonly waves?: boolean;
+  /** M14 (T): a linha Escada (o Gun Game). */
+  readonly ladder?: boolean;
   /** A meta de pontos de cada duração (sem ela, a da receita base fica). */
   readonly score?: (minutes: number) => number;
   /** Quantos jogam no sofá (1 = sem sofá) e se a sala do Online aceita. */
@@ -196,7 +212,8 @@ const MODE_DEFS: readonly ModeDef[] = [
     maps: FFA_MAPS,
     size: 'ffa',
     level: true,
-    durations: [5, 10, 15, 0],
+    durations: [],
+    ladder: true,
     couch: 4,
     online: true,
     base: more('gunGame'),
@@ -445,6 +462,7 @@ export const ROOM_HUB_IDS: readonly string[] = [
   'x1',
   'zombies',
   'warfare.domination',
+  'gunGame',
   'royale',
   'royaleGrande',
   'custom',
@@ -458,6 +476,7 @@ const ROOM_PLAYS: ReadonlySet<string> = new Set([
   'warfare.ffa',
   'zombies',
   'warfare.domination',
+  'gunGame',
   'royale',
   'royaleGrande',
   'sandbox',
@@ -519,6 +538,8 @@ export interface BriefSettings {
   readonly size: number;
   /** Minutos (0 = sem limite) ou ondas do Bobo Zombies (0 = sem fim). */
   readonly minutes: number;
+  /** M14 (T): a escada do Gun Game. */
+  readonly ladder?: GunGameLadder;
 }
 
 /** Uma entrada do hub (um card). */
@@ -585,6 +606,7 @@ function rowsOf(def: ModeDef): BriefRow[] {
   const rows: BriefRow[] = ['map'];
   if (def.level) rows.push('level');
   if (def.size !== 'none') rows.push('size');
+  if (def.ladder === true) rows.push('ladder');
   if (def.durations.length > 0) rows.push('minutes');
   return rows;
 }
@@ -607,7 +629,12 @@ function modeEntry(def: ModeDef, maxBots: number, room: boolean): HubEntry {
     kind: def.kind === 'recipe' ? 'mode' : def.kind,
     card: def.id,
     name: t(def.nameKey),
-    line: def.id === 'royale' ? t(def.lineKey, { n: Math.min(23, maxBots) + 1 }) : t(def.lineKey),
+    line:
+      def.id === 'royale'
+        ? t(def.lineKey, { n: Math.min(23, maxBots) + 1 })
+        : def.ladder === true
+          ? ladderLine('random')
+          : t(def.lineKey),
     sprite: def.sprite ?? `mode:${def.id}`,
     maps: def.maps,
     rows: rowsOf(def),
@@ -781,7 +808,9 @@ export function settingsFor(
   const minutes = def.waves
     ? nearest(def.durations, r.zombies?.waves ?? ZOMBIES_DEFAULTS.waves)
     : nearest(def.durations, Math.round((r.match?.timeLimitS ?? 0) / 60));
-  return { map, level, size: clamp(sizeOf(def, r), range.min, range.max), minutes };
+  const size = clamp(sizeOf(def, r), range.min, range.max);
+  // M14 (T): a lista à mão de uma partida salva não é uma opção: abre na Sorteada.
+  return { map, level, size, minutes, ...(def.ladder === true ? { ladder: ladderKind(r) ?? 'random' } : {}) };
 }
 
 function cycle<T>(list: readonly T[], current: T, delta: number): T {
@@ -812,6 +841,8 @@ export function stepBrief(
       const r = sizeRange(entry, s.map, limits);
       return { ...s, size: clamp(s.size + delta, r.min, r.max) };
     }
+    case 'ladder':
+      return { ...s, ladder: stepLadder(s.ladder ?? null, delta) };
     case 'minutes': {
       const def = defFor(entry);
       return def === null || def.durations.length === 0 ? s : { ...s, minutes: cycle(def.durations, s.minutes, delta) };
@@ -871,9 +902,15 @@ export function briefRecipe(entry: HubEntry, s: BriefSettings, limits: HubLimits
       r = { ...r, match: { ...r.match, timeLimitS: m * 60, scoreLimit: score } };
     }
   }
+  if (def.ladder === true && s.ladder !== undefined) r = withLadder(r, s.ladder);
   // M12 (fase 3): o nome da Fortaleza leva o mapa (a Personalizada e os recentes trocam junto com ele).
   if (def.id === 'zombiesFortress') r = { ...r, name: fortressName(r.map) };
   return def.level ? withPresetLevel(r, s.level) : r;
+}
+
+/** M14 (T): a frase da entrada (o Gun Game diz a escada escolhida). */
+export function briefLine(entry: HubEntry, s: BriefSettings): string {
+  return s.ladder !== undefined ? ladderLine(s.ladder) : entry.line;
 }
 
 /** O valor de cada linha em texto (a linha de opção do briefing). */
@@ -890,6 +927,8 @@ export function briefValue(entry: HubEntry, s: BriefSettings, row: BriefRow): st
       if (def?.size === 'support' && s.size === 0) return t('hub.support.none');
       return s.size === 1 ? t('hub.bot.one') : t('quick.bots', { n: s.size });
     }
+    case 'ladder':
+      return ladderName(s.ladder ?? 'random');
     case 'minutes': {
       const def = defFor(entry);
       if (def?.waves) return s.minutes > 0 ? t('summary.zombieWaves', { n: s.minutes }) : t('summary.zombieEndless');
@@ -921,10 +960,13 @@ export function sidesText(r: MatchRecipe, maxBots = Number.POSITIVE_INFINITY): s
 
 /**
  * "5 min ou 30 abates", "10 min ou 200 pontos" (o Domination e o Juggernaut contam pontos), "até 30 abates" ou `''` (sem
- * limite, ou um modo de rodadas). O Sandbox segue o objetivo dele, como o resumo da Personalizada.
+ * limite, ou um modo de rodadas); no Gun Game, "uns 4 min". O Sandbox segue o objetivo dele, como o resumo da Personalizada.
  */
 export function durationText(r: MatchRecipe): string {
   if (r.mode === 'zombies' || r.mode === 'strike' || r.mode === 'training') return '';
+  // M14 (T): no Gun Game, quanto a escada costuma levar (o tempo da partida é só o teto).
+  const kind = hasLadder(r) && ladderTime(r) ? ladderKind(r) : null;
+  if (kind !== null) return ladderAbout(kind, r.gunGame?.killsPerLevel);
   let time = r.match?.timeLimitS ?? 0;
   let score = r.match?.scoreLimit ?? 0;
   if (r.mode === 'sandbox') {

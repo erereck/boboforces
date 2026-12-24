@@ -57,6 +57,7 @@ import {
   createProjectileBuffer,
   createRenderDebug,
   createViewDesc,
+  createViewItemDesc,
   createViewmodelPartPose,
   NO_MODEL,
   type RenderMap,
@@ -271,6 +272,54 @@ describe('passe dos atores (three sem GPU)', () => {
     expect(at(spun[1]!.matrix, off).distanceTo(at(spun[0]!.matrix, [-1 / 32, 1 / 32, -0.75]))).toBeLessThan(1e-5);
     part.visible = false;
     expect(draw(1).map((d) => d.name)).toEqual(['viewmodel-lmg.minigun']);
+    pass.dispose();
+  });
+
+  it('M14 (T): a arma mostrada na HUD: 1 draw a mais só enquanto aparece, no tamanho pedido; a dourada e a da mão', () => {
+    const { ctx } = fakeContext();
+    const shown: { name: string; scale: number; flash: number }[] = [];
+    (ctx.three as unknown as { render: (scene: Scene) => void }).render = (scene) => {
+      for (const o of scene.children as InstancedMesh[]) {
+        if (!o.visible) continue;
+        const data = (o.geometry.getAttribute('iLayer') as InterleavedBufferAttribute).data.array;
+        shown.push({ name: o.name, scale: o.matrix.getMaxScaleOnAxis(), flash: data[INST.flash]! });
+      }
+    };
+    const pass = createActorPass(ctx);
+    pass.setModels([rifle]);
+    pass.setActors(figureActors());
+    pass.update(frame(0));
+    const view = createViewDesc();
+    view.viewmodel.visible = true;
+    view.viewmodel.model = 0;
+    const draw = (): typeof shown => {
+      shown.length = 0;
+      pass.beforeView(viewContext(view));
+      pass.afterView(viewContext(view));
+      return [...shown];
+    };
+    expect(draw().map((d) => [d.name, d.flash])).toEqual([['viewmodel-rifle', 0]]);
+    const item = (view.item = createViewItemDesc());
+    expect(draw()).toHaveLength(1);
+    item.model = 0;
+    item.x = 100;
+    item.y = 60;
+    item.size = 40;
+    item.gold = true;
+    view.viewmodel.gold = true;
+    const small = draw();
+    expect(small.map((d) => [d.name, d.flash])).toEqual([
+      ['item-rifle', -1],
+      ['viewmodel-rifle', -1],
+    ]);
+    item.size = 80;
+    item.gold = false;
+    view.viewmodel.gold = false;
+    const big = draw();
+    expect(big[0]!.scale / small[0]!.scale).toBeCloseTo(2, 5);
+    expect(big.map((d) => d.flash)).toEqual([0, 0]);
+    item.model = NO_MODEL;
+    expect(draw().map((d) => d.name)).toEqual(['viewmodel-rifle']);
     pass.dispose();
   });
 

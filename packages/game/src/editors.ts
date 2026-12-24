@@ -47,5 +47,7 @@ export { createUiThumbsLoader } from './thumbs.ts';
 export { shareCodeFromHash } from '@boboforces/format';
 // M14 (E): o Arsenal (o 3D continua na cena: o jogo passa a fábrica no pedido, `SceneRequest.arsenal`).
 export { createArsenal } from './arsenal.ts';
+// M14 (T): o Gun Game na tela (a tira, os avisos e o resultado), também pelo pedido da cena (`SceneRequest.gunGame`).
+export { createGunGameHud } from './gun-game-hud.ts';
 // M13 (frente C): o hub de Modos e o briefing (o catálogo dos modos e o fluxo; a frente E ligou no `game.ts`).
 export { createModesHubFlow, type ModesHubFlow, type ModesHubOpen, type ModesHubOutcome } from './modes-hub.ts';

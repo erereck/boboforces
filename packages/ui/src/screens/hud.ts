@@ -1,4 +1,4 @@
-import { DRAW_FLOATS_PER_COMMAND, pushRect, pushShape, type DrawList } from '../draw-list.ts';
+import { pushRect, pushShape, type DrawList } from '../draw-list.ts';
 import type { MsdfFont, UiFonts } from '../font.ts';
 import { enterSlidePx, fadeCommands } from '../motion.ts';
 import {
@@ -14,6 +14,7 @@ import {
 import { t, templateParts } from '../text.ts';
 import { COLORS, HUD_REFERENCE, PLAYER_COLORS, TEAM_COLORS, withAlpha } from '../tokens.ts';
 import type { Insets } from '../tree.ts';
+import { HUD_METRICS, hudLabelPx, hudNumberPx, scaleCommands } from './hud-scale.ts';
 import {
   drawFreshDot,
   drawPickerSides,
@@ -22,6 +23,8 @@ import {
   type PickerStyle,
   type WeaponPickerModel,
 } from './weapon-picker.ts';
+
+export { HUD_METRICS, hudLabelPx, hudNumberPx, scaleCommands } from './hud-scale.ts';
 
 /**
  * HUD do M1, POR VISTA (arte-ux.md §6.6–§6.8; referência de 640×360 por vista). CONTRATO; desenho da frente
@@ -174,6 +177,8 @@ export interface HudModel {
   juggMarkOn: boolean;
   /** M6 (fase 6a): o rótulo da plaquinha (`''` = JUGG); o Fortress usa a mesma para o gerador. */
   juggMarkLabel: string;
+  /** M14 (T): a cor da marca (o dourado de quem está na última arma do Gun Game); ausente = a do time do Jugg. */
+  juggMarkColor?: number;
   /**
    * M2 (fase 4h): dica de 1 linha das primeiras partidas (gameplay.md §2.5): a tecla ou o botão do dispositivo ativo
    * (desenhado como uma tecla, em âmbar) e o resto do texto ("corre"), já resolvidos pelo `game`; `tipAlpha` 0 = nada.
@@ -372,6 +377,9 @@ export interface PrimaryHit {
   wide: boolean;
   centerX: number;
   centerY: number;
+  /** M14 (T): a contagem de renascer: o eixo e o pé dela (px), para a tira do Gun Game ficar embaixo. */
+  countX: number;
+  countFoot: number;
 }
 
 /** Opção do menu da primária sob o ponto (px da superfície, com folga de `slack` px), ou -1. */
@@ -471,6 +479,8 @@ export function createHudModel(): HudModel {
       wide: false,
       centerX: 0,
       centerY: 0,
+      countX: 0,
+      countFoot: 0,
     },
     markers: new Float32Array(MAX_ALLY_MARKERS * 2),
     markerCount: 0,
@@ -606,43 +616,6 @@ export interface HudViewport {
   readonly viewCount: number;
 }
 
-/**
- * Medidas do HUD em px da referência de 640×360 POR VISTA (uma vista cheia em 1280×720 tem escala 2). Os pisos de
- * texto vêm de `HudViewport.minTextPx`; números críticos usam o piso × `criticalFactor` (arte-ux.md §6.8: 16 → 22 no
- * 3–4P, 22 → 30 na TV).
- */
-export const HUD_METRICS = {
-  marginX: 16,
-  marginY: 12,
-  pad: 6,
-  gap: 6,
-  chamfer: 5,
-  labelPx: 11,
-  numberPx: 22,
-  headingPx: 20,
-  labelTracking: 0.14,
-  criticalFactor: 1.375,
-  healthWidth: 104,
-  barHeight: 3,
-  compactBarHeight: 2,
-  crossLength: 6,
-  crossThickness: 1.25,
-  crossGap: 4,
-  /** Quanto a retícula abre com `spread` = 1. */
-  crossSpread: 10,
-  /** Lado dos "pixels" do hitmarker em X. */
-  hitStep: 2,
-  damageLength: 64,
-  damageThickness: 4,
-  /** Indicador de som: raio do anel em volta da retícula e lado de cada ponto (px na referência 1280×720). */
-  soundRing: 36,
-  soundDot: 5,
-  /** M12 (fase 2): os indicadores de dano ficam a esta fração do anel do som (entre o som e o aviso de granada). */
-  damageRing: 1.5,
-  /** Borda da vista na cor do jogador (2–4P; arte-ux.md §6.6: 3 px por vista de 640×360). */
-  border: 3,
-} as const;
-
 /** Quantos sons o indicador visual mostra de uma vez por vista. */
 export const HUD_SOUND_BLIPS = 8;
 
@@ -776,16 +749,6 @@ function viewScale(view: HudViewport): number {
   return Math.min(view.width / HUD_REFERENCE.width, view.height / HUD_REFERENCE.height);
 }
 
-/** Tamanho do texto comum de uma vista (px reais). */
-export function hudLabelPx(scale: number, minTextPx: number): number {
-  return Math.max(HUD_METRICS.labelPx * scale, minTextPx);
-}
-
-/** Tamanho dos números críticos (vida, munição, placar) de uma vista (px reais). */
-export function hudNumberPx(scale: number, minTextPx: number): number {
-  return Math.max(HUD_METRICS.numberPx * scale, minTextPx * HUD_METRICS.criticalFactor);
-}
-
 function hudPad(scale: number): number {
   return Math.max(3, Math.round(HUD_METRICS.pad * scale));
 }
@@ -913,6 +876,7 @@ function drawJuggMark(
   maxRight: number,
   minTop: number,
   maxBottom: number,
+  color = pointColor(1),
 ): void {
   if (hud === null || label === '') return;
   const pad = hudPad(scale);
@@ -922,8 +886,8 @@ function drawJuggMark(
   const top = Math.round(Math.max(minTop, Math.min(y - h / 2, maxBottom - h)));
   plate(out, left, top, w, h, scale);
   const bar = Math.max(2, Math.round(3 * scale));
-  pushRect(out, left, top + h - bar, w, bar, pointColor(1));
-  paintText(out, hud, label, left + w / 2, top + pad, px, pointColor(1), 0, 0.5);
+  pushRect(out, left, top + h - bar, w, bar, color);
+  paintText(out, hud, label, left + w / 2, top + pad, px, color, 0, 0.5);
 }
 
 function drawPing(out: DrawList, x: number, y: number, unit: number, view: HudViewport): void {
@@ -1067,21 +1031,6 @@ function drawHitMarker(
     pushRect(out, x + o - half, y - o - half, step, step, color);
     pushRect(out, x - o - half, y + o - half, step, step, color);
     pushRect(out, x + o - half, y + o - half, step, step, color);
-  }
-}
-
-/**
- * M12 (fase 2): escala os comandos `[from, list.count)` já desenhados em volta de (cx, cy) por `k` (a batida de um
- * número, o X de abate que encolhe, o número da contagem). Sem redesenhar e sem alocar; `k` = 1 não faz nada.
- */
-export function scaleCommands(list: DrawList, from: number, cx: number, cy: number, k: number): void {
-  if (k === 1) return;
-  for (let i = from < 0 ? 0 : from; i < list.count; i++) {
-    const g = i * DRAW_FLOATS_PER_COMMAND;
-    list.geom[g] = cx + ((list.geom[g] ?? 0) - cx) * k;
-    list.geom[g + 1] = cy + ((list.geom[g + 1] ?? 0) - cy) * k;
-    list.geom[g + 2] = (list.geom[g + 2] ?? 0) * k;
-    list.geom[g + 3] = (list.geom[g + 3] ?? 0) * k;
   }
 }
 
@@ -1402,6 +1351,7 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
         right,
         top + chipH + gap,
         bottom - healthH - gap,
+        model.juggMarkColor,
       );
     }
   }
@@ -1936,6 +1886,8 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     hit.count = 0;
     hit.wide = false;
     let below2 = y + h;
+    hit.countX = dcx;
+    hit.countFoot = below2;
     if (stacked) {
       const edge = view.y + view.height - Math.max(view.insetBottom, M.marginY * s);
       const freeIn = freeW - 2 * Math.max(M.marginX * s, view.insetLeft, view.insetRight);

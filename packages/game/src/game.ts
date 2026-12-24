@@ -1463,6 +1463,12 @@ export function startGame(deps: GameDeps): GameHandle {
   function startPendingScene(): void {
     const request = pendingScene;
     if (!request || !bundle) return;
+    // M14 (T): a partida com escada mostra o Gun Game com o pedaço dos editores: no loading, espera por ele.
+    const ladder = request.recipe?.weapons?.ladder !== undefined;
+    if (ladder && editors === null && deps.loadEditors) {
+      loadEditors();
+      return;
+    }
     pendingScene = null;
     prepareRenderer(bundle, routesOf(request.bench));
     scene = bundle.module.createScene(
@@ -1512,7 +1518,7 @@ export function startGame(deps: GameDeps): GameHandle {
         ...(localEdition ? { localEdition: true } : {}),
         ...(deps.battery ? { battery: deps.battery } : {}),
       },
-      request,
+      ladder && editors !== null ? { ...request, gunGame: editors.createGunGameHud } : request,
     );
     log(`[game] cena ${matches}: ${request.kind}${request.bench ? ` (vistas=${request.bench.views})` : ''}`);
   }
@@ -2005,8 +2011,8 @@ export function startGame(deps: GameDeps): GameHandle {
       menuEntry.clear();
       if (pendingScene !== null) {
         if (bundle !== null) startPendingScene();
-        else {
-          // O código da cena ainda está chegando (web: o chunk do `import()`).
+        // M14 (T): ainda aqui: o código da cena (web: o chunk do `import()`) ou, no Gun Game, o pedaço dos editores.
+        if (pendingScene !== null) {
           // M13 (E): com a miniatura do mapa (`map:<id>`; a chapa enquanto as páginas não chegam).
           drawLoadingScreen(list, fonts, pendingLoading, u.width, u.height, {
             minTextPx: u.options.minTextPx ?? MIN_TEXT.phone,

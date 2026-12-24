@@ -24,6 +24,7 @@ export function mapFactLines(r: MatchRecipe, botCap: number): string[] {
   const extras: string[] = [];
   if (mapGravity(r.map) < 1) extras.push(t('custom.card.moon'));
   if (NIGHT_MAPS.has(r.map)) extras.push(t('custom.card.night'));
-  if (MAP_WEAPON_SPOTS.has(r.map)) extras.push(t('custom.card.weapons'));
+  // M14 (T): no Gun Game a escada dá a arma; as do chão não valem.
+  if (MAP_WEAPON_SPOTS.has(r.map) && r.weapons?.ladder === undefined) extras.push(t('custom.card.weapons'));
   return extras.length > 0 ? [first, extras.join(t('rule.separator'))] : [first];
 }

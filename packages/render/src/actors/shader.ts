@@ -40,7 +40,7 @@ ${FLAG_DEFINES}
 // --- programa 4: instanciado (render-atores, actors/shader.ts) ---
 in vec4 aVert;   // camada do vértice (>= 0) ou -1 (camada da instância), flags, balanço, livre
 in vec4 iLayer;  // caixa: camada, u0 + 64·v0, w + 64·h + 4096·d, slot · outros: camada, 0, 0, slot
-in vec4 iLight;  // caixa: centro no osso (px), flags da caixa · outros: céu, sol, emissivo, flash de dano
+in vec4 iLight;  // caixa: centro no osso (px), flags da caixa · outros: céu, sol, emissivo, flash (< 0 = dourado)
 in vec4 iColor;  // caixa: cos rotX, sen rotX, cos rotZ, sen rotZ · outros: cor sólida (detrito), time (sem uso)
 in vec4 iPart;   // caixa: tamanho (px) · outros: sem uso
 
@@ -77,6 +77,8 @@ void main() {
   float w4 = im[3][3];
   float expr = box ? floor(w4 * 0.5 + 0.001) : 0.0;
   vLight = box ? vec4(im[0][3], im[1][3], im[2][3], w4 - 2.0 * expr) : iLight;
+  // M14 (T): clarão negativo = pintado de dourado; os braços do viewmodel (camada da instância) ficam de fora.
+  if (aVert.x < 0.0) vLight.w = max(vLight.w, 0.0);
 
   // Giro próprio da caixa (pontas de cabelo): R = Rx·Rz, na posição e na normal.
   vec3 q = position * iPart.xyz;
@@ -169,6 +171,9 @@ void main() {
   // Cubinho: cor sólida da instância sobre branco (não amostra a camada). M12 (fase 1): a mão do viewmodel também é
   // sólida, e o vermelho negativo da instância devolve a amostra da skin (a luva do time).
   vec3 albedo = (flags & BF_V_SOLID) != 0 && vColor.r >= 0.0 ? vColor : tex.rgb;
+  // M14 (T): o dourado (a faca do último degrau do Gun Game): o claro e o escuro da textura, em ouro.
+  float gold = clamp(-vLight.w, 0.0, 1.0);
+  albedo = mix(albedo, vec3(1.0, 0.72, 0.16) * (0.35 + dot(albedo, vec3(0.4))), gold);
   vec3 light = (flags & BF_V_EMISSIVE) != 0 ? vec3(1.0) : bfInstanceLight(normalize(vNormal), vLight.xyz);
   vec3 color = albedo * light;
   // Piscada branca do dano (arte-ux.md §2.5).

@@ -286,6 +286,20 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       .recipe;
   }
 
+  /**
+   * O resumo da partida da sala. M14 (T): o Gun Game vem com o nome e a escada ("Gun Game · Sorteada · Normal…"), não
+   * como o Todos contra todos que ele é por baixo (antes de a tabela extra chegar, fica assim mesmo).
+   */
+  function summaryOf(recipe: MatchRecipe): string {
+    const text = deps.summary(recipe);
+    const key = 'mode.name.gunGame' as StringKey;
+    if (recipe.weapons?.ladder === undefined || t(key) === key) return text;
+    const ladderKey = `ladder.${recipe.gunGame?.ladder}` as StringKey;
+    const ladder = t(ladderKey);
+    const sep = t('summary.separator');
+    return [t(key), ...(ladder !== ladderKey ? [ladder] : []), ...text.split(sep).slice(1)].join(sep);
+  }
+
   /** O teto da sala tirou bots da partida escolhida (o host vê o aviso; só baixar a visão não conta). */
   function botsCut(r: OnlineRoom): boolean {
     const total = (x: MatchRecipe): number => presetBotCounts(x).reduce((a, b) => a + b, 0);
@@ -295,7 +309,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
   /** Host: manda o resumo aos amigos quando ele muda (a partida nova, o teto ou os times da sala). */
   function publishSummary(r: OnlineRoom): void {
     summaryView = r.view;
-    const text = deps.summary(playedRecipe(r));
+    const text = summaryOf(playedRecipe(r));
     const count = Math.max(2, recipeTeamCount(recipe));
     // M13 (Q4): a cor sem o modo para daltônicos deste aparelho (cada amigo remapeia com o ajuste dele).
     const colors = teamColorsOf(r, count, true);
@@ -691,7 +705,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
         onlineRoomScreen.build({
           code: room.code,
           // O resumo do host veio de outro aparelho: só o que o atlas desenha.
-          summary: host ? deps.summary(playedRecipe(room)) : cleanHudText(view?.summary ?? '', 80),
+          summary: host ? summaryOf(playedRecipe(room)) : cleanHudText(view?.summary ?? '', 80),
           hints,
           host,
           members: roomRows(room),

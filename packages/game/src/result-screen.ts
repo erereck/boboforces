@@ -43,6 +43,22 @@ export interface CouchResultRow {
   readonly streak: number;
   /** O MVP da partida (a linha em âmbar). */
   readonly best?: boolean;
+  /** M14 (T): no Gun Game, as facadas ("2 / 1": deu e levou) e a arma que mais travou, no lugar da precisão e da sequência. */
+  readonly stabs?: string;
+  readonly stuck?: string;
+}
+
+/** M14 (T): o Gun Game no resultado: o tempo em cada arma, em barras, e as frases já prontas. */
+export interface LadderResult {
+  /** Segundos em cada degrau (0 = pulou ou não chegou). */
+  readonly seconds: readonly number[];
+  /** O degrau mais rápido (verde) e o mais demorado (vermelho); -1 = nenhum. */
+  readonly fastest: number;
+  readonly slowest: number;
+  /** "Mais rápida: Buzzer, 4 s · Mais demorada: Pinpoint, 41 s". */
+  readonly line: string;
+  /** "Facadas: deu 2, levou 1" (`''` = sem facada na partida). */
+  readonly stabs: string;
 }
 
 /** O que a tela mostra, já em texto (o `game` resolve os nomes e as contas de `summarizeMatch`). */
@@ -118,6 +134,8 @@ export interface ResultScreenData {
    * que eram só dele).
    */
   readonly couch?: readonly CouchResultRow[];
+  /** M14 (T): a sua escada do Gun Game (com 1 jogador). */
+  readonly ladder?: LadderResult;
   /**
    * M13 (Q4): a tela apertada (o toque, em que os botões compactos sobem a 44 px): sem os respiros, as linhas mais
    * juntas e no máximo 2 prêmios (com tudo, a coluna passava da altura do celular).
@@ -198,7 +216,10 @@ function numbersTitleRow(d: Readonly<ResultScreenData>): UiNode {
  */
 function prizesRow(d: Readonly<ResultScreenData>): UiNode[] {
   if (d.prizes.length === 0) return [];
-  const prizes = d.prizes.slice(0, d.tight !== true ? 3 : d.calibrate === true ? 1 : 2);
+  // M14 (T): a escada do Gun Game fica no lugar de um prêmio.
+  const room = (d.tight !== true ? 3 : d.calibrate === true ? 1 : 2) - (d.ladder !== undefined ? 1 : 0);
+  if (room <= 0) return [];
+  const prizes = d.prizes.slice(0, room);
   return [
     {
       kind: 'row',
@@ -243,6 +264,56 @@ function numbersRow(d: Readonly<ResultScreenData>, lock: boolean): UiNode {
   } as UiNode;
 }
 
+/** M14 (T): a altura da barra mais alta e a largura da fileira de barras (px de referência; apertado, mais baixa). */
+const LADDER_BARS = { height: 34, tightHeight: 22, width: 460, gap: 3, floor: 3 } as const;
+
+/** M14 (T): a escada do Gun Game: uma barra por arma (o tempo nela), a mais rápida e a que mais travou, e as facadas. */
+function ladderSection(l: LadderResult, tight: boolean): UiNode[] {
+  const n = l.seconds.length;
+  const top = Math.max(1, ...l.seconds);
+  const tall = tight ? LADDER_BARS.tightHeight : LADDER_BARS.height;
+  const w = Math.min(24, Math.floor((LADDER_BARS.width - (n - 1) * LADDER_BARS.gap) / n));
+  const text = (id: string, literal: string, style: 'label' | 'caption' | 'body', color: number): UiNode =>
+    ({ kind: 'text', id, text: { literal }, style, color, textAlign: 'center' }) as UiNode;
+  return [
+    {
+      kind: 'row',
+      id: 'ladderTitleRow',
+      align: 'center',
+      gap: 12,
+      children: [
+        text('ladderTitle', t('result.gg.title' as StringKey), 'label', COLORS.textoBaixo),
+        ...(l.stabs !== '' ? [text('ladderStabs', l.stabs, 'caption', COLORS.texto)] : []),
+      ],
+    } as UiNode,
+    {
+      kind: 'row',
+      id: 'ladderBars',
+      align: 'end',
+      gap: LADDER_BARS.gap,
+      height: tall,
+      children: l.seconds.map(
+        (s, i) =>
+          ({
+            kind: 'box',
+            id: `rung${i}`,
+            width: w,
+            height: Math.max(LADDER_BARS.floor, Math.round((tall * s) / top)),
+            color:
+              s <= 0
+                ? COLORS.linhaForte
+                : i === l.fastest
+                  ? COLORS.ok
+                  : i === l.slowest
+                    ? COLORS.perigo
+                    : COLORS.textoBaixo,
+          }) as UiNode,
+      ),
+    } as UiNode,
+    ...(l.line !== '' ? [text('ladderLine', l.line, 'body', COLORS.texto)] : []),
+  ];
+}
+
 /** M13 (Q4): as colunas da tabela do sofá: largura (px de referência) e o título. */
 const COUCH_COLUMNS = [
   { id: 'name', width: 220, key: 'result.couch.col.player' },
@@ -260,6 +331,16 @@ const COUCH_ICON = 22;
  * precisão e a maior sequência); o MVP em âmbar.
  */
 function couchTable(rows: readonly CouchResultRow[]): UiNode[] {
+  // M14 (T): no Gun Game, as facadas e a arma que mais travou dizem mais que a precisão e a sequência.
+  const ladder = rows.some((r) => r.stuck !== undefined);
+  const heads: readonly StringKey[] = ladder
+    ? [
+        ...COUCH_COLUMNS.slice(0, 3).map((c) => c.key),
+        'result.gg.col.stabs' as StringKey,
+        'result.gg.col.stuck' as StringKey,
+      ]
+    : COUCH_COLUMNS.map((c) => c.key);
+  const lastW = ladder ? 200 : COUCH_COLUMNS[4].width;
   const head: UiNode = {
     kind: 'row',
     id: 'couchHead',
@@ -267,7 +348,9 @@ function couchTable(rows: readonly CouchResultRow[]): UiNode[] {
     align: 'center',
     children: [
       { kind: 'box', width: COUCH_ICON, height: COUCH_ICON } as UiNode,
-      ...COUCH_COLUMNS.map((c, i) => cell(`ch-${c.id}`, c.width, t(c.key), COLORS.textoBaixo, i === 0)),
+      ...COUCH_COLUMNS.map((c, i) =>
+        cell(`ch-${c.id}`, i === 4 ? lastW : c.width, t(heads[i]!), COLORS.textoBaixo, i === 0),
+      ),
     ],
   } as UiNode;
   return [
@@ -284,8 +367,8 @@ function couchTable(rows: readonly CouchResultRow[]): UiNode[] {
             cell(`c${k}-name`, COUCH_COLUMNS[0].width, r.name, r.color, true),
             cell(`c${k}-kills`, COUCH_COLUMNS[1].width, String(r.kills), r.best ? COLORS.acao : COLORS.texto, false),
             cell(`c${k}-deaths`, COUCH_COLUMNS[2].width, String(r.deaths), COLORS.texto, false),
-            cell(`c${k}-accuracy`, COUCH_COLUMNS[3].width, r.accuracy, COLORS.texto, false),
-            cell(`c${k}-streak`, COUCH_COLUMNS[4].width, String(r.streak), COLORS.texto, false),
+            cell(`c${k}-accuracy`, COUCH_COLUMNS[3].width, r.stabs ?? r.accuracy, COLORS.texto, false),
+            cell(`c${k}-streak`, lastW, r.stuck ?? String(r.streak), COLORS.texto, false),
           ],
         }) as UiNode,
     ),
@@ -324,7 +407,7 @@ export const resultScreen: Screen<ResultScreenData> = {
                 ),
               ],
             } as UiNode,
-            ...(d.rivalry !== undefined
+            ...(d.rivalry !== undefined && !(d.tight === true && d.ladder !== undefined)
               ? [
                   {
                     kind: 'text',
@@ -341,6 +424,10 @@ export const resultScreen: Screen<ResultScreenData> = {
     // M13 (Q4): apertado (o toque: os botões compactos sobem a 44 px), sem os respiros e com as linhas mais juntas.
     const tight = d.tight === true;
     const spacer: UiNode[] = tight ? [] : [{ kind: 'box', height: 6 } as UiNode];
+    // M14 (T): em volta da escada e entre o convite para subir e os botões, um respiro mesmo na tela apertada.
+    const breath: UiNode[] = tight ? [{ kind: 'box', height: 3 } as UiNode] : [];
+    // (com o "Calibrar mira" da 1ª partida, a coluna apertada não tem altura para o da escada)
+    const around = d.calibrate === true ? [] : breath;
     return {
       kind: 'box',
       id: 'root',
@@ -372,7 +459,8 @@ export const resultScreen: Screen<ResultScreenData> = {
                     color: COLORS.texto,
                   } as UiNode,
                 ]),
-            line('level', 'result.level', { level: d.level }, COLORS.textoBaixo),
+            // M14 (T): no Gun Game, sem o nível dos bots ("nível" ali é a escada, e a altura é das barras).
+            ...(d.ladder !== undefined ? [] : [line('level', 'result.level', { level: d.level }, COLORS.textoBaixo)]),
             ...spacer,
             d.mvp !== ''
               ? line('mvp', 'result.mvp', { name: d.mvp }, d.mvpIsYou === true ? COLORS.acao : COLORS.texto)
@@ -383,9 +471,14 @@ export const resultScreen: Screen<ResultScreenData> = {
                 ? [...spacer, ...couchTable(d.couch)]
                 : [
                     ...nemesis,
-                    d.victim !== ''
-                      ? line('victim', 'result.victim', { name: d.victim, n: d.victimKills })
-                      : line('victim', 'result.noVictim', {}, COLORS.textoBaixo),
+                    // M14 (T): no Gun Game, a escada no lugar do Freguês.
+                    ...(d.ladder !== undefined
+                      ? [...around, ...ladderSection(d.ladder, tight), ...around]
+                      : [
+                          d.victim !== ''
+                            ? line('victim', 'result.victim', { name: d.victim, n: d.victimKills })
+                            : line('victim', 'result.noVictim', {}, COLORS.textoBaixo),
+                        ]),
                     ...spacer,
                     // M13 (Q4): a média das partidas de antes ao lado do rótulo (da 3ª partida em diante).
                     numbersTitleRow(d),
@@ -403,6 +496,7 @@ export const resultScreen: Screen<ResultScreenData> = {
                     color: COLORS.acao,
                     textAlign: 'center',
                   } as UiNode,
+                  ...breath,
                 ]
               : tight
                 ? []

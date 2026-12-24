@@ -51,6 +51,9 @@ export * from './screens/weapon-grid.ts';
 export * from './screens/debug-panel.ts';
 // M2 (fase 2d): kill feed, placar do Tab e contagem inicial.
 export * from './screens/match-hud.ts';
+// M14 (T): a escada do Gun Game na HUD (chega com as telas de edição) e a coroa (da cena).
+export * from './screens/crown.ts';
+export * from './screens/gun-game.ts';
 export * from './screens/test-screen.ts';
 // Escolhas dos prints (decisão #54; contrato, desenho da frente ui-fontes): a folha das fontes em uso, que substitui a
 // comparação das candidatas.

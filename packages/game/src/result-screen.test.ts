@@ -380,6 +380,31 @@ describe('M12 (fase 2, revisão): o resultado cabe na tela com o atlas real', ()
     streak: 7,
   }));
 
+  /** M14 (T): o Gun Game, com a escada mais longa e os nomes compridos. */
+  const LADDER = {
+    seconds: Array.from({ length: 29 }, (_, i) => (i * 7) % 40),
+    fastest: 1,
+    slowest: 17,
+    line: 'Mais rápida: Sewing Machine, 14 s · Mais demorada: Party Popper, 139 s',
+    stabs: 'Facadas: deu 12, levou 10',
+  };
+  const nodesOf = (n: UiNode): UiNode[] => [n, ...('children' in n && n.children ? n.children.flatMap(nodesOf) : [])];
+  const nodeOf = (root: UiNode, id: string): UiNode | undefined => nodesOf(root).find((n) => n.id === id);
+  const ids = (root: UiNode): (string | undefined)[] => nodesOf(root).map((n) => n.id);
+  const LADDER_COUCH = COUCH_ROWS.map((r) => ({ ...r, stabs: '12 / 10', stuck: 'Sewing Machine' }));
+
+  it('M14 (T): a escada do Gun Game: uma barra por arma no lugar do Freguês; no sofá, as facadas e a que travou', () => {
+    const one = ids(resultScreen.build({ ...m13Full, ladder: LADDER }));
+    for (const id of ['ladderTitle', 'ladderStabs', 'rung0', 'rung28', 'ladderLine']) expect(one).toContain(id);
+    expect(one).not.toContain('victim');
+    expect(ids(resultScreen.build(m13Full))).not.toContain('ladderBars');
+    const bar = nodeOf(resultScreen.build({ ...m13Full, ladder: LADDER }), 'rung17');
+    expect(bar).toMatchObject({ color: COLORS.perigo });
+    const couch = resultScreen.build({ ...m13Full, couch: LADDER_COUCH });
+    expect(nodeOf(couch, 'c0-streak')).toMatchObject({ text: { literal: 'Sewing Machine' } });
+    expect(nodeOf(couch, 'c0-accuracy')).toMatchObject({ text: { literal: '12 / 10' } });
+  });
+
   it('a coluna inteira cabe na tela, com tudo junto (M13: no toque, apertada) e no sofá', () => {
     for (const [name, w, h, minTextPx, minTarget] of TARGETS) {
       const tight = resultTight(h, minTarget);
@@ -387,6 +412,9 @@ describe('M12 (fase 2, revisão): o resultado cabe na tela com o atlas real', ()
         { ...m13Full, tight },
         { ...m13First, tight },
         { ...m13Full, couch: COUCH_ROWS, tight },
+        { ...m13Full, ladder: LADDER, tight },
+        { ...m13First, ladder: LADDER, tight },
+        { ...m13Full, couch: LADDER_COUCH, ladder: LADDER, tight },
       ]) {
         const l = layoutTree(resultScreen.build(d), { x: 0, y: 0, w, h }, 1, { fonts, minTextPx, minTarget });
         const main = l.byId.get('main')!;
@@ -394,6 +422,10 @@ describe('M12 (fase 2, revisão): o resultado cabe na tela com o atlas real', ()
         // A coluna inteira dentro da área útil (a tela menos a margem).
         const c = l.content;
         expect(r.y >= c.y - 1 && r.y + r.h <= c.y + c.h + 1, `${name}: coluna y=${r.y} h=${r.h}`).toBe(true);
+        // M14 (T): o convite para subir não encosta nos botões.
+        const hint = l.rects.get(l.byId.get('harderHint')!)!;
+        const row = l.rects.get(l.byId.get('actions')!)!;
+        expect(row.y - hint.y - hint.h, `${name}: convite`).toBeGreaterThanOrEqual(4);
         for (const node of l.order) {
           if (node.kind !== 'text') continue;
           const t = l.rects.get(node)!;

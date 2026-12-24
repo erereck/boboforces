@@ -22,9 +22,9 @@ import { PAUSE_ACTION } from '../pause.ts';
 
 /**
  * M13 (Q1a): a partida que se explica (ARCHITECTURE §24.6). O que a cena diz a cada modo: o objetivo na 1ª linha da
- * contagem, o nome certo no Tab e no loading, as linhas do placar (o nível do Gun Game, a posição no Todos contra todos,
+ * contagem, o nome certo no Tab e no loading, as linhas do placar (o líder do Gun Game, a posição no Todos contra todos,
  * a rodada do BoboStrike com o papel), o estado da loja do BoboStrike e os avisos de momento que só o modo conhece
- * (o 1º infectado, o último sobrevivente, o nível que sobe e cai, a Boom Box na mão, a caixa que mudou de lugar, o
+ * (o 1º infectado, o último sobrevivente, a Boom Box na mão, a caixa que mudou de lugar, o
  * recorde do Zombies). Puro e sem DOM; sem alocar por quadro (as strings só nos eventos e quando um número muda). O
  * `scene/match.ts` só cola.
  */
@@ -198,46 +198,32 @@ export function ladderLevel(points: number, n: number): number {
 
 /** O que a linha embaixo do relógio do Gun Game e do Todos contra todos precisa (`modeLine`). */
 export interface ModeLineInput {
-  readonly gunGame: boolean;
-  /** A escada do Gun Game (códigos) e o nome de cada arma. */
-  readonly ladder: readonly number[];
-  weaponName(code: number): string;
-  /** O jogador (com 1 local): o nível (pontos) ou os abates, a posição e quantos contam; `mine` < 0 = sem jogador. */
+  /** Quantas armas tem a escada do Gun Game (0 = o Todos contra todos). */
+  readonly rungs: number;
+  /** O jogador (com 1 local): os abates, a posição e quantos contam; `mine` < 0 = sem jogador. */
   readonly mine: number;
   readonly place: number;
   readonly count: number;
-  /** Quem lidera (o nome; `''` = ninguém) e o placar dele; se é o próprio jogador. */
+  /** Quem lidera (o nome; `''` = ninguém) e o placar dele. */
   readonly leaderName: string;
   readonly leaderScore: number;
-  readonly leaderIsYou: boolean;
   /** A meta de abates do FFA (0 = sem meta). */
   readonly goal: number;
 }
 
 /**
- * A linha do Gun Game ("NÍVEL 3 DE 7 · PRÓXIMA: ESCOPETA · LÍDER: JORGE") e do FFA ("2º DE 8 · 7/15"), em caixa alta.
- * Com 1 jogador, a vez dele; no sofá (e no Aquário), quem lidera. O líder só entra quando alguém já pontuou (na
+ * A linha do Gun Game ("LÍDER: JORGE · NÍVEL 3 DE 15") e do FFA ("2º DE 8 · 7/15"), em caixa alta. No FFA, com 1
+ * jogador, a vez dele; no sofá (e no Aquário), quem lidera. M14 (T): no Gun Game cada vista tem a tira de fichas
+ * (`gun-game-hud.ts`), e a linha fica para as câmeras do Aquário sem HUD. O líder só entra quando alguém já pontuou (na
  * largada todos empatam no zero). `''` = nada a dizer.
  */
 export function modeLine(p: ModeLineInput): string {
   const parts: string[] = [];
   const leading = p.leaderName !== '' && p.leaderScore > 0;
-  const leader = leading
-    ? t('hud.gg.leader' as StringKey, { leader: p.leaderIsYou ? t('hud.gg.you' as StringKey) : p.leaderName })
-    : '';
-  const n = p.ladder.length;
-  if (p.gunGame) {
-    if (n === 0) return '';
-    if (p.mine >= 0) {
-      const level = Math.min(p.mine, n - 1);
-      parts.push(t('hud.gg.level' as StringKey, { level: level + 1, total: n }));
-      parts.push(
-        level + 1 >= n
-          ? t('hud.gg.last' as StringKey)
-          : t('hud.gg.next' as StringKey, { next: p.weaponName(p.ladder[level + 1]!) }),
-      );
-      if (leader !== '') parts.push(leader);
-    } else if (leader !== '') {
+  const leader = leading ? t('hud.gg.leader' as StringKey, { leader: p.leaderName }) : '';
+  const n = p.rungs;
+  if (n > 0) {
+    if (leader !== '') {
       parts.push(leader, t('hud.gg.level' as StringKey, { level: Math.min(p.leaderScore, n - 1) + 1, total: n }));
     }
   } else if (p.mine >= 0) {
@@ -314,10 +300,6 @@ export interface BriefContext {
   readonly locals: number[];
   /** O nome de quem está na entidade `i` (o do placar). */
   nameOf(i: number): string;
-  /** O nome da arma pelo código. */
-  weaponName(code: number): string;
-  /** A escada do Gun Game (códigos), ou vazia. */
-  readonly ladder: readonly number[];
   /** As ondas até a vitória (0 = sem fim) e a maior onda já alcançada nesta configuração (0 = nenhuma). */
   readonly zombieWaves: number;
   readonly zombieRecord: number;
@@ -326,9 +308,8 @@ export interface BriefContext {
 /** A memória dos avisos (o que a última olhada viu). */
 export interface BriefWatch {
   primed: boolean;
-  /** O time e o nível (pontos do Gun Game) de cada entidade na última olhada. */
+  /** O time de cada entidade na última olhada. */
   readonly team: Int8Array;
-  readonly level: Int32Array;
   infected: number;
   survivors: number;
   firstDone: boolean;
@@ -346,7 +327,6 @@ export function createBriefWatch(capacity: number): BriefWatch {
   return {
     primed: false,
     team: new Int8Array(capacity).fill(-1),
-    level: new Int32Array(capacity).fill(-1),
     infected: 0,
     survivors: 0,
     firstDone: false,
@@ -371,7 +351,7 @@ function isLocal(c: BriefContext, i: number): boolean {
 
 /**
  * Olha a partida e chama `notice` quando algo do modo MUDA (a 1ª olhada só guarda): o Infection (o 1º infectado, o
- * jogador infectado, o último sobrevivente), o Gun Game (o nível do jogador que sobe ou cai; com 1 jogador local), o
+ * jogador infectado, o último sobrevivente), o
  * BoboStrike (a Boom Box na mão de um jogador), o Zombies (a caixa que mudou de lugar, a onda que passa do recorde).
  * `now` é o relógio da cena (s), para a marca da caixa. As strings só saem no evento.
  */
@@ -417,21 +397,6 @@ export function watchBrief(
     }
     w.infected = infected;
     w.survivors = survivors;
-  }
-  if (c.kind === 'gunGame' && single) {
-    const i = c.locals[0]!;
-    if (i >= 0 && i < n) {
-      const level = v.points[i]!;
-      const before = w.level[i]!;
-      if (primed && before >= 0 && level !== before && level < c.ladder.length) {
-        notice(
-          level > before
-            ? up('hud.gg.up', { level: level + 1, weapon: c.weaponName(c.ladder[level]!) })
-            : up('hud.gg.down', { level: level + 1 }),
-        );
-      }
-      w.level[i] = level;
-    }
   }
   const sv = v.strike;
   if (c.kind === 'strike' && sv !== null) {

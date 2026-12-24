@@ -1,7 +1,8 @@
 import { GUN_GAME_LADDERS, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
 import { ARSENAL, weaponCodeOf } from '@boboforces/sim';
 import { describe, expect, it } from 'vitest';
-import { buildLadder, LADDER_ARMS, LADDER_LAST, RANDOM_LADDER, resolveGunGame } from './gun-game.ts';
+import { buildLadder, LADDER_ARMS, RANDOM_LADDER, resolveGunGame } from './gun-game.ts';
+import { LADDER_LAST } from './gun-game-ladders.ts';
 import { LADDER_TIME_S, moreModePreset, withLadder } from './more-modes.ts';
 
 /** M14 (G): as escadas do Gun Game, com o arsenal que o jogo tem e com um falso de 30 (as 16 armas novas do plano). */

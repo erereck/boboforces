@@ -318,6 +318,8 @@ export interface ViewmodelDesc {
    * ausente) = a amostra da skin, como antes.
    */
   glove?: number;
+  /** M14 (T): a arma pintada de dourado (a faca do último degrau do Gun Game); os braços ficam como são. */
+  gold?: boolean;
   /**
    * M14 (frente V): a pose da peça solta da arma (`VIEWMODEL_LOOSE_PART`: os canos do Blender, as torradas…), que vai num
    * 2º draw. Ausente, ou numa arma sem peça solta = o modelo inteiro na pose de repouso.
@@ -342,6 +344,25 @@ export interface ViewmodelPartPose {
 
 export function createViewmodelPartPose(): ViewmodelPartPose {
   return { visible: true, x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, scaleX: 1, scaleY: 1, scaleZ: 1 };
+}
+
+/**
+ * M14 (T): um modelo mostrado na frente da câmera, por cima do mundo e por baixo da HUD (a arma nova do Gun Game, que
+ * gira ao lado do nome): o centro e a largura em px da vista, e o giro.
+ */
+export interface ViewItemDesc {
+  /** Índice do modelo (lista de `setModels`) ou `NO_MODEL` (nada). */
+  model: number;
+  x: number;
+  y: number;
+  size: number;
+  yaw: number;
+  pitch: number;
+  gold: boolean;
+}
+
+export function createViewItemDesc(): ViewItemDesc {
+  return { model: NO_MODEL, x: 0, y: 0, size: 0, yaw: 0, pitch: 0, gold: false };
 }
 
 /**
@@ -377,6 +398,8 @@ export interface ViewDesc {
    * 0,8 m do olho). Ausente = de pé.
    */
   lowCamera?: boolean;
+  /** M14 (T): o modelo mostrado ao lado da HUD desta vista; ausente = nenhum. */
+  item?: ViewItemDesc;
 }
 
 export function createViewmodelDesc(): ViewmodelDesc {

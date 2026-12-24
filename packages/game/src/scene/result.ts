@@ -284,11 +284,13 @@ export function summarizeMatch(
     }
   }
   // Refino R4 (#79): sem ninguém com abate ou assistência, não há MVP (era o 1º da lista, com 0).
+  // M14 (T): no Gun Game é quem fechou a escada ou chegou mais alto, com as contas da sim: o nível e os abates nele
+  // (`ladderScore`); no empate, mais abates e depois menos mortes (`beats`).
   const mvp = best(
     view,
     (i) => view.kills[i]! + view.assists[i]! > 0,
-    (i) => view.kills[i]! + view.assists[i]! * 0.5,
-    (i) => view.deaths[i]!,
+    (i) => (ladder > 0 ? view.points[i]! * 4 + view.ladderKills[i]! : view.kills[i]! + view.assists[i]! * 0.5),
+    (i) => view.deaths[i]! - (ladder > 0 ? view.kills[i]! * 1e5 : 0),
   );
   const nemesis =
     human >= 0

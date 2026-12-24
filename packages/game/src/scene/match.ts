@@ -88,6 +88,7 @@ import {
   createProjectileBuffer,
   createRenderDebug,
   createViewDesc,
+  createViewItemDesc,
   type FxDeath,
   type MipFilterMode,
   NO_FIGURE,
@@ -149,6 +150,11 @@ import {
   MOD,
   NO_TEAM,
   NULL_ENTITY,
+  onLastRung,
+  isOwnerDormant,
+  ladderLeader,
+  ladderLevel,
+  ladderTop,
   PERK,
   PERK_IDS,
   PICKUP_KIND,
@@ -216,6 +222,9 @@ import {
   createKillFeedModel,
   createScoreboardModel,
   createOverlayPlace,
+  HUD_METRICS,
+  LADDER_GOLD,
+  paintCrown,
   drawCenterNotice,
   drawKillFeed,
   placeOverlay,
@@ -419,6 +428,8 @@ import {
 import { createFigureClip, type FigureClipRun } from './figure-clip.ts';
 import { createPrintFreeze } from './print-freeze.ts';
 import * as hf from './hud-feel.ts';
+import type { CrownTarget, GunGameHud, LadderItem } from '../gun-game-hud.ts';
+import { seesThrough } from './sight.ts';
 import * as ag from './ammo-gain.ts';
 import { usableSlotMask } from './usable-slots.ts';
 import * as brief from './mode-brief.ts';
@@ -1513,6 +1524,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   let unstuckPending = false;
   let matchStats = createMatchStats(1);
   let endedAt = -1;
+  /** O fim chegou e a view ainda não sabe quem venceu (o amigo online): a faixa espera. */
+  let endPending = false;
   /** M7 (fase 8, revisão): quando todo humano local ficou fora do Royale (-1 = ainda não). */
   let royaleOutAt = -1;
   let resultShown = false;
@@ -1896,6 +1909,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // A faixa do fim (a retícula, a munição e as dicas saem com ela).
     m.endBanner = matchFeel.endAge >= 0 && !resultShown ? slot.hudFeel.endText : '';
     m.endBannerColor = slot.hudFeel.endColor;
+    if (m.endBanner !== '') gg?.end(m, v, e);
     m.endBannerIn = hf.endBannerIn(matchFeel, reduce);
   }
   /** O time de todos os jogadores locais (o traço do placar), ou -1: FFA, versus do sofá, sem humanos. */
@@ -1945,6 +1959,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       minText,
       tb?.top ?? 0,
       tb?.bottom ?? 0,
+      strip,
     );
     drawKillFeed(
       list,
@@ -1972,26 +1987,32 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     if (countdown) {
       const n = mv.countdownTicks / sim.hz;
-      drawMatchCountdown(list, fonts, n, todayLine, w, h, minText, nemesisLine, reduce, undefined, objectiveLine, p);
+      const line = todayLine;
+      drawMatchCountdown(list, fonts, n, line, w, h, minText, nemesisLine, reduce, undefined, objectiveLine, p);
     } else if (rest) {
       drawMatchCountdown(list, fonts, mv.zombieRestTicks / sim.hz, '', w, h, minText, '', reduce, undefined, '', p);
     } else if (matchFeel.goAge >= 0) {
       drawMatchGo(list, fonts, momentTx.go, matchFeel.goAge, w, h, minText, reduce, undefined, p);
     } else if (matchFeel.noticeAge >= 0 && matchFeel.endAge < 0) {
       // 1P: no meio, a 32% da altura; 2P e 4P: à esquerda da plaquinha do cruzamento, menor; 3P: no quadrante livre.
+      // M14 (T): com a tira do Gun Game, embaixo dela (o aviso de subir a deixa mais alta); morto, no eixo do renascer.
+      const under = strip.foot > 0;
+      const deadX = under && slots[0]!.model.dead ? slots[0]!.model.primaryHit.countX : 0;
+      const underY = Math.max(p.noticeY - 0.053 * h, strip.foot > 0.35 * h ? 0.6 * h : 0, strip.foot);
       drawCenterNotice(
         list,
         fonts,
         matchFeel.notice,
         matchFeel.noticeAge,
-        p.noticeX,
-        p.noticeY,
-        p.noticeMaxW,
+        deadX > 0 ? deadX : p.noticeX,
+        under ? underY : p.noticeY,
+        // (o eixo é o meio do espaço livre dos botões)
+        deadX > 0 ? Math.min(p.noticeMaxW, Math.min(deadX, w - deadX) * 1.9) : p.noticeMaxW,
         p.noticeScale,
         minText,
         p.noticeSmall,
         reduce,
-        p.noticeVAlign,
+        under ? 0 : p.noticeVAlign,
         p.noticeHAlign,
         p.noticeMinX,
       );
@@ -2729,6 +2750,10 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     const human = humans > 0 ? s.controllerEntity(me) : NULL_ENTITY;
     if (matchStats.capacity < v.capacity) matchStats = createMatchStats(v.capacity);
+    if (endPending && v.match.phase === 'ended') {
+      endPending = false;
+      feelEnded(s, v);
+    }
     blastCount = 0;
     for (let k = 0; k < events.length; k++) {
       const ev = events[k]!;
@@ -2736,7 +2761,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       recordMatchEvent(matchStats, ev, human);
       if (ev.type === 'matchPhase' && ev.phase === 'ended' && endedAt < 0) {
         endedAt = timeS;
-        feelEnded(s, v);
+        // No online, o evento pode chegar ao amigo antes de a view saber quem venceu (a faixa dizia EMPATE).
+        if (v.match.phase === 'ended') feelEnded(s, v);
+        else endPending = true;
       }
       // M10 (revisão): os virotes cravados saem quando a partida muda de fase e quando uma porta do Zombies abre (o
       // virote podia estar nela). A rodada nova do BoboStrike e do Jugg Fixo limpa em `fillStuckBolts`.
@@ -3113,6 +3140,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           break;
       }
     }
+    gg?.events(events, v, timeS);
     // M6 (fase 3): o Jugg trocou de mãos (ou foi sorteado): o kill feed avisa.
     if (juggernaut) {
       const j = juggIndex(v);
@@ -5266,6 +5294,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         accuracy: r.accuracy >= 0 ? `${r.accuracy}%` : t('result.noAccuracy'),
         streak: r.streak,
         ...(r.entity === mvp ? { best: true } : {}),
+        ...(gg !== null ? gg.couch(r.entity, v.tick) : {}),
       });
     }
     return rows;
@@ -5469,6 +5498,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       ...(zombiesMode ? { scoreLine: t('result.zombiesWave', { wave }) } : {}),
       ...(royalePlaceLine !== '' ? { scoreLine: royalePlaceLine } : {}),
       ...(sandboxLine !== '' ? { scoreLine: sandboxLine } : {}),
+      // M14 (T): no Gun Game, até onde você subiu ("7 × 7" não dizia quem fechou a escada); no sofá, só se um de vocês
+      // a fechou (até onde cada um foi está na tabela).
+      ...(gg !== null && human >= 0 && !watching ? { scoreLine: ladderScore(v, human, couchRows !== undefined) } : {}),
       ...(sandboxMode ? { scenario: true } : {}),
       // M7 (fase 9): assistindo, sem os números pessoais; no FFA e no Royale, sem o placar.
       ...(watching ? { watching: true } : {}),
@@ -5503,6 +5535,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         aimDevice: device === 'gamepad' || device === 'touch',
         couch: couchRows,
       }),
+      ...(gg !== null && human >= 0 && !watching ? { ladder: gg.result(human, v.tick) } : {}),
     };
     resultData = data;
     // M12 (fase 2): entra travado, com os números contando de 0 (`stepResult`).
@@ -6635,6 +6668,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     for (let tIdx = 0; tIdx < scoreboard.teamScores.length; tIdx++)
       scoreboard.teamScores[tIdx] = v.match.teamScore[tIdx] ?? 0;
     const human = humans > 0 ? entityIndex(sim.controllerEntity(me)) : aquarium ? aqFollowed() : -1;
+    // O líder da escada é sempre a primeira linha.
+    if (gunGame) scoreboard.crownRow = ladderLeader(v) >= 0 ? 0 : -1;
     for (let r = 0; r < n; r++) {
       const i = scoreOrder[r]!;
       scoreboard.name[r] = nameOf(v, i);
@@ -6647,6 +6682,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       scoreboard.team[r] = v.team[i]!;
       // M13 (Q1a, revisão): no Gun Game a 1ª coluna é o NÍVEL (o mesmo número da HUD).
       scoreboard.kills[r] = gunGame ? brief.ladderLevel(v.points[i]!, briefLadder.length) : v.kills[i]!;
+      // M14 (T): a arma de cada um ao lado do nível, e a coroa do líder.
+      if (gunGame) (scoreboard.detail ??= [])[r] = weaponNames[briefLadder[ladderLevel(v, i)]!] ?? '';
       scoreboard.deaths[r] = v.deaths[i]!;
       scoreboard.assists[r] = v.assists[i]!;
       scoreboard.local[r] = i === human ? 1 : 0;
@@ -6745,8 +6782,6 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     kind: briefKindNow,
     locals: briefLocals,
     nameOf: (i) => nameOf(sim.view(), i),
-    weaponName: (code) => weaponNames[code] ?? '',
-    ladder: briefLadder,
     zombieWaves: zombieWavesGoal,
     // A maior onda desta configuração antes da partida (o "NOVO RECORDE!" quando passa dela).
     zombieRecord:
@@ -6767,15 +6802,139 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     brief.watchBrief(briefWatch, sim.view(), briefCtx, timeS, briefNotice);
   }
-  /** A linha do Gun Game ("Nível 3 de 7 · Próxima: Escopeta · Líder: Jorge") e do FFA ("2º de 8 · 7/15"). */
+  // --- M14 (T): o Gun Game na tela (a lógica em `../gun-game-hud.ts`, que vem no pedido; aqui só a cola) ---
+  const gg =
+    gunGame && request.gunGame !== undefined
+      ? request.gunGame(
+          {
+            sim: {
+              ENTITY_FLAG,
+              ENTITY_KIND,
+              NULL_ENTITY,
+              WEAPON_CODE,
+              entityIndex,
+              isOwnerDormant,
+              ladderLeader,
+              ladderLevel,
+              ladderTop,
+              onLastRung,
+            },
+            sees: seesThrough,
+            ladder: briefLadder,
+            hz: sim.hz,
+            views: () => slots.length,
+            ffa,
+            viewEntity: (s) => {
+              const c = s < slots.length ? slots[s]!.controller : -1;
+              return c >= 0 ? sim.controllerEntity(c) : NULL_ENTITY;
+            },
+            hidden: (i) => hiddenNow[i] === 1,
+            seatOf: localSeatOf,
+            nameOf: (i) => nameOf(sim.view(), i),
+            weaponName: (code) => weaponNames[code] ?? '',
+            notice: briefNotice,
+            level: matchSound.gunGame.level,
+            leader: matchSound.gunGame.leader,
+          },
+          sim.view().capacity,
+        )
+      : null;
+  const ggItem: LadderItem = { weapon: -1, yaw: 0, grow: 0 };
+  const ggCrown: CrownTarget = { entity: -1, last: false };
+  /**
+   * A tira neste quadro com 1 vista (px; 0 = sem ela): o kill feed fica ao lado ou embaixo, o aviso central embaixo, e a
+   * tabela do Tab embaixo de `base` (o pé sem o aviso: ela não pula com ele).
+   */
+  const strip = { right: 0, top: 0, foot: 0, base: 0 };
+  /** O Tab estava aberto no quadro anterior: a tira fica sem o aviso. */
+  let boardOpen = false;
+  /** A coroa em cima do líder que a vista enxerga; quem está na última arma, na marca do Jugg (sempre à vista). */
+  function fillGunGameMarks(g: GunGameHud, s: number, m: HudModel, v: SimView, e: number, lay: HudScreenLayout): void {
+    const cam = slots[s]!.desc.camera;
+    const view = lay.views[s]!;
+    if (m.dead) return;
+    g.crown(s, v, e, cam.x, cam.y, cam.z, ggCrown);
+    const i = ggCrown.entity;
+    if (i < 0) return;
+    const x = v.position[i * 3]!;
+    const y = v.position[i * 3 + 1]! + JUGG_MARK_HEIGHT_M * drawnScale(v, i);
+    const z = v.position[i * 3 + 2]!;
+    if (ggCrown.last) {
+      projectToEdge(cam, view, x, y, z, Math.max(16, view.height * 0.06), projected);
+      m.juggMark[0] = projected[0]!;
+      m.juggMark[1] = projected[1]!;
+      // Embaixo da tira, não atrás dela (o lugar dela no quadro anterior).
+      const strip = g.models[s]!;
+      const half = 26 * view.scale;
+      if (strip.bottom > 0 && projected[0]! > strip.left - half && projected[0]! < strip.right + half)
+        m.juggMark[1] = Math.max(projected[1]!, strip.bottom + half * 0.6);
+      m.juggMarkOn = true;
+      m.juggMarkLabel = g.mark;
+      m.juggMarkColor = LADDER_GOLD;
+    } else if (projectToView(cam, view, x, y, z, projected)) {
+      const u = Math.max(2, Math.round(1.5 * view.scale));
+      paintCrown(slots[s]!.hud, projected[0]! - u * 3.5, projected[1]! - u * 5, u, LADDER_GOLD, true);
+    }
+  }
+  /** A tira de fichas da vista (e o aviso), e a arma que gira ao lado dela. */
+  function drawGunGame(
+    g: GunGameHud,
+    s: number,
+    v: SimView,
+    e: number,
+    fonts: UiFonts | null,
+    lay: HudScreenLayout,
+  ): void {
+    const slot = slots[s]!;
+    const item = (slot.desc.item ??= createViewItemDesc());
+    if (matchFeel.endAge >= 0 || !g.fill(s, v, e, reduceFx(), boardOpen)) return;
+    const view = lay.views[s]!;
+    const m = g.models[s]!;
+    const single = lay.views.length === 1;
+    const counting = v.match.phase === 'warmup' && v.match.countdownTicks > 0;
+    const gap = HUD_METRICS.gap * view.scale;
+    let top = g.top(fonts, view);
+    const hit = slot.model.primaryHit;
+    // Morto, o aviso da queda fica embaixo da contagem de renascer (no toque, ela sai do meio).
+    if (slot.model.dead) top = hit.countFoot + gap;
+    // Na contagem, no lugar do relógio (que está parado e não aparece): embaixo dela, cobria a mira.
+    else if (single && counting) top = view.y + Math.max(view.insetTop, HUD_METRICS.marginY * view.scale);
+    else if (single)
+      top = Math.max(HUD_METRICS.marginY * view.scale, sharedBounds[4]!, sharedBounds[1]! + sharedBounds[3]! + gap);
+    g.draw(slot.hud, fonts, s, view, top, slot.model.dead ? hit.countX : undefined);
+    if (single) {
+      strip.right = m.clear;
+      strip.top = top;
+      strip.foot = m.bottom + gap;
+      strip.base = m.foot + gap;
+    }
+    g.item(s, v, reduceFx(), ggItem);
+    if (ggItem.weapon < 0 || m.itemSize <= 0) return;
+    item.model = modelOf(ggItem.weapon);
+    item.x = m.itemX;
+    item.y = m.itemY;
+    item.size = m.itemSize * ggItem.grow;
+    item.yaw = ggItem.yaw;
+    item.gold = ggItem.weapon === WEAPON_CODE.knife;
+  }
+  /** A linha do placar no resultado. */
+  function ladderScore(v: SimView, human: number, couch: boolean): string {
+    if (!couch) return gg!.scoreLine(v.points[human]!);
+    const won = seatCtrl.some((c) => v.points[entityIndex(sim.controllerEntity(c))]! >= briefLadder.length);
+    return won ? gg!.scoreLine(briefLadder.length) : '';
+  }
+  /** A linha do FFA ("2º de 8 · 7/15"); a do Gun Game ("Líder: Jorge · Nível 3 de 15"), só nas câmeras sem HUD. */
   const modeLineKey = new Int32Array(6).fill(-2);
   const modeStanding: brief.Standing = { place: 0, count: 0 };
   function refreshModeLine(): void {
     if (briefKindNow !== 'gunGame' && briefKindNow !== 'ffa') return;
     const v = sim.view();
     if (v.chaos !== null) return;
-    const gg = briefKindNow === 'gunGame';
-    const score = gg ? v.points : v.kills;
+    const rungs = briefKindNow === 'gunGame' ? briefLadder.length : 0;
+    const score = rungs > 0 ? v.points : v.kills;
+    // M14 (T): cada vista tem a tira dela.
+    const hasStrip =
+      rungs > 0 && !(aquarium && pilot < 0 && (aqCam === AQUARIUM_CAMERA.free || aqCam === AQUARIUM_CAMERA.top));
     const leader = brief.leaderOf(v, score);
     // Com 1 jogador nesta tela, a posição dele; no sofá (e no Aquário), quem lidera. Revisão: os assentos locais (no
     // online o `humans` conta todo mundo da sala).
@@ -6792,7 +6951,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // cresceu com o objetivo e subia até a linha).
     const mv = v.match;
     const hidden =
-      (single && (v.flags[h]! & ENTITY_FLAG.dead) !== 0) || (mv.phase === 'warmup' && mv.countdownTicks > 0) ? 1 : 0;
+      hasStrip || (single && (v.flags[h]! & ENTITY_FLAG.dead) !== 0) || (mv.phase === 'warmup' && mv.countdownTicks > 0)
+        ? 1
+        : 0;
     if (k[0] === a && k[1] === b && k[2] === c && k[3] === d && k[4] === e && k[5] === hidden) return;
     k[0] = a;
     k[1] = b;
@@ -6804,15 +6965,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       hidden === 1
         ? ''
         : brief.modeLine({
-            gunGame: gg,
-            ladder: briefLadder,
-            weaponName: (code) => weaponNames[code] ?? '',
+            rungs,
             mine: c,
             place: a,
             count: b,
             leaderName: leader >= 0 ? nameOf(v, leader) : '',
             leaderScore: e,
-            leaderIsYou: leader >= 0 && leader === h,
             goal: scoreLimit,
           });
     sharedHud.modsLine = lunarMap && line !== '' ? `${lunarName} · ${line}` : lunarMap ? lunarName : line;
@@ -8117,6 +8275,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // no FFA e no Royale (sem time na roupa), a luva na cor do jogador da vista (P1–P4).
     vm.skin = skinLayer[e] !== 0xffff ? skinLayer[e]! : 0;
     vm.glove = (ffa || royaleMode) && local !== null ? PLAYER_COLORS[slot.seat]! >>> 8 : -1;
+    // M14 (T): a faca dourada de quem está no último degrau.
+    vm.gold = gunGame && v.weapon[e] === WEAPON_CODE.knife && onLastRung(v, e);
     // M9 (fase 1b): de propósito, o viewmodel NÃO acompanha a escala do corpo (`SimView.chaosScale`): no Mini (e no
     // humano que assume um bot gigante) a arma em 1ª pessoa fica do tamanho de sempre. O olho já desce ou sobe com o
     // corpo; a arma encolhida sumiria no canto e a gigante taparia a tela. O mundo (o clarão, o traçado) é que escala.
@@ -8210,6 +8370,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const m = slot.model;
     const desc = slot.desc;
     resetDrawList(slot.hud, desc.width, desc.height);
+    if (desc.item !== undefined) desc.item.model = NO_MODEL;
+    strip.right = strip.top = strip.foot = strip.base = 0;
     const entity = slot.controller >= 0 ? sim.controllerEntity(slot.controller) : NULL_ENTITY;
     const override = s === 0 && (overrideCamera !== null || overrideRoute !== null);
     // M2 (fase 2e): com o resultado na tela, a HUD sai (o véu e os botões ficam limpos).
@@ -8240,7 +8402,12 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     // M3 (fase 2d): Bobo Zombies.
     // M6 (fase 2): no Gun Game, o nível (de 1 até o tamanho da escada).
     // M6 (fase 3): no Juggernaut, os pontos de Jugg; a vida do Jugg é a dele (300 por caçador).
-    m.points = zombiesMode || juggernaut || strikeMode ? v.points[e]! : gunGame ? v.points[e]! + 1 : -1;
+    m.points =
+      zombiesMode || juggernaut || strikeMode
+        ? v.points[e]!
+        : gunGame
+          ? brief.ladderLevel(v.points[e]!, briefLadder.length)
+          : -1;
     m.pointsLabel = strikeMode ? strikeTx.money : '';
     if (juggernaut && v.team[e] === 1) m.maxHealth = Math.max(juggernautHp(huntersOf(v)), m.health);
     m.pointsIsLevel = gunGame;
@@ -8739,7 +8906,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const hudFrom = slot.hud.count;
     // M9 (fase 5b, revisão): a plaquinha dos congelados por baixo das plaquinhas da HUD desta vista (como os balões).
     drawFrozen(slot.hud, fonts, s, lay.rects[s]!, lay.views[s]!.minTextPx, alpha);
+    if (gg !== null) fillGunGameMarks(gg, s, m, v, e, lay);
     drawHud(slot.hud, fonts, m, lay.views[s]!);
+    if (gg !== null) drawGunGame(gg, s, v, e, fonts, lay);
     if (acc.highContrast === true) applyHudContrast(slot.hud, hudFrom);
     desc.hud = slot.hud;
     void ui;
@@ -8759,6 +8928,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     hf.stepMatchFeel(matchFeel, dt, mv.phase === 'warmup' && mv.countdownTicks > 0);
     hf.detectMoments(matchFeel, sim.view(), sim.hz, momentTx, momentExtras);
     watchModeBrief(mv.phase === 'warmup' && mv.countdownTicks > 0);
+    gg?.step(dt);
     for (let s = 0; s < slots.length; s++) {
       const slot = slots[s]!;
       const m = slot.model;
@@ -9755,6 +9925,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           const hudFrom = list.count;
           if (
             !(paused && pausePage === 'trainingWeapon') &&
+            !(gg !== null && viewCount === 1 && mv.phase === 'warmup' && mv.countdownTicks > 0) &&
             (viewCount === 3 ||
               sharedHud.teamCount > 0 ||
               sharedHud.timeLeftS >= 0 ||
@@ -9786,13 +9957,15 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // Revisão: fecha quando o P1 morre (a tabela ficava por cima do seletor da tela de morte).
           const p1 = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
           const p1Dead = p1 < 0 || p1 >= sim.view().count || (sim.view().flags[p1]! & ENTITY_FLAG.dead) !== 0;
-          if (humans > 0 && device === 'touch' && !paused && !p1Dead) {
+          // (sem a plaquinha, a contagem do Gun Game, não há onde tocar: o canto da tela abria a tabela)
+          if (humans > 0 && device === 'touch' && !paused && !p1Dead && sharedBounds[2]! > 0) {
             const b = sharedBounds;
             const minPx = 44 * platform.graphics.pixelRatio;
             if (stepTapToggle(touchBoard, raw.touches, b[0]!, b[1]!, b[2]!, b[3]!, minPx)) wantsScoreboard = true;
           } else closeTapToggle(touchBoard);
           // M13 (Q1b): o aberto pelo toque vai por cima dos botões de toque (embaixo do `touchOverlay`).
-          const boardFloor = sharedArea.mode === 'top' ? sharedBounds[4]! : 0;
+          const boardFloor = sharedArea.mode === 'top' ? Math.max(sharedBounds[4]!, strip.base) : 0;
+          boardOpen = !paused && (wantsScoreboard || touchBoard.open);
           if (!paused && wantsScoreboard && !touchBoard.open) {
             fillScoreboard(sim.view());
             // M13 (Q1a): abaixo de tudo o que a HUD compartilhada pôs no alto (a linha do Royale ficava atrás do título).
@@ -9814,7 +9987,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             const limit = aquarium && pilot < 0 ? aquariumBarTop(aqHint, ui.height, hs, minText) : Infinity;
             ownerTools.draw(list, font, r0.x, r0.y, r0.width, r0.height, minText, ownerHintText(), noHud, limit);
           }
-          if ((humans > 0 || aquarium) && device === 'touch' && !paused) {
+          // M14 (T): no fim do Gun Game, sem os botões: cobriam o fim do "FULANO FECHOU A ESCADA!".
+          const ggOver = gg !== null && matchFeel.endAge >= 0;
+          if ((humans > 0 || aquarium) && device === 'touch' && !paused && !ggOver) {
             const tf = touchFrame;
             tf.width = ui.width;
             tf.height = ui.height;

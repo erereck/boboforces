@@ -213,7 +213,7 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
         scenario: recipe.mode === 'sandbox',
         summary,
         note,
-        help: customHelp(tabs, builtFocus),
+        help: customHelp(tabs, builtFocus, recipe),
         ...(sideWidth > 0
           ? { side: { ...customSide(recipe, builtFocus, lim(), sideLineChars(sideWidth)), width: sideWidth } }
           : {}),

@@ -1,6 +1,7 @@
 import type { GunGameLadder, MatchRecipe } from '@boboforces/format';
 import { createRng, type Rng } from '@boboforces/shared';
 import { ARSENAL } from '@boboforces/sim';
+import { FIXED_LADDERS, LADDER_LAST } from './gun-game-ladders.ts';
 
 /**
  * M14 (G): as escadas do Gun Game (puro). A receita guarda a opção (`gunGame.ladder`); quem abre a partida monta a
@@ -63,9 +64,6 @@ export const LADDER_ARMS: readonly LadderArm[] = [
   { id: 'knife.boomerang', family: 'melee', slow: true, melee: true },
 ];
 
-/** O último degrau de toda escada. */
-export const LADDER_LAST = 'knife';
-
 /** Os números da Sorteada (o tamanho saiu das medições: 3 a 6 min com 8 bobos Normal). */
 export const RANDOM_LADDER = {
   length: 15,
@@ -75,55 +73,6 @@ export const RANDOM_LADDER = {
   /** A chance de o penúltimo degrau ser outra arma de corpo a corpo. */
   meleeChance: 0.5,
 } as const;
-
-/**
- * As escadas fixas. Cada degrau lista as opções em ordem de preferência: vale a primeira que o jogo tem (com o arsenal
- * novo, a Relâmpago troca as de sempre pelas rápidas dele); sem nenhuma, o degrau sai.
- */
-const FIXED: Readonly<Record<'classic' | 'lightning' | 'crazy', readonly (readonly string[])[]>> = {
-  classic: [
-    ['rifle'],
-    ['smg'],
-    ['shotgun'],
-    ['lmg'],
-    ['sniper.crossbow'],
-    ['rifle.dmr'],
-    ['rocket'],
-    ['shotgun.auto'],
-    ['pistol.revolver'],
-    ['sniper'],
-    ['pistol'],
-    [LADDER_LAST],
-  ],
-  // Só arma que mata rápido.
-  lightning: [
-    ['smg.rapid', 'smg'],
-    ['rifle.burst', 'rifle'],
-    ['shotgun.double', 'shotgun'],
-    ['lmg'],
-    ['shotgun.auto'],
-    ['pistol.auto', 'pistol'],
-    [LADDER_LAST],
-  ],
-  // As esquisitas, uma de cada jeito, sem duas lentas seguidas até o fim. A Big Sneeze (80 s no degrau) vem no meio: no
-  // 2º degrau, um em cada dez últimos do placar não passava dela (p10 de 14% da escada; no 7º, 50%, em 80 partidas).
-  crazy: [
-    ['rifle.ricochet', 'rocket'],
-    ['rocket.mini'],
-    ['smg.beam'],
-    ['sniper.crossbow'],
-    ['lmg.minigun'],
-    ['rocket.sticky'],
-    ['shotgun.air', 'shotgun.auto'],
-    ['sniper.charge'],
-    ['pistol.pocket'],
-    ['rocket.grenade-launcher'],
-    ['pistol.revolver'],
-    ['knife.hammer'],
-    ['knife.boomerang'],
-    [LADDER_LAST],
-  ],
-};
 
 /** Os ids das armas que o jogo tem. */
 const ARSENAL_IDS: ReadonlySet<string> = new Set(ARSENAL.map((w) => w.id));
@@ -212,7 +161,7 @@ function drawnLadder(seed: number, known: ReadonlySet<string>, all: boolean): st
 /** A lista de armas (ids) da opção `kind` com a semente `seed`; `known` são as armas que o jogo tem. */
 export function buildLadder(kind: GunGameLadder, seed: number, known: ReadonlySet<string> = ARSENAL_IDS): string[] {
   if (kind === 'random' || kind === 'full') return drawnLadder(seed, known, kind === 'full');
-  return fixedLadder(FIXED[kind], known);
+  return fixedLadder(FIXED_LADDERS[kind], known);
 }
 
 /**

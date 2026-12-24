@@ -217,12 +217,12 @@ async function main(): Promise<number> {
     steps['sala'] = code;
     await shot(host, 'sala-host-sozinho');
     if (printsDir !== null) {
-      // Escolher partida: o hub da sala; a Personalizada (E 2 vezes, na coluna dos Times: Criar e treinar) com "Usar
+      // Escolher partida: o hub da sala; a Personalizada (E 3 vezes, na coluna dos Times: Criar e treinar) com "Usar
       // na sala"; Voltar não muda nada e volta ao hub; Voltar de novo, à sala (o foco no Escolher partida; cima, Começar).
       await tap(host, 'ArrowDown');
       await tap(host, 'Enter');
       await until(host, 'o hub da sala', (s) => s.screen === 'modes');
-      for (const key of ['KeyE', 'KeyE', 'Enter']) await tap(host, key);
+      for (const key of ['KeyE', 'KeyE', 'KeyE', 'Enter']) await tap(host, key);
       await until(host, 'a Partida personalizada', (s) => s.screen === 'custom');
       await shot(host, 'escolher-partida');
       await tap(host, 'Escape');

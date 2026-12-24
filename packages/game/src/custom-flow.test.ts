@@ -408,23 +408,11 @@ describe('M13 (Q3a, revisão): os achados do Opus', () => {
     expect(b.draft.tab).toBe(2);
   });
 
-  it('na sala do Online, a linha Modo só tem os modos de antes e o Royale', () => {
+  it('na sala do Online, a linha Modo só tem os modos de antes, o Gun Game (M14) e o Royale', () => {
     const { flow } = setup();
     flow.open({ recipe: DEBUT_PRESET, room: true });
     const seen: string[] = [];
-    for (let i = 0; i < 6; i++) {
-      seen.push(customCard(flow.recipe));
-      flow.act(row('mode'), 1);
-    }
-    expect(seen).toEqual(['warfare.tdm', 'warfare.ffa', 'warfare.domination', 'royale', 'zombies', 'sandbox']);
-    expect(customCard(flow.recipe)).toBe('warfare.tdm');
-  });
-
-  it('M13 (E, revisão): na sala com o host no PC, o Royale Grande entra na linha Modo (e o ciclo volta a ele)', () => {
-    const { flow } = setup({ ...PC, grandeBots: 47 });
-    flow.open({ recipe: DEBUT_PRESET, room: true });
-    const seen: string[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 7; i++) {
       seen.push(customCard(flow.recipe));
       flow.act(row('mode'), 1);
     }
@@ -432,6 +420,27 @@ describe('M13 (Q3a, revisão): os achados do Opus', () => {
       'warfare.tdm',
       'warfare.ffa',
       'warfare.domination',
+      'gunGame',
+      'royale',
+      'zombies',
+      'sandbox',
+    ]);
+    expect(customCard(flow.recipe)).toBe('warfare.tdm');
+  });
+
+  it('M13 (E, revisão): na sala com o host no PC, o Royale Grande entra na linha Modo (e o ciclo volta a ele)', () => {
+    const { flow } = setup({ ...PC, grandeBots: 47 });
+    flow.open({ recipe: DEBUT_PRESET, room: true });
+    const seen: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      seen.push(customCard(flow.recipe));
+      flow.act(row('mode'), 1);
+    }
+    expect(seen).toEqual([
+      'warfare.tdm',
+      'warfare.ffa',
+      'warfare.domination',
+      'gunGame',
       'royale',
       'royaleGrande',
       'zombies',

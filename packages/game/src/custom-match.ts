@@ -40,6 +40,15 @@ import {
 import { mapBotCap, mapForMode, mapGravity, mapName, mapsForMode, mapWeaponsInEffect, type MenuMap } from './maps.ts';
 import { allowedText, stepAllowed } from './allowed-weapons.ts';
 import { botCardLines } from './bot-card.ts';
+import {
+  gunGameMatchRows,
+  hasLadder,
+  ladderHelp,
+  ladderSide,
+  ladderWeaponsHelp,
+  liveRows,
+  resetGunGame,
+} from './gun-game-rows.ts';
 import { mapFactLines } from './map-card.ts';
 import { fortressName, moreCardFor, moreModePreset } from './more-modes.ts';
 import { positionColorIndex, teamColor, teamColorIndex } from './team-colors.ts';
@@ -117,7 +126,8 @@ export interface CustomView {
   readonly team: number;
 }
 
-interface RowDef {
+/** M14 (T): exportada para as linhas do Gun Game (`gun-game-rows.ts`). */
+export interface RowDef {
   readonly id: string;
   readonly labelKey: StringKey;
   /** M9 (fase 3): os parâmetros do rótulo (as linhas de cada time do Sandbox: "Verde: vida"). */
@@ -520,9 +530,10 @@ function cardsFor(l: CustomLimits): readonly string[] {
 
 /**
  * M13 (Q3a, revisão): os modos da sala do Online (os que ela já tinha e o Royale da "Partida da sala"). M13 (E,
- * revisão): e o Royale Grande, com o host no PC (o `grandeBots` do `cardsFor`), como no hub da sala.
+ * revisão): e o Royale Grande, com o host no PC (o `grandeBots` do `cardsFor`), como no hub da sala. M14 (T): e o Gun
+ * Game.
  */
-const ROOM_CARDS: readonly string[] = [...BASE_MODES, 'royale', 'royaleGrande'];
+const ROOM_CARDS: readonly string[] = [...BASE_MODES, 'gunGame', 'royale', 'royaleGrande'];
 
 /** Um passo no ciclo de modos (M13: os cards). Do Bobo Zombies para o Warfare nasce um TDM do JOGAR (10 min, 75 abates). */
 function stepMode(r: MatchRecipe, delta: number, l: CustomLimits): MatchRecipe {
@@ -1505,6 +1516,7 @@ export function customRows(tab: CustomTab, r: MatchRecipe, view?: CustomView): r
   switch (tab) {
     case 'match':
       if (sandbox(r)) return sandboxMatchRows(r);
+      if (hasLadder(r)) return gunGameMatchRows(MATCH_ROWS);
       // M13 (Q3a, revisão): os modos que a sim joga por rodadas ou pela zona não usam o tempo nem a meta da receita.
       return noLimits(r) ? MATCH_ROWS.filter((x) => x.id !== 'time' && x.id !== 'score') : MATCH_ROWS;
     case 'teams':
@@ -1514,11 +1526,11 @@ export function customRows(tab: CustomTab, r: MatchRecipe, view?: CustomView): r
         ? [MOVEMENT_ROW, ...CUSTOM_MOVEMENT_ROWS, ...PLAYER_ROWS]
         : [MOVEMENT_ROW, ...PLAYER_ROWS];
     case 'weapons':
-      return WEAPON_ROWS;
+      return hasLadder(r) ? liveRows(WEAPON_ROWS) : WEAPON_ROWS;
     case 'bots':
       return botRows(r);
     case 'mods':
-      return MOD_ROWS;
+      return hasLadder(r) ? liveRows(MOD_ROWS) : MOD_ROWS;
     case 'hud':
       return HUD_ROWS;
   }
@@ -1553,13 +1565,15 @@ export function stepCustom(
  */
 /**
  * Refino R4c (#79): a frase embaixo das linhas para o foco atual (`tab:<i>` ou `row:<id>`), da tabela extra
- * (`custom.help.*`); sem frase (os botões do canto), `''`.
+ * (`custom.help.*`); sem frase (os botões do canto), `''`. M14 (T): com a receita, a linha Escada diz a escada de agora.
  */
-export function customHelp(tabs: readonly CustomTab[], focusedId: string | null): string {
+export function customHelp(tabs: readonly CustomTab[], focusedId: string | null, r?: MatchRecipe): string {
   if (focusedId === null) return '';
+  if (focusedId === 'row:ladder' && r !== undefined) return ladderHelp(r);
   let key: string;
   if (focusedId.startsWith('tab:')) {
     const tab = tabs[Number(focusedId.slice(4))];
+    if (tab === 'weapons' && r !== undefined && hasLadder(r)) return ladderWeaponsHelp();
     if (tab === undefined) return '';
     key = `custom.help.tab.${tab}`;
   } else if (focusedId.startsWith('row:')) key = `custom.help.${focusedId.slice(4)}`;
@@ -1691,7 +1705,7 @@ export function customReset(tab: CustomTab, r: MatchRecipe): MatchRecipe {
         const variant = r.zombies?.variant;
         out = withBlock(out, 'zombies', variant !== undefined ? { variant } : undefined);
       }
-      return out;
+      return resetGunGame(out, base);
     }
     case 'players':
       return withBlock(
@@ -1847,7 +1861,7 @@ export function sideBotTeam(focusedId: string | null): number {
 
 /**
  * M13 (Q3a): a ficha à direita das linhas: a do mapa (a miniatura, o nome e o que ele tem) ou, com o foco na linha do
- * bot de um time, o card do bot (ou as entradas do esquadrão).
+ * bot de um time, o card do bot (ou as entradas do esquadrão). M14 (T): na linha Escada, as armas dela.
  */
 export function customSide(
   r: MatchRecipe,
@@ -1860,6 +1874,7 @@ export function customSide(
     const bot = sideBot(r, team, l, maxChars);
     return { label: t('custom.card.bot'), name: bot.name, lines: bot.lines };
   }
+  if (focusedId === 'row:ladder' && hasLadder(r)) return ladderSide(r, (lines) => wrapSideLines(lines, maxChars));
   return {
     label: t('custom.card.map'),
     sprite: `map:${r.map}`,

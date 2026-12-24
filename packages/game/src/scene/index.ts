@@ -29,6 +29,8 @@ export {
   type MapWorld,
   type MapWorldInput,
 } from './world.ts';
+// M14 (T): os avisos do Gun Game (o teste da rede confere que o amigo vê os mesmos).
+export { resolveGunGame } from '../gun-game.ts';
 export { createConstrutoLoader, type ConstrutoLoader, type LoadedConstruto, type LoadingTimes } from './load.ts';
 export { aiBudgetFor, couchJoinAllowed, profileFor, sceneRecipe, sceneViews, type SceneRecipe } from './match.ts';
 export {

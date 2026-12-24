@@ -1,5 +1,5 @@
 import { builtinBotRef, MATCH_RECIPE_FORMAT, stepLevel, type MatchRecipe } from '@boboforces/format';
-import { createInputFrames, createSim, NULL_ENTITY, type SimEvent } from '@boboforces/sim';
+import { createInputFrames, createSim, entityIndex, NULL_ENTITY, type SimEvent } from '@boboforces/sim';
 import { createTestBlocks, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 import { challengeLevel } from '../pause.ts';
@@ -87,7 +87,7 @@ describe('Bobo Training (M2, fase 5d)', () => {
 });
 
 describe('resumo do fim', () => {
-  function duel() {
+  function duel(extra: Partial<MatchRecipe> = {}) {
     const grid = createWorldGrid(40, 12, 80);
     const blocks = createTestBlocks();
     fillBox(grid, 0, 0, 0, 39, 0, 79, makeCell(blocks.byKey('concrete')!.id));
@@ -100,6 +100,7 @@ describe('resumo do fim', () => {
         { humans: 1, bots: [{ ref: builtinBotRef('normal'), count: 1 }] },
         { bots: [{ ref: builtinBotRef('normal'), count: 2 }] },
       ],
+      ...extra,
     };
     const spawns = [
       { x: 10, y: 0.5, z: 30, yaw: 0, team: 0 },
@@ -121,6 +122,42 @@ describe('resumo do fim', () => {
     const st = createMatchStats(v.capacity);
     const sum = summarizeMatch(st, v, 0, true, false, 7);
     expect([sum.ownScore, sum.otherScore]).toEqual([3, 7]);
+  });
+
+  it('M14 (T): no Gun Game o MVP é o vencedor da sim (o nível e os abates nele); no empate, mais abates e menos mortes', () => {
+    const ladder = ['pistol', 'smg', 'rifle', 'shotgun', 'knife'];
+    const end = (points: number[], inLevel: number[], kills: number[], deaths: number[]) => {
+      const sim = duel({
+        mode: 'warfare.ffa',
+        match: { timeLimitS: 0, scoreLimit: 0 },
+        weapons: { ladder },
+        gunGame: { ladder: 'classic', killsPerLevel: 3 },
+        teams: [{ humans: 1, bots: [{ ref: builtinBotRef('normal'), count: 3 }] }],
+      });
+      const v = sim.view();
+      (v.points as Int32Array).set(points);
+      (v.ladderKills as Uint8Array).set(inLevel);
+      (v.kills as Uint16Array).set(kills);
+      (v.deaths as Uint16Array).set(deaths);
+      sim.finish();
+      sim.step(createInputFrames());
+      const w = sim.view().match.winnerEntity;
+      const sum = summarizeMatch(createMatchStats(v.capacity), sim.view(), 0, true, false, ladder.length);
+      return { mvp: sum.mvp, winner: w === NULL_ENTITY ? -1 : entityIndex(w) };
+    };
+    // Quem mais abateu (o 0) não é quem subiu mais.
+    expect(end([2, 3, 1, 0], [0, 0, 0, 0], [15, 9, 4, 1], [0, 8, 2, 3])).toEqual({ mvp: 1, winner: 1 });
+    // O mesmo nível: decidem os abates nele.
+    expect(end([3, 3, 1, 0], [1, 2, 0, 0], [15, 9, 4, 1], [0, 8, 2, 3])).toEqual({ mvp: 1, winner: 1 });
+    // Tudo igual na escada: a sim dá empate, e o MVP sai dos abates e das mortes.
+    expect(end([3, 3, 3, 0], [1, 1, 1, 0], [9, 12, 12, 1], [0, 8, 2, 3])).toEqual({ mvp: 2, winner: -1 });
+    // Quem fechou a escada, mesmo com menos abates.
+    const sim = duel();
+    const v = sim.view();
+    (v.points as Int32Array).set([4, 1, 5, 0]);
+    (v.kills as Uint16Array).set([14, 2, 6, 1]);
+    expect(summarizeMatch(createMatchStats(v.capacity), v, 0, true, false, 5).mvp).toBe(2);
+    expect(summarizeMatch(createMatchStats(v.capacity), v, 0, true).mvp).toBe(0);
   });
 
   it('derrota feia, MVP, Nêmesis, Freguês, os 3 números e até 3 prêmios', () => {

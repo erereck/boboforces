@@ -71,6 +71,7 @@ Cada uma num worktree, com revisão do Opus antes da junção.
 5. **Os comportamentos (C):** depois da base; rajada, quique, calor, giro, carga, atravessar, empurrão, grudar, voltar.
    - **feita em 23/12** (ARCHITECTURE §26.6).
 6. **O Gun Game na tela (T):** depois da base; as fichas, a prévia, a coroa, o Tab, o resultado, os menus, o Online.
+   - **feita em 23/12** (ARCHITECTURE §26.8).
 7. **A escolha de armas (E):** depois da base; o seletor em 2 passos (classe → arma), a Personalizada, o card do bot, o
    Laboratório.
    - **feita em 23/12** (ARCHITECTURE §26.7).

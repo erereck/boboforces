@@ -142,8 +142,6 @@ function ctx(kind: BriefContext['kind'], locals: number[], extra: Partial<BriefC
     kind,
     locals,
     nameOf: (i) => `Bot ${i}`,
-    weaponName: (code) => `arma ${code}`,
-    ladder: [],
     zombieWaves: 0,
     zombieRecord: 0,
     ...extra,
@@ -165,37 +163,19 @@ describe('M13 (Q1a): o placar (o líder e a posição)', () => {
     expect(standingOf(asView(v), 0, v.points, out).count).toBe(3);
   });
 
-  it('a linha do Gun Game e do FFA: a vez do jogador; o líder só quando alguém pontuou; no sofá, quem lidera', () => {
+  it('a linha do Gun Game (o líder, só quando alguém pontuou) e do FFA (a vez do jogador; no sofá, quem lidera)', () => {
     const base = {
-      ladder: [WEAPON_CODE.rifle, WEAPON_CODE.smg, WEAPON_CODE.knife],
-      weaponName: (code: number): string => (code === WEAPON_CODE.smg ? 'Buzzer' : 'Faca'),
       place: 2,
       count: 8,
       goal: 15,
     };
-    const gg = { ...base, gunGame: true };
-    expect(modeLine({ ...gg, mine: 0, leaderName: 'P1', leaderScore: 0, leaderIsYou: true })).toBe(
-      'NÍVEL 1 DE 3 · PRÓXIMA: BUZZER',
-    );
-    expect(modeLine({ ...gg, mine: 0, leaderName: 'Jorge', leaderScore: 1, leaderIsYou: false })).toBe(
-      'NÍVEL 1 DE 3 · PRÓXIMA: BUZZER · LÍDER: JORGE',
-    );
-    expect(modeLine({ ...gg, mine: 2, leaderName: 'P1', leaderScore: 2, leaderIsYou: true })).toBe(
-      'NÍVEL 3 DE 3 · ÚLTIMA ARMA! · LÍDER: VOCÊ',
-    );
-    expect(modeLine({ ...gg, mine: -1, leaderName: 'Jorge', leaderScore: 1, leaderIsYou: false })).toBe(
-      'LÍDER: JORGE · NÍVEL 2 DE 3',
-    );
-    const ffaLine = { ...base, gunGame: false };
-    expect(modeLine({ ...ffaLine, mine: 7, leaderName: 'Jorge', leaderScore: 9, leaderIsYou: false })).toBe(
-      '2º DE 8 · 7/15',
-    );
-    expect(modeLine({ ...ffaLine, goal: 0, mine: 7, leaderName: '', leaderScore: 0, leaderIsYou: false })).toBe(
-      '2º DE 8 · 7 ABATES',
-    );
-    expect(modeLine({ ...ffaLine, mine: -1, leaderName: 'Jorge', leaderScore: 9, leaderIsYou: false })).toBe(
-      'LÍDER: JORGE · 9/15',
-    );
+    const gg = { ...base, rungs: 3 };
+    expect(modeLine({ ...gg, mine: 0, leaderName: 'P1', leaderScore: 0 })).toBe('');
+    expect(modeLine({ ...gg, mine: -1, leaderName: 'Jorge', leaderScore: 1 })).toBe('LÍDER: JORGE · NÍVEL 2 DE 3');
+    const ffaLine = { ...base, rungs: 0 };
+    expect(modeLine({ ...ffaLine, mine: 7, leaderName: 'Jorge', leaderScore: 9 })).toBe('2º DE 8 · 7/15');
+    expect(modeLine({ ...ffaLine, goal: 0, mine: 7, leaderName: '', leaderScore: 0 })).toBe('2º DE 8 · 7 ABATES');
+    expect(modeLine({ ...ffaLine, mine: -1, leaderName: 'Jorge', leaderScore: 9 })).toBe('LÍDER: JORGE · 9/15');
   });
 
   it('o colega caído mais perto, do mesmo time e ao alcance', () => {
@@ -263,21 +243,6 @@ describe('M13 (Q1a): os avisos de momento do modo', () => {
     v.team[1] = 1;
     watchBrief(w, asView(v), ctx('infection', [1]), 0, (s) => notes.push(s));
     expect(notes).toEqual(['VOCÊ É O PRIMEIRO INFECTADO']);
-  });
-
-  it('Gun Game: o nível sobe (com a arma) e cai; o último nível (vitória) não avisa', () => {
-    const v = fakeView(2);
-    const w = createBriefWatch(2);
-    const notes: string[] = [];
-    const c = ctx('gunGame', [0], { ladder: [WEAPON_CODE.rifle, WEAPON_CODE.smg, WEAPON_CODE.knife] });
-    watchBrief(w, asView(v), c, 0, (s) => notes.push(s));
-    v.points[0] = 1;
-    watchBrief(w, asView(v), c, 0, (s) => notes.push(s));
-    v.points[0] = 0;
-    watchBrief(w, asView(v), c, 0, (s) => notes.push(s));
-    v.points[0] = 3;
-    watchBrief(w, asView(v), c, 0, (s) => notes.push(s));
-    expect(notes).toEqual([`NÍVEL 2: ARMA ${WEAPON_CODE.smg}`, 'CAIU PARA O NÍVEL 1']);
   });
 
   it('BoboStrike: a Boom Box na mão do jogador', () => {

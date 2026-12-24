@@ -12,6 +12,7 @@ import {
   scaleCommands,
   type HudScreenLayout,
 } from './hud.ts';
+import { LADDER_GOLD, paintCrown } from './crown.ts';
 
 /**
  * M2 (fase 2d): o que a partida desenha por cima das vistas, uma vez por quadro, em px da superfície: o kill feed, o
@@ -232,6 +233,10 @@ export interface ScoreboardModel {
    * nenhum). Opcional: sem ele, só o nome.
    */
   readonly tag?: string[];
+  /** M14 (T): por linha, um texto antes da 1ª coluna de números (a arma do nível, no Gun Game). Ausente = sem ela. */
+  detail?: string[];
+  /** M14 (T): a linha com a coroa (o líder do Gun Game); ausente ou -1 = nenhuma. */
+  crownRow?: number;
 }
 
 export function createScoreboardModel(): ScoreboardModel {
@@ -354,10 +359,18 @@ export function drawScoreboard(
     const tag = m.tag?.[r] ?? '';
     if (tag !== '') tagged = Math.max(tagged, textWidth(font, m.name[r]!, px) + gap + textWidth(font, tag, rulePx));
   }
+  // M14 (T): a coluna da arma do Gun Game, entre o nome e o nível.
+  let detailW = 0;
+  if (m.detail !== undefined) {
+    for (let r = 0; r < m.rowCount; r++) detailW = Math.max(detailW, textWidth(font, m.detail[r] ?? '', rulePx));
+    if (detailW > 0) detailW = Math.ceil(detailW + gap);
+  }
   const perRow = Math.min(teamTables, 2);
-  const nameRoom = Math.floor((width - pad * 4 - gap * 2 * (perRow - 1)) / perRow - (numW * 3 + gap * 4 + pad * 2));
+  const nameRoom = Math.floor(
+    (width - pad * 4 - gap * 2 * (perRow - 1)) / perRow - (numW * 3 + gap * 4 + pad * 2 + detailW),
+  );
   const nameW = Math.max(name0, Math.min(Math.ceil(tagged), nameRoom));
-  const tableW = nameW + numW * 3 + gap * 4 + pad * 2;
+  const tableW = nameW + detailW + numW * 3 + gap * 4 + pad * 2;
   const ruleCap = capHeightPx(font, rulePx);
   const ruleH = Math.round(ruleCap + gap);
   // A placa da legenda: o respiro da tabela (`pad`) em cima e embaixo das linhas.
@@ -467,7 +480,7 @@ export function drawScoreboard(
         pen += paintNumber(out, font, m.teamScores[k] ?? 0, 0, pen, hy, px, m.teamColors[k] ?? COLORS.texto) + gap * 2;
       }
     } else paintText(out, font, tx.player, tx0 + pad, hy, px * 0.85, COLORS.textoBaixo, 0.08);
-    const colX = (k: number): number => tx0 + pad + nameW + gap + k * (numW + gap) + numW;
+    const colX = (k: number): number => tx0 + pad + nameW + detailW + gap + k * (numW + gap) + numW;
     paintText(out, font, killsHead, colX(0), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
     paintText(out, font, tx.deaths, colX(1), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
     paintText(out, font, tx.assists, colX(2), hy, px * 0.85, COLORS.textoBaixo, 0.08, 1);
@@ -523,7 +536,15 @@ export function drawScoreboard(
       if (tagW > 0) {
         paintText(out, font, tag, tx0 + pad + nw + gap, ry + cap - capHeightPx(font, tagPx), tagPx, COLORS.textoBaixo);
       }
-      paintNumber(out, font, m.kills[r]!, 0, colX(0), ry, px, fg, 1);
+      const killsW = paintNumber(out, font, m.kills[r]!, 0, colX(0), ry, px, fg, 1);
+      if (detailW > 0) {
+        const dx = tx0 + pad + nameW + gap;
+        paintText(out, font, m.detail![r] ?? '', dx, ry + cap - ruleCap, rulePx, fg);
+      }
+      if (m.crownRow === r) {
+        const u = Math.max(1, Math.round(cap / 7));
+        paintCrown(out, colX(0) - killsW - gap - u * 7, ry + (cap - u * 5) / 2, u, LADDER_GOLD);
+      }
       paintNumber(out, font, m.deaths[r]!, 0, colX(1), ry, px, COLORS.textoBaixo, 1);
       paintNumber(out, font, m.assists[r]!, 0, colX(2), ry, px, COLORS.textoBaixo, 1);
       ry += rowH;
@@ -819,6 +840,13 @@ function feedWidthAt(
   return widest + pad * 2 + gap * 3 + capHeightPx(font, px);
 }
 
+/** M14 (T): a tira do Gun Game com 1 vista (px): até onde ela vai à direita, o topo e o pé (0 = sem ela). */
+export interface OverlayStrip {
+  right: number;
+  top: number;
+  foot: number;
+}
+
 /**
  * M12 (fase 2, revisão): o lugar do kill feed e do aviso central, pelo layout das vistas e pela plaquinha do placar
  * (`plate`: x, y, largura, altura e o pé de tudo o que vem embaixo dela, de `drawHudShared`; largura 0 = nenhuma).
@@ -828,6 +856,8 @@ function feedWidthAt(
  *   esquerda da plaquinha, dentro da faixa do cruzamento.
  * - 3P: os dois dentro do quadrante livre: o aviso no alto (embaixo do placar, `spareTop`) e o feed no pé.
  * `touchTop`/`touchBottom` (px): no toque destro, o feed fica entre os botões de cima e os de baixo.
+ * `strip` (M14, 1P): a tira do Gun Game no meio do alto: o feed fica à direita dela e, sem caber, embaixo; com ela mais
+ * baixa (a queda, na tela de morte), acaba antes dela.
  */
 export function placeOverlay(
   out: OverlayPlace,
@@ -841,6 +871,7 @@ export function placeOverlay(
   minTextPx: number,
   touchTop = 0,
   touchBottom = 0,
+  strip: Readonly<OverlayStrip> | null = null,
 ): OverlayPlace {
   const font: MsdfFont | null = fonts?.hud ?? null;
   const hs = Math.min(width / 640, height / 360);
@@ -893,18 +924,22 @@ export function placeOverlay(
     const gap = Math.max(3, Math.round(HUD_METRICS.gap * hs));
     const right = width - Math.max(v0.insetRight, HUD_METRICS.marginX * hs);
     let top = Math.max(v0.insetTop, HUD_METRICS.marginY * hs, touchTop);
-    let maxW = area.mode === 'top' && hasPlate ? right - plateRight - gap : width * 0.45;
+    const low = strip !== null && strip.top > height * 0.25;
+    const beside = Math.max(plateRight, low ? 0 : (strip?.right ?? 0));
+    let maxW = area.mode === 'top' && hasPlate ? right - beside - gap : width * 0.45;
+    let bottom = touchBottom > 0 ? height - touchBottom : Infinity;
+    if (low) bottom = Math.min(bottom, strip.top);
     if (area.mode === 'top' && hasPlate && feed.count > 0) {
       const floor = Math.min(minTextPx, hudLabelPx(hs, minTextPx));
       if (feedWidthAt(font, feed, KILL_FEED_MAX, floor, hs) > maxW) {
-        top = Math.max(top, blockBottom + gap);
+        top = Math.max(top, blockBottom + gap, low ? 0 : (strip?.foot ?? 0));
         maxW = right - width / 2;
       }
     }
     let lines = KILL_FEED_MAX;
-    if (touchBottom > 0) {
+    if (bottom < Infinity) {
       const line = killFeedHeight(fonts, 2, hs, minTextPx) - killFeedHeight(fonts, 1, hs, minTextPx);
-      lines = Math.max(1, Math.min(KILL_FEED_MAX, Math.floor((height - touchBottom - top) / Math.max(1, line))));
+      lines = Math.max(1, Math.min(KILL_FEED_MAX, Math.floor((bottom - top) / Math.max(1, line))));
     }
     out.feedScale = hs;
     out.feedAlign = 1;

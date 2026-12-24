@@ -2622,9 +2622,16 @@ describe('sofá (M3, fase 1b)', () => {
 });
 
 describe('o pedaço dos editores sob demanda (M13, E, AN7)', () => {
-  const bootSlow = async (extra: { localEdition?: boolean } = {}) => {
+  const bootSlow = async (
+    extra: {
+      localEdition?: boolean;
+      loadScene?: () => Promise<SceneBundle>;
+      nullRenderer?: typeof createNullRenderer;
+    } = {},
+    store: Readonly<Record<string, string>> = {},
+  ) => {
     const slow = slowEditors();
-    const platform = createFakePlatform();
+    const platform = createFakePlatform({ store });
     const game = startGame({
       platform,
       createRenderer: null,
@@ -2654,6 +2661,40 @@ describe('o pedaço dos editores sob demanda (M13, E, AN7)', () => {
     expect(slow.calls).toBe(1);
     slow.release();
     await settle();
+    game.dispose();
+  }, 120_000);
+
+  it('M14 (T): o JOGAR com o Gun Game da última vez pede o pedaço na hora, e o loading espera por ele', async () => {
+    const requests: SceneRequest[] = [];
+    const module: typeof SCENE_MODULE = {
+      ...SCENE_MODULE,
+      createScene(host, request) {
+        requests.push(request);
+        return SCENE_MODULE.createScene(host, request);
+      },
+    };
+    const recent = [EDITORS.moreModePreset('gunGame')];
+    let draws = 0;
+    const nullRenderer = () => ({ ...createNullRenderer(), drawUi: () => void draws++ });
+    const { platform, game, slow } = await bootSlow(
+      { loadScene: () => Promise.resolve({ module }), nullRenderer },
+      { presets: JSON.stringify({ recent, saved: [], favorites: [], botFavorites: [] }) },
+    );
+    platform.tap('Enter');
+    await settle();
+    platform.pump(20);
+    expect(game.screen).toBe('scene');
+    expect([slow.calls, requests.length]).toEqual([1, 0]);
+    // O loading continua desenhando enquanto espera (parecia travado).
+    draws = 0;
+    platform.pump(10);
+    expect(draws).toBe(10);
+    slow.release();
+    await settle();
+    await untilRunning(platform, game);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.gunGame).toBe(EDITORS.createGunGameHud);
+    platform.pump(30);
     game.dispose();
   }, 120_000);
 
@@ -3495,13 +3536,27 @@ describe('o Online pelo título (M5 fase 4c)', () => {
     platform.tap('Enter');
     platform.tap('Enter');
     expect(summaries().at(-1)).toBe('summary:Zombies · 10 ondas · Base Abandonada:false');
-    // A personalizada (E 2 vezes: a Sobrevivência e Criar e treinar na mesma coluna; à esquerda, a Personalizada) abre
-    // a tela de sempre; Voltar não muda a partida e volta ao hub da sala; o Voltar dele, à sala.
+    // M14 (T): o Gun Game (a Festa, embaixo): a sala diz o nome e a escada; a linha Escada troca (Relâmpago).
+    platform.tap('ArrowDown');
+    platform.tap('Enter');
+    platform.tap('KeyE');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    expect(summaries().at(-1)).toBe('summary:Gun Game · Sorteada · Normal · 8 bobos · Construto:false');
+    platform.tap('ArrowDown');
+    platform.tap('Enter');
+    platform.tap('Enter');
+    platform.tap('ArrowUp');
+    platform.tap('ArrowRight');
+    platform.tap('ArrowRight');
+    platform.tap('ArrowDown');
+    platform.tap('Enter');
+    expect(summaries().at(-1)).toBe('summary:Gun Game · Relâmpago · Normal · 8 bobos · Construto:false');
+    // A personalizada (E 2 vezes: a Sobrevivência e Criar e treinar, na mesma coluna) abre a tela de sempre; Voltar não muda a partida e volta ao hub da sala; o Voltar dele, à sala.
     platform.tap('ArrowDown');
     platform.tap('Enter');
     platform.tap('KeyE');
     platform.tap('KeyE');
-    platform.tap('ArrowLeft');
     platform.tap('Enter');
     await settle();
     platform.pump(2);
@@ -3516,6 +3571,7 @@ describe('o Online pelo título (M5 fase 4c)', () => {
     // hub deixou o foco no Escolher partida.
     platform.tap('Enter');
     platform.tap('KeyE');
+    platform.tap('ArrowRight');
     platform.tap('Enter');
     platform.tap('Enter');
     expect(summaries().length).toBe(before + 1);
