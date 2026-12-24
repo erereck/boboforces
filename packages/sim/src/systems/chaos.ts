@@ -8,7 +8,7 @@ import {
 } from '@boboforces/format';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
 import type { MovementProfile } from '../config/movement.ts';
-import { WEAPON_SLOT, WEAPONS, weaponDef, weaponMaskBit } from '../config/weapons.ts';
+import { WEAPON_SLOT, WEAPONS, WEAPONS_M14, weaponDef, weaponMaskBit, type WeaponDef } from '../config/weapons.ts';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
 import { secondsToTicks } from '../constants.ts';
 import { WEAPON_NONE, type MatchMods, type SimContext } from '../context.ts';
@@ -295,6 +295,9 @@ export function chaosSystem(ctx: SimContext): void {
   applyChaos(ctx);
 }
 
+/** As primárias da troca por abate: as do M2 e, M14, as novas. */
+const SWAP_POOL: readonly WeaponDef[] = [...WEAPONS, ...WEAPONS_M14].filter((w) => w.slot === WEAPON_SLOT.primary);
+
 /**
  * Troca de arma por abate: quem abateu ganha uma primária sorteada diferente da que tinha (pente e reserva cheios), na
  * mão se estava com a primária.
@@ -308,12 +311,12 @@ export function swapPrimary(ctx: SimContext, k: number): void {
   const mask = ctx.rules.weaponMask[k]!;
   const allowed = (code: number): boolean => mask === 0 || (mask & weaponMaskBit(code)) !== 0;
   let n = 0;
-  for (const w of WEAPONS) if (w.slot === WEAPON_SLOT.primary && w.code !== current && allowed(w.code)) n++;
+  for (const w of SWAP_POOL) if (w.code !== current && allowed(w.code)) n++;
   if (n === 0) return;
   let pick = ctx.rngChaos.int(0, n);
   let code = -1;
-  for (const w of WEAPONS) {
-    if (w.slot !== WEAPON_SLOT.primary || w.code === current || !allowed(w.code)) continue;
+  for (const w of SWAP_POOL) {
+    if (w.code === current || !allowed(w.code)) continue;
     if (pick-- === 0) {
       code = w.code;
       break;
@@ -330,6 +333,7 @@ export function swapPrimary(ctx: SimContext, k: number): void {
     s.burstShots[k] = 0;
     s.adsAmount[k] = 0;
     s.fireCooldownS[k] = 0;
+    s.clearAct(k);
     s.switchTicks[k] = secondsToTicks(MATCH_DEFAULTS.weaponSwitchS, ctx.hz);
     ctx.events.weapon(ctx.tick, s.idOf(k), code, 'switch', true);
   }

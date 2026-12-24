@@ -11,6 +11,7 @@ import {
 } from '@boboforces/sim';
 import type { AiContext } from './context.ts';
 import { ROYALE_ACT, royaleGoal, type RoyaleClaims } from './royale.ts';
+import { newWeaponWorth } from './weapon-worth.ts';
 
 /**
  * M11 (fase 4): a IA das armas no mapa (`weapons.pickups`). O bot que só tem a pistola (ou está quase sem munição da
@@ -64,7 +65,7 @@ function weaponValue(code: number): number {
     case WEAPON_CODE.crossbow:
       return 2.5;
     default:
-      return 1;
+      return newWeaponWorth(code, 1);
   }
 }
 

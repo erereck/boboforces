@@ -478,5 +478,8 @@ export const ZOMBIE_DROPS = {
   carpenterPoints: 200,
 } as const;
 
-/** M3 (fase 4e): o peso do Desmontador no sorteio da caixa (cada primária pesa 1: ~5% por giro). */
-export const ZOMBIE_WONDER_WEIGHT = 0.35;
+/**
+ * M3 (fase 4e): o peso do Desmontador no sorteio da caixa (cada primária do M2 pesa 1: ~5% por giro). M14: era 0,35; com as
+ * armas novas na caixa (`BOX_POOL`), 0,67 dá os mesmos 5%.
+ */
+export const ZOMBIE_WONDER_WEIGHT = 0.67;

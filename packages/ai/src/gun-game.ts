@@ -15,7 +15,7 @@ import type { SoldierBrain } from './soldier.ts';
 /**
  * M14 (G): o soldado no Gun Game (`SimView.ladder`): a arma do nível na mão, e a faca (sempre do lado) só quando vale a
  * pena. Colado no alvo, qualquer bot saca (como no Warfare). Do N1 em diante, também um pouco mais longe com o alvo de
- * costas (a facada nas costas mata), com o pente vazio e com a arma que não presta de perto (a sniper, o foguete). De
+ * costas (a facada nas costas mata), com o pente vazio e com a arma que não presta de perto (a sniper, a besta, o foguete). De
  * escopeta, só com o pente vazio (com um cartucho que seja, ela ganha da faca; a Big Sneeze, que só empurra, não conta:
  * `closeKill`). Sem alvo à vista, a mão volta à arma do nível: depois da facada ninguém fica na faca.
  */
@@ -52,7 +52,7 @@ export function chooseLadderSlot(view: SimView, b: SoldierBrain, e: number, dist
   let reach: number = AI_KNIFE.switchM;
   if (b.intelligence.level >= 1) {
     if (empty || (view.flags[e]! & ENTITY_FLAG.reloading) !== 0) reach = Math.max(reach, AI_GUN_GAME.emptyM);
-    if (use.pistolBelowM > 0) reach = Math.max(reach, AI_GUN_GAME.awkwardM);
+    if (use.pistolBelowM > 0 || use.ladderM !== undefined) reach = Math.max(reach, AI_GUN_GAME.awkwardM);
     if (turnedAway(view, e, b.target)) reach = Math.max(reach, AI_GUN_GAME.behindM);
   }
   // Com a faca na mão, uma folga antes de largar (a recarga pela metade também conta como pente vazio até acabar).

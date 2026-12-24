@@ -14,26 +14,51 @@ import {
  * determinístico pela semente da receita e pelo controlador, com os pesos abaixo (somam 100). Os bots de fábrica com
  * arma favorita (Jorge com a escopeta, Camper Carl com a sniper) e a primária do Laboratório chegam na fase 3; até lá,
  * todo bot sorteia.
+ *
+ * M14 (B): 40% dos bots vêm com uma das primárias novas: as de antes ficam com 60, na proporção de sempre; a família de
+ * cada nova é a que cede o lugar (os papéis da partida seguem os mesmos), e as malucas pesam 1 a 3.
  */
 export const BOT_PRIMARY_WEIGHTS: readonly { readonly code: WeaponCode; readonly weight: number }[] = [
-  { code: WEAPON_CODE.rifle, weight: 30 },
-  { code: WEAPON_CODE.smg, weight: 20 },
-  { code: WEAPON_CODE.shotgun, weight: 15 },
-  { code: WEAPON_CODE.lmg, weight: 13 },
-  { code: WEAPON_CODE.sniper, weight: 12 },
-  { code: WEAPON_CODE.rocket, weight: 10 },
+  { code: WEAPON_CODE.rifle, weight: 18 },
+  { code: WEAPON_CODE.smg, weight: 12 },
+  { code: WEAPON_CODE.shotgun, weight: 9 },
+  { code: WEAPON_CODE.lmg, weight: 8 },
+  { code: WEAPON_CODE.sniper, weight: 7 },
+  { code: WEAPON_CODE.rocket, weight: 6 },
+  { code: WEAPON_CODE.burstRifle, weight: 5 },
+  { code: WEAPON_CODE.heavyRifle, weight: 4 },
+  { code: WEAPON_CODE.ricochetRifle, weight: 4 },
+  { code: WEAPON_CODE.rapidSmg, weight: 4 },
+  { code: WEAPON_CODE.drumSmg, weight: 3 },
+  { code: WEAPON_CODE.beamSmg, weight: 3 },
+  { code: WEAPON_CODE.doubleShotgun, weight: 4 },
+  { code: WEAPON_CODE.airCannon, weight: 1 },
+  { code: WEAPON_CODE.minigun, weight: 3 },
+  { code: WEAPON_CODE.chargeSniper, weight: 3 },
+  { code: WEAPON_CODE.miniRocket, weight: 3 },
+  { code: WEAPON_CODE.stickyLauncher, weight: 3 },
 ];
 
 /**
  * M12 (fase 7a): os pesos do Pela vibe e do De boa (os níveis fáceis de verdade): sem foguete (mirava no pé e o erro
- * do Pela vibe caía dentro da explosão) e só 5% de sniper; os outros quatro na proporção de antes (somam 100).
+ * do Pela vibe caía dentro da explosão) e só 5% de sniper; os outros quatro na proporção de antes (somam 100). M14 (B): com
+ * 40% das novas também, sem as de explosão e sem a chaleira.
  */
 export const BOT_PRIMARY_WEIGHTS_EASY: readonly { readonly code: WeaponCode; readonly weight: number }[] = [
-  { code: WEAPON_CODE.rifle, weight: 37 },
-  { code: WEAPON_CODE.smg, weight: 24 },
-  { code: WEAPON_CODE.shotgun, weight: 18 },
-  { code: WEAPON_CODE.lmg, weight: 16 },
+  { code: WEAPON_CODE.rifle, weight: 21 },
+  { code: WEAPON_CODE.smg, weight: 14 },
+  { code: WEAPON_CODE.shotgun, weight: 11 },
+  { code: WEAPON_CODE.lmg, weight: 9 },
   { code: WEAPON_CODE.sniper, weight: 5 },
+  { code: WEAPON_CODE.burstRifle, weight: 6 },
+  { code: WEAPON_CODE.heavyRifle, weight: 5 },
+  { code: WEAPON_CODE.ricochetRifle, weight: 5 },
+  { code: WEAPON_CODE.rapidSmg, weight: 5 },
+  { code: WEAPON_CODE.drumSmg, weight: 4 },
+  { code: WEAPON_CODE.beamSmg, weight: 4 },
+  { code: WEAPON_CODE.doubleShotgun, weight: 5 },
+  { code: WEAPON_CODE.airCannon, weight: 2 },
+  { code: WEAPON_CODE.minigun, weight: 4 },
 ];
 
 /** Sal do sorteio da primária (fixo: mudar muda o golden). */

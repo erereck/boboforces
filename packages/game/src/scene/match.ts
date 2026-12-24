@@ -168,6 +168,7 @@ import {
   SPREAD_STATE_MULTIPLIER,
   SPREAD_WALKING_SPEED,
   viewEyeHeight,
+  BOX_POOL,
   WEAPON_BIG_BRRT,
   WEAPON_CHAOS_BLAST,
   WEAPON_CODE,
@@ -1545,7 +1546,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   /** M3 (fase 4c): os nomes das vantagens em caixa alta (o aviso da máquina), pelo índice do bit. */
   const perkNamesUpper = PERK_IDS.map((id) => t(`perk.${id}` as StringKey).toUpperCase());
   /** M3 (fase 4b): as armas que passam em cima da caixa enquanto ela gira (só o desenho; o sorteio é da sim). */
-  const boxReel = [...WEAPONS.filter((w) => w.slot === WEAPON_SLOT.primary).map((w) => w.code), WEAPON_DESMONTADOR];
+  const boxReel = BOX_POOL.map((p) => p.code);
   const projectiles = createProjectileBuffer(MAX_DRAWN_PROJECTILES);
   // M3 (fase 3b): o cuspe do Spitter usa o modelo da granada até a arte dos zumbis (fase 5).
   const desmontadorModel = modelIndex.get('desmontador') ?? NO_MODEL;

@@ -9,6 +9,8 @@ export * from './config/weapons.ts';
 export * from './config/rules.ts';
 export * from './config/nav-metrics.ts';
 export * from './config/zombie.ts';
+// M14 (B): os sorteios das armas novas (o loot do Royale, a Caixa, os pontos dos mapas).
+export * from './config/weapon-pools.ts';
 export * from './view.ts';
 export * from './events.ts';
 export * from './sim.ts';
@@ -66,7 +68,9 @@ export {
 export {
   CIRCLE,
   isRoyaleItem,
+  lootSlotFree,
   pickupPrimary,
+  pickupSpent,
   royaleSwapSlot,
   pickupWeapon,
   royaleKillAmmo,

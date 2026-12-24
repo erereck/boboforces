@@ -52,7 +52,8 @@ function recipe(extra: Partial<MatchRecipe> = {}, pickups = true): MatchRecipe {
     format: MATCH_RECIPE_FORMAT,
     mode: 'warfare.tdm',
     map: 'test',
-    seed: 5,
+    // M14: uma semente em que nenhum ponto vira uma arma nova (`spotWeaponFor`): aqui os pontos têm a arma do mapa.
+    seed: 23,
     match: { timeLimitS: 0, scoreLimit: 0 },
     weapons: { pickups },
     teams: [

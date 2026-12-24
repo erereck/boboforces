@@ -6944,3 +6944,14 @@ Plano em `docs/PLANO_M14.md` (#91): 16 armas novas (códigos 32 a 47) e o Gun Ga
 - **Os menus:** as linhas do modo em `gun-game-rows.ts` (Escada no briefing e na Personalizada; Abates por nível, Facada e Empurrãozinho na Personalizada); as que não valem no Gun Game somem sem perder o valor. O modo entrou na lista da sala do Online.
 - **Achados no caminho, de antes do M14:** no amigo online, o evento de fim chegava antes do vencedor na view, e a faixa e o som podiam dizer "EMPATE" em qualquer modo: agora os dois esperam a view (`endPending` em `match.ts` e `sound.ts`). No sofá, a vitória do P2 no todos contra todos tocava a derrota.
 - **Revisão (Opus):** nenhuma alta, 2 médias (a coroa no invisível, o kill feed em cima da tira) e 8 menores, corrigidas antes.
+
+### 26.9 Os bots e os modos com o arsenal novo (23/12/2026)
+
+- **O jeito de cada arma** (`AI_WEAPON_USE_BY_CODE`, `ai/src/config.ts`): `fireMaxM` (não atira além), `rushM` (corre até lá), `pistolBeyondM` e `swapEmpty` (quando a secundária cobre a primária) e `ladderM` (a distância no Gun Game, hoje só da besta). A troca de mão mora em `weapon-acts.ts` (`sideNow`, `backToPrimary`). O defeito de partida era o alcance: o bot soltava o confete a 11 m, e ele chega a 9.
+- **Onde as novas aparecem** (`sim/src/config/weapon-pools.ts`): `ROYALE_LOOT` (as 5 de antes com 65% do peso, as sérias 26%, as malucas e o corpo a corpo 10%), `BOX_POOL` (a Caixa Misteriosa; o Desmontador segue em ~5,5% dos giros) e `spotWeaponFor` (40% dos tipos de arma do mapa viram uma prima nova, por tipo e pela semente, sem mudar o `.bfmap`: nenhum time leva vantagem). O Bobo Chaos também sorteia as novas. As armas de calor ficam fora do Royale: não gastam bala.
+- **O corpo a corpo no chão:** a marreta e o bumerangue entram no lugar da faca (`lootSlotFree`) e nunca contam como arma gasta (`pickupSpent`).
+- **As primárias dos bots:** 40% novas, também no Zombies (lá só o humano nasce sem a primária). O valor de cada arma no chão está em `ai/src/weapon-worth.ts`. A compra do BoboStrike não mudou.
+- **As fichas que mudaram:** a Big Sneeze (dano 10 → 17 por chumbo, mínimo 3 → 6, cone 10° → 7°; o TTK do robô foi de 7,19 para 1,14 s) e a Party Popper (a queda de dano de 3–9 para 4–10 m). As 14 antigas não mudaram.
+- **O Gun Game remedido** (8 Normal, Construto): Sorteada 244 s e o último vê 64% da escada; Clássica 203 s e 62%; Maluca 246 s e 64% (era 290 s, com 113 s só na Big Sneeze; agora 42 s); Relâmpago 92 s; Completa 570 s e 72%. A Big Sneeze segue fora da Sorteada (46 a 49 s no degrau, acima do teto de 45).
+- **A dificuldade não mudou** além do erro: Zombies (onda média 7,3 → 7,2), Horda, Royale Mini (108 s nos dois).
+- **Goldens:** nenhum de partida mudou com a IA e as fichas; 20 mudaram de propósito com as armas novas nos modos (as primárias dos bots, a Caixa, o loot, os pontos do mapa), cada um com o motivo no comentário em `golden.test.ts`.

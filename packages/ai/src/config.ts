@@ -479,6 +479,19 @@ export interface AiWeaponUse {
   readonly splash: boolean;
   /** M14: com ela na primária, nada de faca com o alvo colado (as escopetas matam de perto). Ausente = não. */
   readonly closeKill?: boolean;
+  /** M14 (B): não puxa o gatilho além disto (m): o jato, o confete e o sopro não chegam lá. Ausente = sem teto. */
+  readonly fireMaxM?: number;
+  /** M14 (B): além disto (m), corre para cima do alvo em vez de trocar tiro. Ausente = nunca. */
+  readonly rushM?: number;
+  /** M14 (B): além disto (m), usa a secundária (se tiver bala). Ausente = nunca. */
+  readonly pistolBeyondM?: number;
+  /** M14 (B): pente vazio com o alvo à vista: saca a secundária em vez de recarregar na cara dele. Ausente = não. */
+  readonly swapEmpty?: boolean;
+  /**
+   * M14 (B): no Gun Game, chega até isto (m), não recua e, de perto, saca a faca como com a sniper: na escada o que conta
+   * é o tempo no degrau, não segurar a distância da arma. Ausente = como nos outros modos.
+   */
+  readonly ladderM?: number;
 }
 
 export const AI_WEAPON_USE: Readonly<Record<WeaponCategory, AiWeaponUse>> = {
@@ -514,19 +527,66 @@ export const AI_WEAPON_USE: Readonly<Record<WeaponCategory, AiWeaponUse>> = {
     splash: false,
     closeKill: true,
   },
-  crossbow: { approachM: 30, retreatM: 6, adsMinM: 0, needFullAds: true, pistolBelowM: 0, splash: false },
+  // M14 (B): na escada, de perto (era o degrau mais lento: 50 → 36 s).
+  crossbow: { approachM: 30, retreatM: 6, adsMinM: 0, needFullAds: true, pistolBelowM: 0, splash: false, ladderM: 12 },
   launcher: { approachM: 22, retreatM: 8, adsMinM: 12, needFullAds: false, pistolBelowM: 5, splash: true },
 };
 
 /**
- * M14: a exceção POR ARMA (o código), quando a categoria não serve. Sem linha aqui, vale a da categoria. A base pôs só o
- * que o alcance da arma exige (a Hair Dryer acaba aos 12 m; a Party Popper mata até 3 m; a Big Sneeze não mata de perto:
- * com o inimigo colado, a faca); o resto é da frente dos bots (B), com o robô.
+ * M14: a exceção POR ARMA (o código), quando a categoria não serve. Sem linha aqui, vale a da categoria.
+ *
+ * M14 (B): medido na arena (4 com a arma × 4 com o fuzil, Normal, 60 partidas de 90 s cada; K/D ± 0,03). O defeito era o
+ * alcance: o bot soltava o confete a 11 m (ele chega a 9) e o jato a 9. As de perto agora só atiram onde pegam, correm até
+ * lá e, de longe ou com o pente vazio na cara do alvo, sacam a pistola; o chiclete e o foguetinho miram no corpo (o
+ * acerto direto é que mata), não no pé. As outras novas já rendiam o que a categoria rende.
  */
 export const AI_WEAPON_USE_BY_CODE: Readonly<Partial<Record<number, AiWeaponUse>>> = {
-  [WEAPON_CODE.beamSmg]: { ...AI_WEAPON_USE.smg, approachM: 8, adsMinM: Infinity },
-  [WEAPON_CODE.pocketShotgun]: { ...AI_WEAPON_USE.shotgun, approachM: 3 },
-  [WEAPON_CODE.airCannon]: { ...AI_WEAPON_USE.shotgun, closeKill: false },
+  // O jato acaba aos 12 m (0,53 → 0,59).
+  [WEAPON_CODE.beamSmg]: {
+    ...AI_WEAPON_USE.smg,
+    approachM: 5,
+    adsMinM: Infinity,
+    fireMaxM: 12,
+    rushM: 14,
+    pistolBeyondM: 14,
+  },
+  // É secundária: longe, quem atira é a primária (só com ela, 0,20 → 0,28).
+  [WEAPON_CODE.pocketShotgun]: { ...AI_WEAPON_USE.shotgun, approachM: 2, fireMaxM: 6, rushM: 7 },
+  // Dois tiros e 2 s de recarga: a pistola cobre a recarga (0,44 → 0,63).
+  [WEAPON_CODE.doubleShotgun]: {
+    ...AI_WEAPON_USE.shotgun,
+    approachM: 4,
+    fireMaxM: 9,
+    pistolBeyondM: 12,
+    swapEmpty: true,
+  },
+  // Empurra mais do que mata: com o inimigo colado, a faca; de longe, a pistola (0,06 → 0,41).
+  [WEAPON_CODE.airCannon]: {
+    ...AI_WEAPON_USE.shotgun,
+    approachM: 3,
+    closeKill: false,
+    fireMaxM: 7,
+    rushM: 7.5,
+    pistolBeyondM: 8,
+  },
+  // O raio da explosão é curto (0,43 → 0,49) e o do chiclete só mata quem ficou com ele (0,55 → 0,57, um terço dos
+  // suicídios).
+  [WEAPON_CODE.miniRocket]: {
+    ...AI_WEAPON_USE.explosive,
+    approachM: 20,
+    retreatM: 5,
+    pistolBelowM: 3,
+    splash: false,
+    swapEmpty: true,
+  },
+  [WEAPON_CODE.stickyLauncher]: {
+    ...AI_WEAPON_USE.launcher,
+    approachM: 12,
+    retreatM: 6,
+    pistolBelowM: 3,
+    splash: false,
+    swapEmpty: true,
+  },
 };
 
 /** Como o bot usa a arma: a linha dela (`AI_WEAPON_USE_BY_CODE`) ou a da categoria; sem arma, a do fuzil. */

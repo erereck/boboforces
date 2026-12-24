@@ -579,6 +579,11 @@ describe('Bobo Royale na sim (M7 fase 6)', () => {
     // Todas as do loot dão entre 1/5 e 1/3 do pente.
     for (const code of ROYALE.lootWeapons) {
       const n = royaleKillAmmo(code);
+      // M14: a marreta e o bumerangue não têm bala.
+      if (weaponDef(code)!.slot === WEAPON_SLOT.melee) {
+        expect(n, String(code)).toBe(0);
+        continue;
+      }
       expect(n, String(code)).toBeGreaterThanOrEqual(1);
       expect(n, String(code)).toBeLessThanOrEqual(Math.ceil(weaponDef(code)!.clipSize / 3));
     }

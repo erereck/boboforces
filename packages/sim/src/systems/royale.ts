@@ -1,5 +1,6 @@
 import { FIGURE_BONE, type FigurePart } from '@boboforces/format';
 import { BUTTON, WEAPON_SLOT_COUNT } from '@boboforces/input';
+import { ROYALE_LOOT } from '../config/weapon-pools.ts';
 import { royaleWeaponCode, WEAPON_CODE, WEAPON_FIRE, WEAPON_SLOT, weaponBase, weaponDef } from '../config/weapons.ts';
 import { ZOMBIES_DOWN } from '../config/zombie.ts';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
@@ -9,6 +10,7 @@ import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { PICKUP_KIND } from '../view.ts';
 import { bleedOut, maxHpOf } from './life.ts';
 import { clearHand, lockStaleRequest } from './hand.ts';
+import { recallBoomerangs } from './projectile-acts.ts';
 import { updateDowned } from './zombies.ts';
 
 const F = ENTITY_FLAG;
@@ -46,8 +48,19 @@ export const ROYALE = {
    * RF (o Royale de faca, 29/11/2026, pedido do Erick): a largada é só a faca (sem pistola: ela é loot do chão, como as
    * outras); o abate dá umas poucas balas de reserva à arma da mão (de faca, à primária, senão à pistola), pela base
    * da arma (a rara e a épica dão o mesmo): ~1/5 a 1/3 do pente. Arma fora da tabela: 1/4 do pente. Minha, revisável.
+   * M14: as novas de pente grande dão o mesmo da arma-base delas (1/4 do tambor da Sewing Machine seriam 13).
    */
-  killAmmo: { pistol: 4, smg: 8, rifle: 6, shotgun: 2, sniper: 1 },
+  killAmmo: {
+    pistol: 4,
+    smg: 8,
+    rifle: 6,
+    shotgun: 2,
+    sniper: 1,
+    burstRifle: 6,
+    rapidSmg: 8,
+    drumSmg: 8,
+    autoPistol: 4,
+  },
   /**
    * RF: a arma que quem morre deixa vai com o pente e no máximo tantos pentes da reserva (0 = só o pente: a reserva de
    * quem morreu some, a munição continua escassa; a troca no usar, sem morte, leva tudo). Minha, revisável.
@@ -69,11 +82,11 @@ export const ROYALE = {
   secondItemChance: 0.35,
   itemWeights: [55, 17, 16, 12],
   /**
-   * As armas do loot (e o peso de cada uma) e os pesos das raridades (comum, rara, épica; minha). RF: a pistola entrou
-   * (comum: não tem raridade).
+   * As armas do loot (e o peso de cada uma: M14, `ROYALE_LOOT`) e os pesos das raridades (comum, rara, épica; minha). RF:
+   * a pistola entrou (comum: não tem raridade; as novas também não).
    */
-  lootWeapons: [WEAPON_CODE.smg, WEAPON_CODE.shotgun, WEAPON_CODE.rifle, WEAPON_CODE.sniper, WEAPON_CODE.pistol],
-  lootWeaponWeights: [1, 1, 1, 1, 1],
+  lootWeapons: ROYALE_LOOT.map((p) => p.code),
+  lootWeaponWeights: ROYALE_LOOT.map((p) => p.weight),
   rarityWeights: [60, 30, 10],
   /** A parte dos coletes que é de 100 (minha). */
   armor100Chance: 0.33,
@@ -191,9 +204,23 @@ export function pickupPrimary(kind: number): number {
   return def !== null && def.slot === WEAPON_SLOT.primary ? code : WEAPON_NONE;
 }
 
-/** RF: o slot do loadout onde a arma `code` do chão entra (a pistola na secundária; o resto na primária). */
+/**
+ * RF: o slot do loadout onde a arma `code` do chão entra (a pistola na secundária; M14: a marreta e o bumerangue no da
+ * faca; o resto na primária).
+ */
 function lootSlot(code: number): number {
-  return weaponDef(code)?.slot === WEAPON_SLOT.secondary ? WEAPON_SLOT.secondary : WEAPON_SLOT.primary;
+  const slot = weaponDef(code)?.slot;
+  return slot === WEAPON_SLOT.secondary || slot === WEAPON_SLOT.melee ? slot : WEAPON_SLOT.primary;
+}
+
+/** M14: a arma do chão `kind` está gasta (sem bala nenhuma em `ammo`)? A de corpo a corpo não tem bala: nunca. */
+export function pickupSpent(kind: number, ammo: number): boolean {
+  return ammo <= 0 && (weaponDef(pickupWeapon(kind))?.clipSize ?? 0) > 0;
+}
+
+/** M14: o slot com a arma `code` está livre para uma do chão entrar passando por cima? (A faca de todo mundo conta.) */
+export function lootSlotFree(slot: number, code: number): boolean {
+  return code === WEAPON_NONE || (slot === WEAPON_SLOT.melee && code === WEAPON_CODE.knife);
 }
 
 /** RF: a arma de fogo do slot `k` (índice já multiplicado): com pente, não a faca nem a granada. */
@@ -315,7 +342,8 @@ export function spawnRoyaleLoot(ctx: SimContext): void {
 
 /**
  * Põe a arma `code` (com a munição empacotada) no slot `slot` de `e` e, com `hand`, leva a mão a ela, como a troca do
- * sistema de armas (o tempo de troca, sem recarga, mira nem rajada em curso). RF: a pistola na secundária.
+ * sistema de armas (o tempo de troca, sem recarga, mira nem rajada em curso). RF: a pistola na secundária. M14: o
+ * bumerangue que ainda voava, se era o do slot trocado, some do ar (o do chão é ele).
  */
 function giveWeapon(ctx: SimContext, e: number, slot: number, code: number, ammo: number, hand: boolean): void {
   const s = ctx.s;
@@ -323,6 +351,7 @@ function giveWeapon(ctx: SimContext, e: number, slot: number, code: number, ammo
   s.loadout[k] = code;
   s.slotClip[k] = ammo % 1000;
   s.slotReserve[k] = Math.floor(ammo / 1000);
+  if (slot === WEAPON_SLOT.melee) recallBoomerangs(s, s.idOf(e));
   if (!hand) return;
   // RF (revisão): o pedido de agora do humano fica velho (o amigo online ainda pede a faca: `systems/hand.ts`).
   lockStaleRequest(ctx, e, slot);
@@ -335,6 +364,13 @@ function giveWeapon(ctx: SimContext, e: number, slot: number, code: number, ammo
   ctx.events.weapon(ctx.tick, s.idOf(e), code, 'switch', true);
 }
 
+/** A arma pega para o slot `slot` vai para a mão? A primária, sempre; a secundária, sem a primária na mão; M14: a de corpo a
+ * corpo, só no lugar da faca que já estava nela. */
+function toHand(ctx: SimContext, e: number, slot: number): boolean {
+  const hand = ctx.s.slot[e];
+  return slot === WEAPON_SLOT.primary || (slot === WEAPON_SLOT.melee ? hand === slot : hand !== WEAPON_SLOT.primary);
+}
+
 /** Dá para pegar ou trocar a arma agora (não com a granada cozinhando: a mão fica nela até lançar). */
 function canTakeWeapon(ctx: SimContext, e: number): boolean {
   return ctx.s.cookTicks[e]! < 0;
@@ -343,7 +379,8 @@ function canTakeWeapon(ctx: SimContext, e: number): boolean {
 /**
  * No `pickupSystem`: `e` pega sozinho o item `kind` do pickup `i`? O colete se for melhor que o dele, o kit até o teto
  * e a arma com a primária vazia (com a primária ocupada, a troca é no usar). RF: a pistola com a secundária vazia (vai
- * para a mão só de faca ou granada na mão; com a primária na mão, a mão fica nela).
+ * para a mão só de faca ou granada na mão; com a primária na mão, a mão fica nela). M14: a marreta e o bumerangue, no lugar
+ * da faca de todo mundo (com um dos dois, a troca é no usar).
  */
 export function royaleTake(ctx: SimContext, e: number, i: number, kind: number): boolean {
   const s = ctx.s;
@@ -361,29 +398,30 @@ export function royaleTake(ctx: SimContext, e: number, i: number, kind: number):
   const code = pickupWeapon(kind);
   if (code === WEAPON_NONE) return false;
   const slot = lootSlot(code);
-  if (s.loadout[e * WEAPON_SLOT_COUNT + slot] !== WEAPON_NONE) return false;
+  if (!lootSlotFree(slot, s.loadout[e * WEAPON_SLOT_COUNT + slot]!)) return false;
   if (!canTakeWeapon(ctx, e)) return false;
   // RF (revisão): a arma sem bala nenhuma não entra sozinha (a mão iria nela e ela ocuparia o slot).
   const ammo = s.pickTicks[i]! - ROYALE_AMMO_BASE;
-  if (ammo <= 0) return false;
-  const hand = slot === WEAPON_SLOT.primary || s.slot[e] !== WEAPON_SLOT.primary;
-  giveWeapon(ctx, e, slot, code, ammo, hand);
+  if (pickupSpent(kind, ammo)) return false;
+  giveWeapon(ctx, e, slot, code, Math.max(0, ammo), toHand(ctx, e, slot));
   return true;
 }
 
 /**
  * RF: a arma do slot `slot` de quem morreu cai em (x, y, z) com o pente e até `deathDropReserveClips` pentes da reserva
- * (o resto da reserva some). Revisão: sem bala nenhuma (morreu recarregando com o pente zerado), não cai.
+ * (o resto da reserva some). Revisão: sem bala nenhuma (morreu recarregando com o pente zerado), não cai. M14: a marreta e o
+ * bumerangue caem; a faca de todo mundo, não.
  */
 function dropGun(ctx: SimContext, e: number, slot: number, x: number, y: number, z: number, id: number): void {
   const s = ctx.s;
   const k = e * WEAPON_SLOT_COUNT + slot;
   const code = s.loadout[k]!;
   const def = weaponDef(code);
-  if (code === WEAPON_NONE || def === null) return;
+  if (lootSlotFree(slot, code) || def === null) return;
   const keep = Math.min(s.slotReserve[k]!, def.clipSize * ROYALE.deathDropReserveClips);
   const ammo = s.slotClip[k]! + keep * 1000;
-  if (ammo > 0) dropItem(ctx, PICKUP_KIND.weaponBase + code, ammo, x, y, z, id);
+  const kind = PICKUP_KIND.weaponBase + code;
+  if (!pickupSpent(kind, ammo)) dropItem(ctx, kind, ammo, x, y, z, id);
 }
 
 /**
@@ -400,6 +438,7 @@ export function royaleDrops(ctx: SimContext, e: number): void {
   const id = s.idOf(e);
   dropGun(ctx, e, WEAPON_SLOT.primary, x, y, z, id);
   dropGun(ctx, e, WEAPON_SLOT.secondary, x, y, z - 0.5, id);
+  dropGun(ctx, e, WEAPON_SLOT.melee, x - 0.5, y, z - 0.5, id);
   const armor = s.armor[e]!;
   if (armor > 0) dropItem(ctx, armor > 50 ? PICKUP_KIND.armor100 : PICKUP_KIND.armor50, 0, x + 0.5, y, z, id);
   for (let h = 0; h < s.heals[e]!; h++) dropItem(ctx, PICKUP_KIND.heal, 0, x - 0.5, y, z + h * 0.4, id);
@@ -529,9 +568,9 @@ function zoneDamage(ctx: SimContext, st: RoyaleState): void {
 
 /**
  * RF: o slot que o usar de `e` trocaria pela arma `kind` do chão (com `ammo` = pente + reserva × 1000 do item), ou -1:
- * a de primária com a primária ocupada; revisão: a pistola com a pistola sem reserva, por uma com mais bala. As outras
- * entram passando por cima. A mesma conta na sim, na IA e na dica da troca (`loadout`, `clip` e `reserve` da view ou do
- * estado).
+ * a de primária com a primária ocupada; revisão: a pistola com a pistola sem reserva, por uma com mais bala; M14: ou por
+ * OUTRA secundária (a Chatterbox pela Pop Gun), e a marreta pelo bumerangue. As outras entram passando por cima. A mesma
+ * conta na sim, na IA e na dica da troca (`loadout`, `clip` e `reserve` da view ou do estado).
  */
 export function royaleSwapSlot(
   loadout: ArrayLike<number>,
@@ -545,9 +584,10 @@ export function royaleSwapSlot(
   if (code === WEAPON_NONE) return -1;
   const slot = lootSlot(code);
   const k = e * WEAPON_SLOT_COUNT + slot;
-  if (loadout[k] === WEAPON_NONE) return -1;
-  if (slot !== WEAPON_SLOT.secondary) return slot;
-  if (reserve[k]! > 0) return -1;
+  if (lootSlotFree(slot, loadout[k]!)) return -1;
+  if (slot === WEAPON_SLOT.primary) return slot;
+  if (loadout[k] !== code) return pickupSpent(kind, ammo) ? -1 : slot;
+  if (slot === WEAPON_SLOT.melee || reserve[k]! > 0) return -1;
   return (ammo % 1000) + Math.floor(ammo / 1000) > clip[k]! ? slot : -1;
 }
 
@@ -619,10 +659,10 @@ function useActions(ctx: SimContext): void {
         // A de agora cai no lugar da que foi pega (na altura dela: o `dropItem` soma o meio palmo da queda); revisão:
         // sem bala nenhuma, some.
         const old = s.slotClip[k]! + s.slotReserve[k]! * 1000;
-        if (old > 0) dropItem(ctx, PICKUP_KIND.weaponBase + s.loadout[k]!, old, x, y - 0.25, z, id);
+        const oldKind = PICKUP_KIND.weaponBase + s.loadout[k]!;
+        if (!pickupSpent(oldKind, old)) dropItem(ctx, oldKind, old, x, y - 0.25, z, id);
         // A pistola trocada só vai para a mão se a mão estava nela (ou na faca, ou na granada).
-        const hand = slot === WEAPON_SLOT.primary || s.slot[e] !== WEAPON_SLOT.primary;
-        giveWeapon(ctx, e, slot, pickupWeapon(kind), ammo, hand);
+        giveWeapon(ctx, e, slot, pickupWeapon(kind), Math.max(0, ammo), toHand(ctx, e, slot));
         s.healTicks[e] = 0;
         continue;
       }

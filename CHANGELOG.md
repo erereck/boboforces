@@ -23,6 +23,29 @@ próxima é a v4). Versão, codinome e versões de formato ficam no `version.jso
   de vivos que cresce com a onda), a vida deles sobe mais devagar até a 10ª onda (que continua tão dura quanto antes), a
   pistola tem mais munição no Zombies e cada abate paga um pouco mais no começo. A 2ª onda deixou de ser uma parede: o
   primeiro teste de verdade agora é a 5ª, com o primeiro chefão. A Horda Armada não mudou.
+- **O arsenal novo: 16 armas (M14, #91):** o jogo passou de 14 para 30 armas, cada uma com modelo, som, animação e um
+  jeito só dela. Fuzis: a Hiccup solta três balas por aperto, a Woodpecker bica devagar e forte, e a Pinball quica na
+  parede e bate mais forte. SMGs: a Popcorn esvazia o pente em 2 s, a Sewing Machine tem tambor e pouco coice, e o Hair
+  Dryer atira ar quente sem munição, só esquenta. Escopetas: a Toaster dá dois tiraços e cospe as torradas, e o Big
+  Sneeze joga longe (bater na parede machuca, e atirar no chão faz você pular). Precisão: a Kettle ferve enquanto você
+  segura e atira quando solta (Recarregar apaga o fogo). Pesada: o Blender demora a girar e depois não para. Explosivos:
+  a Bottle Rocket solta foguetinhos, e a Gumdrop gruda um chiclete que pisca e explode. Pistolas: a Chatterbox é
+  automática e a Party Popper é um tiro de confete à queima-roupa. Corpo a corpo: a Squeaky Hammer joga longe, e o
+  Comeback é um bumerangue que vai, acerta e volta para a mão (protocolo 19).
+- **O Gun Game novo:** cinco escadas para escolher (Sorteada, diferente a cada partida, com 15 armas; Clássica,
+  Relâmpago, Maluca e Arsenal completo); a facada sobe você e rebaixa a vítima; quem ficou muito para trás sobe mais por
+  abate; e a última arma é sempre a faca. A escada inteira aparece na tela, com o líder e a próxima arma; subir mostra a
+  arma nova girando, a facada diz quem roubou o seu nível, e todo mundo fica sabendo quando alguém chega à faca. No fim,
+  o MVP é quem fechou a escada, e o resultado mostra em que arma você travou. O modo entrou na sala do Online.
+- **Escolher entre as 30 armas:** a tela da morte agora vai por classe e depois por arma, com uma frase e barrinhas de
+  cada uma, guarda a sua primária, a sua pistola e o seu corpo a corpo para a próxima partida e volta à arma anterior num
+  botão; a Personalizada, os times do Sandbox e o Laboratório ganharam uma página para ligar e desligar cada arma; e o
+  Arsenal, em Modos, mostra as 30 de perto, girando, com o Testar que abre o Treino com ela na mão.
+- **As armas novas em todo canto:** no chão do Bobo Royale (a marreta e o bumerangue entram no lugar da faca), na Caixa
+  Misteriosa do Zombies, nos pontos de arma dos mapas, na troca de arma do Bobo Chaos e na mão dos bots, que aprenderam o
+  jeito de cada uma; as mais malucas são as mais raras.
+- **O fim da partida:** no Online, o amigo não lê mais "EMPATE" quando alguém venceu, e no sofá a vitória do P2 no todos
+  contra todos toca o som de vitória.
 
 ## v3 — Primeiro Bloco — 2026-11-29
 

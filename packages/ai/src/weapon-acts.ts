@@ -1,5 +1,6 @@
-import { BUTTON } from '@boboforces/input';
-import type { SimView, WeaponDef } from '@boboforces/sim';
+import { BUTTON, WEAPON_SLOT_COUNT } from '@boboforces/input';
+import { WEAPON_SLOT, weaponDef, type SimView, type WeaponDef } from '@boboforces/sim';
+import { aiWeaponUse, type AiWeaponUse } from './config.ts';
 
 /**
  * M14 (C): o gatilho do bot nas armas com jeito próprio: só o que elas precisam para funcionar na mão dele (a esperteza de
@@ -16,6 +17,8 @@ export const AI_WEAPON_ACTS = {
   chargeKeepS: 3,
   /** E a mira (que gira a Blender) segue erguida até tantos segundos. */
   spinKeepS: 1.5,
+  /** M14 (B): da secundária de volta à primária só com o alvo esta folga (m) para dentro do `pistolBeyondM`. */
+  sideSlackM: 2,
 } as const;
 
 /** A arma tem um gatilho diferente (carga ou giro)? */
@@ -73,4 +76,26 @@ export function holdTrigger(
 /** O bumerangue está na mão e o alvo ao alcance do arremesso? */
 export function canThrowBack(view: SimView, e: number, def: WeaponDef, dist: number): boolean {
   return view.weaponAway[e] === 0 && dist <= def.rangeM * AI_WEAPON_ACTS.throwRangeFrac;
+}
+
+/** O pente da primária de `e` acabou (ou a de calor travou)? */
+function primaryOut(view: SimView, e: number): boolean {
+  const k = e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary;
+  return view.slotClip[k] === 0 && (weaponDef(view.loadout[k]!)?.clipSize ?? 0) > 0;
+}
+
+/** M14 (B): com o alvo a `dist` m, a primária manda sacar a secundária? `slot` = o slot de agora (a folga da volta). */
+export function sideNow(view: SimView, e: number, use: AiWeaponUse, dist: number, slot: number): boolean {
+  if (use.swapEmpty === true && primaryOut(view, e)) return true;
+  const slack = slot === WEAPON_SLOT.secondary ? AI_WEAPON_ACTS.sideSlackM : 0;
+  return use.pistolBeyondM !== undefined && dist > use.pistolBeyondM - slack;
+}
+
+/** M14 (B): sem alvo à vista, a mão volta da secundária para a primária que a mandou sacar (e ela recarrega)? */
+export function backToPrimary(view: SimView, e: number): boolean {
+  const k = e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary;
+  const def = weaponDef(view.loadout[k]!);
+  if (def === null || (view.slotClip[k] === 0 && view.slotReserve[k] === 0)) return false;
+  const use = aiWeaponUse(def);
+  return use.swapEmpty === true || use.pistolBeyondM !== undefined;
 }

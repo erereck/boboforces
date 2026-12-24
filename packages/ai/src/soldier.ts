@@ -127,7 +127,7 @@ import {
   targetAimPoint,
 } from './senses.ts';
 import { aimErrorScale, burstAllows, burstLength, stepAimError, trackTarget } from './aim-feel.ts';
-import { canThrowBack, hasTriggerAct, holdTrigger, triggerAct } from './weapon-acts.ts';
+import { backToPrimary, canThrowBack, hasTriggerAct, holdTrigger, sideNow, triggerAct } from './weapon-acts.ts';
 
 /**
  * Soldado N0 do M1 (gameplay.md §6.3 "Zumbi": vai pela rota e atira quando vê; ignora cobertura). Três camadas
@@ -1499,8 +1499,9 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
   local.x = 0;
   // Distância preferida da arma e da personalidade (fase 3g): chega perto, recua (foguete, sniper, Covarde) ou segura a
   // posição; a faca vai em cima.
-  const approach = personaApproach(b, use);
-  local.y = dist > Math.max(approach, 1) ? 1 : dist < personaRetreat(b, use) ? -1 : 0;
+  const rung = view.ladder !== null ? use.ladderM : undefined;
+  const approach = rung ?? personaApproach(b, use);
+  local.y = dist > Math.max(approach, 1) ? 1 : dist < (rung !== undefined ? 0 : personaRetreat(b, use)) ? -1 : 0;
   switch (sk.combatMove) {
     case 'none':
       break;
@@ -1533,6 +1534,12 @@ function combat(c: AiContext, b: SoldierBrain, e: number, tick: number, t: Soldi
         }
       }
       break;
+  }
+  // M14 (B): a arma que só vale de perto corre até lá (sem mirar nem trocar de lado no caminho).
+  if (use.rushM !== undefined && dist > use.rushM) {
+    buttons = (buttons & ~(BUTTON.ads | BUTTON.crouch)) | BUTTON.sprint;
+    local.x = 0;
+    local.y = 1;
   }
   buttons = personaCombat(c, b, e, t, buttons, dist, approach, local);
   if (!ready) {
@@ -1583,13 +1590,16 @@ function chooseSlot(view: SimView, b: SoldierBrain, e: number, dist: number): vo
   const pistolEmpty = slotEmpty(view, e, WEAPON_SLOT.secondary);
   // M2 (fase 3g): loadout restrito (regra do bot): sem faca não troca para ela; sem nada além da primária, fica nela.
   const hasMelee = hasSlotWeapon(view, e, WEAPON_SLOT.melee);
+  // M14 (B): longe demais para a primária, ou o pente dela acabou na cara do alvo: a secundária.
+  const side = !pistolEmpty && !primaryEmpty && sideNow(view, e, primaryUse, dist, b.wantSlot);
   let want = b.wantSlot;
   // As escopetas (M10: a automática também) matam de perto: com elas, nada de faca (`closeKill`).
   if (dist < AI_KNIFE.switchM && primaryUse.closeKill !== true && hasMelee) want = WEAPON_SLOT.melee;
   else if (want === WEAPON_SLOT.melee && (dist > AI_KNIFE.backM || !hasMelee)) want = WEAPON_SLOT.primary;
   if (want !== WEAPON_SLOT.melee) {
     const tooClose = primaryUse.pistolBelowM > 0 && dist < primaryUse.pistolBelowM;
-    if (primaryEmpty || tooClose) {
+    if (side) want = WEAPON_SLOT.secondary;
+    else if (primaryEmpty || tooClose) {
       want = !pistolEmpty ? WEAPON_SLOT.secondary : hasMelee ? WEAPON_SLOT.melee : WEAPON_SLOT.primary;
     } else if (
       want === WEAPON_SLOT.secondary &&
@@ -1623,6 +1633,7 @@ function canFire(
   if (held.returns) return canThrowBack(view, e, held, dist);
   if (held.fire === WEAPON_FIRE.melee) return dist <= held.meleeRangeM;
   if (held.clipSize > 0 && heldClip(view, e) === 0) return false;
+  if (use.fireMaxM !== undefined && dist > use.fireMaxM) return false;
   // M2 (fase 4e): sem ADS na partida, a sniper atira sem esperar a mira cheia.
   if (use.needFullAds && view.mods.ads && view.adsAmount[e]! < 0.95) return false;
   if (use.pistolBelowM > 0 && dist < use.pistolBelowM) {
@@ -2590,6 +2601,9 @@ export function thinkSoldier(c: AiContext, b: SoldierBrain, f: InputFrame, t: So
   f.buttons = buttons;
   // M14 (G): no Gun Game, sem alvo à vista a mão volta à arma do nível (a faca da facada não fica nela).
   if (view.ladder !== null && (b.target < 0 || !b.targetVisible)) b.wantSlot = ladderSlot(view, e);
+  // M14 (B): e quem sacou a secundária por causa da primária volta a ela (e recarrega) assim que o alvo some.
+  else if (b.wantSlot === WEAPON_SLOT.secondary && !(b.target >= 0 && b.targetVisible) && backToPrimary(view, e))
+    b.wantSlot = WEAPON_SLOT.primary;
   f.weapon = b.wantSlot;
   // M7 (fase 3): a compra do BoboStrike (uma por tick, só na compra).
   f.primary = c.strikeMode ? strikeBuy(c, e) : 0;

@@ -158,6 +158,35 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     m.dispose();
   });
 
+  it('M14 (B): a marreta vale no lugar da faca e menos que uma arma; outra secundária, só se for melhor', () => {
+    const m = createHeadlessMatch({ recipe, map: flatMap(), humans: 0 });
+    const v = m.sim.view();
+    const e = bot(m, 0);
+    const k = e * 4;
+    const on = (code: number): number => PICKUP_KIND.weaponBase + code;
+    const hammer = on(WEAPON_CODE.hammer);
+    const boomerang = on(WEAPON_CODE.boomerang);
+    const pistol = on(WEAPON_CODE.pistol);
+    const chatter = on(WEAPON_CODE.autoPistol);
+    // A de corpo a corpo não tem bala: o 0 do item não a zera; perto de qualquer arma de fogo, ela é a segunda opção.
+    expect(itemValue(v, e, hammer, 100, 0)).toBeGreaterThan(0);
+    expect(itemValue(v, e, hammer, 100, 0)).toBeLessThan(itemValue(v, e, pistol, 100, 12) / 4);
+    // De bumerangue, briga até onde ele chega; e não troca um corpo a corpo novo por outro.
+    expect(royaleEngage(v, e, 8, false)).toBe(false);
+    v.loadout[k + WEAPON_SLOT.melee] = WEAPON_CODE.boomerang;
+    expect(royaleEngage(v, e, 8, false)).toBe(true);
+    expect(itemValue(v, e, hammer, 100, 0)).toBe(0);
+    expect(itemValue(v, e, boomerang, 100, 0)).toBe(0);
+    // Com a Pop Gun, a Chatterbox vale a troca; com a Chatterbox, a Pop Gun não (senão ele trocaria as duas sem parar).
+    v.loadout[k + WEAPON_SLOT.secondary] = WEAPON_CODE.pistol;
+    v.slotClip[k + WEAPON_SLOT.secondary] = 12;
+    v.slotReserve[k + WEAPON_SLOT.secondary] = 12;
+    expect(itemValue(v, e, chatter, 100, 20 + 20 * 1000)).toBeGreaterThan(0);
+    v.loadout[k + WEAPON_SLOT.secondary] = WEAPON_CODE.autoPistol;
+    expect(itemValue(v, e, pistol, 100, 12 + 12 * 1000)).toBe(0);
+    m.dispose();
+  });
+
   it('RF: de faca, vai até a pistola do chão e pega (a mão vai nela)', () => {
     const m = createHeadlessMatch({ recipe, map: flatMap(), humans: 0 });
     const v = m.sim.view();

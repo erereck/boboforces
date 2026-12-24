@@ -42,9 +42,9 @@ export const LADDER_ARMS: readonly LadderArm[] = [
   { id: 'shotgun', family: 'shotgun' },
   { id: 'shotgun.auto', family: 'shotgun', easy: true },
   { id: 'shotgun.double', family: 'shotgun' },
-  // A Big Sneeze fica fora da Sorteada: 84 s no degrau (as outras, 16 a 52 s) e 250 s por abate com ela. Sem ela, o
-  // último do placar vê 63% da escada, contra 57% (160 partidas, 8 Normal, Construto). Medido só com os 45 de dano, sem
-  // o empurrão: medir de novo quando ele existir.
+  // A Big Sneeze fica fora da Sorteada. Remedida com o empurrão, o dano novo e o bot que sabe o alcance dela (M14, B): 48 s
+  // no degrau (46 ±3 em 80 partidas, 49 ±3 em 160; eram 84 a 113), ainda acima do teto de 45; sem ela, o último do placar
+  // vê 64% da escada, contra 62% (8 Normal, Construto).
   { id: 'shotgun.air', family: 'shotgun', stuck: true },
   { id: 'sniper', family: 'sniper', slow: true },
   { id: 'sniper.crossbow', family: 'sniper', slow: true },

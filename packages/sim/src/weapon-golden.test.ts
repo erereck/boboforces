@@ -8,6 +8,8 @@ import { only, RANGE_READY, WeaponRange } from './testing/weapon-range.ts';
  * M14 (C): o golden das 16 armas novas: 2 × 2 com a mesma arma, 9 s de roteiro (sem IA: a esperteza dos bots muda; o jeito
  * da arma, não), com parede, pilar, teto baixo e uma escada. Um hash por arma: mudou um, foi ela. Mudou de
  * propósito? Grave o que o teste mostrar.
+ *
+ * M14 (B): regravadas a Party Popper (o confete chega 1 m mais longe) e a Big Sneeze (5 × 17 a 7°, era 5 × 10 a 10°).
  */
 
 const GOLDEN: Readonly<Record<string, string>> = {
@@ -18,9 +20,9 @@ const GOLDEN: Readonly<Record<string, string>> = {
   'smg.drum': 'e8d851dd',
   'smg.beam': '38905dab',
   'pistol.auto': 'b3727683',
-  'pistol.pocket': 'e8e6488a',
+  'pistol.pocket': '82d9f0cf',
   'shotgun.double': 'f150ecad',
-  'shotgun.air': '79370b9a',
+  'shotgun.air': 'cbaf326a',
   'sniper.charge': '536fb2fc',
   'lmg.minigun': '843c76fe',
   'rocket.mini': '4bc16143',

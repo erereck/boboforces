@@ -221,7 +221,7 @@ Toda partida tem saída para os travamentos comuns, sem precisar sair e voltar.
 | **Bobo Chaos** (`chaos`) | Preset com 3 modificadores (lista em 4.5.3); a **Roleta** troca 1 deles a cada 60 s, com aviso 5 s antes. O sorteio evita combinações que quebram a partida. | qualquer | M6+ |
 | **Bobo Royale Mini** (`royale.mini`) | **24 participantes** [DECIDIDO #35], mapa de ~200 × 200 m, 8–10 min. Loot no chão (3 raridades que melhoram recoil e pente, **sem aumentar dano**), coletes 50/100, kits; zona em 5 fases (2/5/10/20/40 HP/s); solo, duplas e quartetos (em grupo dá para reviver). | até 4 humanos + bots | M6+ |
 | **Bobo Royale Grande** | Só PC, depois do Mini; alvo inicial de 48 participantes em ~400 m, só se o teto do PC subir. | até 4 humanos + bots | depois do Mini |
-| **Gun Game** (preset) | Escada de armas; a última é a faca; morrer pela faca rebaixa 1 nível. Com o arsenal do M2, 7 níveis. | FFA | M6+ |
+| **Gun Game** (preset) | Escada de armas; a última é a faca; morrer pela faca rebaixa 1 nível. Com o arsenal do M2, 7 níveis; desde o M14 (#91), cinco escadas (a Sorteada tem 15 armas), detalhes no `PLANO_M14.md`. | FFA | M6+ |
 | **Infection** (preset) | 1 infectado no começo; quem morre vira bobo-zumbi; os sobreviventes vencem se aguentarem 3 min. | qualquer | M6+ |
 | **Bobo Zombies: Armed Horde** | Ondas de bots soldados, com a IA do Bobo Warfare. | coop | M6+ |
 | **Bobo Zombies: Fortress** | Defender um gerador ou base com HP (entidade, não cenário). | coop | M6+ |

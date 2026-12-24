@@ -215,7 +215,8 @@ describe('a Estação Lunar (M10, fase 4)', () => {
       let outside = 0;
       let under = 0;
       let t = 0;
-      for (; t < 95 * 60 && match.sim.view().match.phase !== 'ended'; t++) {
+      // Os 90 s mais a morte súbita (60 s), se o tempo acabar empatado.
+      for (; t < 155 * 60 && match.sim.view().match.phase !== 'ended'; t++) {
         match.step();
         const v = match.sim.view();
         if (v.chaos !== null) lowMask |= v.chaos.masks[0]! & MOD.lowGravity;

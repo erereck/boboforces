@@ -1,10 +1,12 @@
 import { BUTTON, WEAPON_SLOT_COUNT } from '@boboforces/input';
-import { WEAPON_DESMONTADOR, WEAPON_SLOT, WEAPONS, weaponDef } from '../config/weapons.ts';
-import { BOX_PHASE, ZOMBIE_BOX, ZOMBIE_PERKS, ZOMBIE_SHOP, ZOMBIE_WONDER_WEIGHT } from '../config/zombie.ts';
+import { BOX_POOL } from '../config/weapon-pools.ts';
+import { weaponDef } from '../config/weapons.ts';
+import { BOX_PHASE, ZOMBIE_BOX, ZOMBIE_PERKS, ZOMBIE_SHOP } from '../config/zombie.ts';
 import { maxHpOf } from './life.ts';
 import { secondsToTicks } from '../constants.ts';
 import type { SimContext } from '../context.ts';
 import { lockStaleRequest } from './hand.ts';
+import { recallBoomerangs } from './projectile-acts.ts';
 import { ENTITY_FLAG, ENTITY_KIND } from '../entity.ts';
 import { BOX } from '../map-objects.ts';
 
@@ -88,19 +90,12 @@ function buy(ctx: SimContext, e: number, w: number): void {
   ctx.events.purchase(ctx.tick, w, 'weapon', 'ok', code, cost, id);
 }
 
-/** M3 (fase 4b): o que a caixa pode dar: as primárias (peso 1) e, fase 4e, o Desmontador (mais raro). */
-const BOX_POOL: readonly number[] = [
-  ...WEAPONS.filter((w) => w.slot === WEAPON_SLOT.primary).map((w) => w.code),
-  WEAPON_DESMONTADOR,
-];
-const boxWeight = (code: number): number => (code === WEAPON_DESMONTADOR ? ZOMBIE_WONDER_WEIGHT : 1);
-
 /**
  * M3 (fase 4b): a Caixa Misteriosa (`ZOMBIE_BOX`). Parada: o bobo de pé na frente dela aperta o usar (na borda) e paga
- * (sem pontos, `denied`); gira `rollS` e sorteia uma primária que ele não tem, ou, passados os usos até o ursinho (e
- * com mais de uma posição), o ursinho: devolve os pontos e a caixa vai para outra posição. Oferecendo: só quem pagou
- * pega com o usar (na borda), e a arma vai para a primária, cheia; passado `offerS`, fecha (`expire`). O sorteio usa o
- * RNG dos zumbis (no snapshot).
+ * (sem pontos, `denied`); gira `rollS` e sorteia uma arma que ele não tem (`BOX_POOL`), ou, passados os usos até o
+ * ursinho (e com mais de uma posição), o ursinho: devolve os pontos e a caixa vai para outra posição. Oferecendo: só quem
+ * pagou pega com o usar (na borda), e a arma vai para o slot dela, cheia; passado `offerS`, fecha (`expire`). O sorteio
+ * usa o RNG dos zumbis (no snapshot).
  */
 export function mysteryBoxSystem(ctx: SimContext): void {
   const mo = ctx.mapObjects;
@@ -184,7 +179,7 @@ function atBox(mo: NonNullable<SimContext['mapObjects']>, i: number, s: SimConte
   );
 }
 
-/** Uma primária do sorteio que `user` não tem (se tem todas, qualquer uma). */
+/** Uma arma do sorteio que `user` não tem (se tem todas, qualquer uma). */
 function rollWeapon(ctx: SimContext, user: number): number {
   const s = ctx.s;
   const k = (user & 0xffff) * WEAPON_SLOT_COUNT;
@@ -196,34 +191,37 @@ function rollWeapon(ctx: SimContext, user: number): number {
   // Sorteio com peso entre as que ele não tem (tendo todas, entre todas).
   let free = 0;
   let total = 0;
-  for (const code of BOX_POOL) {
-    if (owns(code)) continue;
+  for (const p of BOX_POOL) {
+    if (owns(p.code)) continue;
     free++;
-    total += boxWeight(code);
+    total += p.weight;
   }
-  if (free === 0) for (const code of BOX_POOL) total += boxWeight(code);
+  if (free === 0) for (const p of BOX_POOL) total += p.weight;
   let roll = ctx.rngZombies.next() * total;
-  for (const code of BOX_POOL) {
-    if (free > 0 && owns(code)) continue;
-    roll -= boxWeight(code);
-    if (roll < 0) return code;
+  for (const p of BOX_POOL) {
+    if (free > 0 && owns(p.code)) continue;
+    roll -= p.weight;
+    if (roll < 0) return p.code;
   }
-  return BOX_POOL[0]!;
+  return BOX_POOL[0]!.code;
 }
 
-/** Arma nova na primária, cheia, direto para a mão (a mesma troca da parede). */
+/** Arma nova no slot dela (M14: a marreta, no da faca), cheia, direto para a mão (a mesma troca da parede). */
 function giveWeapon(ctx: SimContext, e: number, code: number): void {
   const s = ctx.s;
   const def = weaponDef(code);
   if (def === null) return;
-  const k = e * WEAPON_SLOT_COUNT;
+  const k = e * WEAPON_SLOT_COUNT + def.slot;
   s.loadout[k] = code;
   s.slotClip[k] = def.clipSize;
   s.slotReserve[k] = def.reserve;
   // RF (revisão): a sim pôs a arma na mão; o pedido de agora do humano fica velho (`systems/hand.ts`).
-  lockStaleRequest(ctx, e, 0);
-  s.slot[e] = 0;
+  lockStaleRequest(ctx, e, def.slot);
+  s.slot[e] = def.slot;
   s.weapon[e] = code;
+  // M14: a carga, o giro ou a rajada da arma de antes não passam para a nova, e o bumerangue que voava some.
+  s.clearAct(e);
+  recallBoomerangs(s, s.idOf(e));
   s.reloadTicks[e] = 0;
   s.switchTicks[e] = 0;
   s.fireCooldownS[e] = 0;

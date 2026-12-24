@@ -1,6 +1,7 @@
 import { recipeWeaponPickups, type MatchRecipe } from '@boboforces/format';
 import { BUTTON, WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { MAP_WEAPONS, MATCH_DEFAULTS } from '../config/rules.ts';
+import { spotWeaponFor } from '../config/weapon-pools.ts';
 import { ARSENAL, isPrimaryWeapon, WEAPON_SLOT, weaponCodeOf, weaponDef, weaponMaskBit } from '../config/weapons.ts';
 import { secondsToTicks } from '../constants.ts';
 import { WEAPON_NONE, type SimContext } from '../context.ts';
@@ -68,7 +69,8 @@ export interface MapWeaponSpotDef {
 /**
  * As armas da partida, ou `null` (regra desligada, modo que não aceita, ou nenhuma arma sobrou no mapa: aí vale o
  * loadout de sempre). Com `weapons.allowed`, a arma não permitida do ponto vira uma das permitidas (em rodízio, pela
- * ordem dos pontos); sem nenhuma primária permitida, nenhum ponto.
+ * ordem dos pontos); sem nenhuma primária permitida, nenhum ponto. M14: pela semente, alguns tipos de arma do mapa viram
+ * uma prima nova (`spotWeaponFor`), se ela for permitida.
  */
 export function createMapWeapons(
   recipe: MatchRecipe,
@@ -93,6 +95,8 @@ export function createMapWeapons(
   for (const d of defs) {
     let code = weaponCodeOf(d.weapon);
     if (!isPrimaryWeapon(code)) continue;
+    const cousin = spotWeaponFor(recipe.seed, code);
+    if (mask === 0 || (mask & weaponMaskBit(cousin)) !== 0) code = cousin;
     if (mask !== 0 && (mask & weaponMaskBit(code)) === 0) code = allowed[swap++ % allowed.length]!;
     spots.push({ x: d.x, y: d.y, z: d.z, weapon: code });
     spotMask = (spotMask | weaponMaskBit(code)) >>> 0;

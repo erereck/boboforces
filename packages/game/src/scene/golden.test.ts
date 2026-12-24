@@ -92,8 +92,10 @@ import { buildMapNav, buildMapWorld, buildSimMap } from './world.ts';
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto (10 dos 28 spawns do Construto viravam para uma parede a
  * menos de 4 m): `38d5c6fb` (14 abates, 146 tiros, 6×8, 8 caixinhas, 7 granadas).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `732c3e74` (14 abates, 118 tiros, 7×7, 3 caixinhas, 5 granadas).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `961112dd` (16 abates, 158 tiros, 7×9, 3
+ * caixinhas, 10 granadas).
  */
-const GOLDEN_HASH = '732c3e74';
+const GOLDEN_HASH = '961112dd';
 const GOLDEN_TICKS = 3600;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -227,8 +229,10 @@ describe('golden do M1: 8 bots no Construto real (.bfmap + nav), semente 42, 3.6
  * Z1 (19/12/2026): as ondas começam em rampa (6, 8, 10, 13… zumbis, um a cada 2 s na 1ª, o teto de vivos e a vida
  * subindo devagar): `435e49a0` (onda 4, 25 abates, 1 queda, ainda jogando nos 2 min).
  * Z1 (revisão, 20/12/2026): a vida com a rampa própria (100, 107, 117…), o abate que vale mais na rampa, o ritmo e o teto que acabam na última onda da rampa: `a99a8f21` (onda 4, 26 abates, 0 quedas, ainda jogando nos 2 min).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%) e a Caixa Misteriosa também as dá: `c1767d75`
+ * (onda 4, 26 abates, 0 quedas, ainda jogando nos 2 min).
  */
-const GOLDEN_ZOMBIES_HASH = 'a99a8f21';
+const GOLDEN_ZOMBIES_HASH = 'c1767d75';
 const GOLDEN_ZOMBIES_TICKS = 7200;
 
 function runZombiesGolden(): { hash: string; wave: number; kills: number; downs: number; phase: string } {
@@ -298,8 +302,10 @@ describe('golden do Bobo Zombies (M3, fase 2e): 4 bots de apoio no Construto, se
  * Z1 (19/12/2026): as ondas começam em rampa (menos zumbis, mais devagar, o teto de vivos): `b021eb4f` (onda 3, 22
  * abates, 0 quedas, 38/28 tábuas, ainda jogando nos 2 min).
  * Z1 (revisão, 20/12/2026): a vida com a rampa própria (100, 107, 117…), o abate que vale mais na rampa, o ritmo e o teto que acabam na última onda da rampa: `fbe32a3d` (onda 4, 24 abates, 0 quedas, 38/38 tábuas, ainda jogando nos 2 min).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%) e a Caixa Misteriosa também as dá: `3f75f760`
+ * (onda 4, 29 abates, 0 quedas, 31/25 tábuas, ainda jogando nos 2 min).
  */
-const GOLDEN_POSTO_HASH = 'fbe32a3d';
+const GOLDEN_POSTO_HASH = '3f75f760';
 
 function runPostoGolden(): {
   hash: string;
@@ -384,8 +390,10 @@ describe('golden do Bobo Zombies no Posto Avançado (M3, fase 3e): janelas e por
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `ba15abc0`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `40576015` (capturas 1/2, o time 1 fecha 200 a 131).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `b6466aeb` (capturas 3/2, o time 0 fecha 200 a 121).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `cb114663` (capturas 3/3, o time 0 fecha 200 a
+ * 109).
  */
-const GOLDEN_DOMINATION_HASH = 'b6466aeb';
+const GOLDEN_DOMINATION_HASH = 'cb114663';
 const GOLDEN_DOMINATION_TICKS = 10_800;
 
 function runDominationGolden(): { hash: string; captures: number[]; score: number[]; owned: number[]; phase: string } {
@@ -468,9 +476,11 @@ describe('golden do Domination (M6, fase 1): 4 contra 4 bots no Construto, semen
  * último degrau e os bots que usam a faca: `b393de8c` (um bot fecha em 4.618 ticks; níveis 7, 4, 4, 4, 4, 4, 4, 3).
  * M14 (G, revisão; só o Gun Game): os abates do tick contam juntos no fim do dano, um empurrãozinho por tick, e o bot de
  * escopeta não larga a arma carregada: `c425a697` (um bot fecha em 4.535 ticks; níveis 7, 6, 6, 5, 5, 4, 4, 2).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): Gun Game `b40aec25` (a partida é a mesma: só a
+ * primária sorteada, que a escada não usa, mudou no estado), Infection `a648ec5e` (os 8 infectados em 7.744 ticks).
  */
-const GOLDEN_GUNGAME_HASH = 'c425a697';
-const GOLDEN_INFECTION_HASH = '578196ea';
+const GOLDEN_GUNGAME_HASH = 'b40aec25';
+const GOLDEN_INFECTION_HASH = 'a648ec5e';
 const GUN_GAME_LADDER = ['rifle', 'smg', 'shotgun', 'lmg', 'sniper', 'pistol', 'knife'];
 
 function runPartyGolden(kind: 'gunGame' | 'infection'): {
@@ -564,8 +574,10 @@ describe('goldens dos modos de festa (M6, fase 2): Gun Game e Infection com bots
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `ef841fc7`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `f80e1c0d` (3 Juggs em 3 min; pontos 88, 55 e 36).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `b6af71cc` (4 Juggs em 3 min; pontos 64, 51, 33 e 30).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `def54de7` (5 Juggs em 3 min; pontos 60, 50,
+ * 28, 28 e 11).
  */
-const GOLDEN_JUGGERNAUT_HASH = 'b6af71cc';
+const GOLDEN_JUGGERNAUT_HASH = 'def54de7';
 
 function runJuggernautGolden(): { hash: string; points: number[]; holders: number; ticks: number; phase: string } {
   const { map } = loadWorld();
@@ -644,8 +656,10 @@ describe('golden do Juggernaut (M6, fase 3) com bots no Construto', () => {
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `fac99b06` (as mesmas trocas; 27 × 21 em 10.800
  * ticks).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `d24b9daf` (as mesmas trocas; 24 × 20 em 10.800 ticks).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%) e a troca de arma por abate também as dá:
+ * `678a10b6` (as mesmas trocas da Roleta; 29 × 19 em 10.800 ticks).
  */
-const GOLDEN_CHAOS_HASH = 'd24b9daf';
+const GOLDEN_CHAOS_HASH = '678a10b6';
 
 function runChaosGolden(): { hash: string; masks: number[]; score: number[]; ticks: number } {
   const { map } = loadWorld();
@@ -707,8 +721,10 @@ describe('golden do Bobo Chaos (M6, fase 4) com bots no Construto', () => {
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `9667fd35`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `b7e9a033` (49 × 32 em 3 min).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `ca9640fd` (31 × 40 em 3 min).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%), e o marcador de tinta sai da primária:
+ * `b7e5205c` (40 × 39 em 3 min).
  */
-const GOLDEN_PAINTBALL_HASH = 'ca9640fd';
+const GOLDEN_PAINTBALL_HASH = 'b7e5205c';
 
 function runPaintballGolden(): { hash: string; score: number[]; ticks: number; phase: string } {
   const { map } = loadWorld();
@@ -752,9 +768,9 @@ describe('golden do Bobo Paintball (M6, fase 5) com bots no Construto', () => {
 });
 
 /**
- * M6 (fase 6a): o Bobo Zombies Fortress no Posto Avançado com 4 bots Normal de apoio, semente 42, até 7.200 ticks.
- * Confere que os zumbis vão no gerador (a vida dele cai) e o hash entre execuções. Gravado na fase 6a (19/11/2026):
- * `cfb8db3d` (os zumbis pelo campo até o gerador; onda 3, o gerador cai para 2.541 e a partida acaba). MUDA com a sim, a
+ * M6 (fase 6a): o Bobo Zombies Fortress no Posto Avançado com 4 bots Normal de apoio, semente 42, até 10.800 ticks
+ * (7.200 até o M14). Confere que os zumbis vão no gerador (a vida dele cai) e o hash entre execuções. Gravado na fase
+ * 6a (19/11/2026): `cfb8db3d` (os zumbis pelo campo até o gerador; onda 3, o gerador cai para 2.541 e a partida acaba). MUDA com a sim, a
  * IA, o mapa ou o gerador.
  * M12 fase 6 (o deslize no pouso: o `slideBufferTicks` no estado e no hash): `e261095d`.
  * M12 fase 7a (os bots percebem e miram como gente, §23.7): `76af425b` (onda 4, o gerador em 3.421, o mínimo 3.185,
@@ -773,8 +789,12 @@ describe('golden do Bobo Paintball (M6, fase 5) com bots no Construto', () => {
  * Z1 (19/12/2026): as ondas começam em rampa (menos zumbis, mais devagar, o teto de vivos): `eba41a77` (onda 3, o
  * gerador em 3.880, o mínimo 3.880, ainda jogando).
  * Z1 (revisão, 20/12/2026): a vida com a rampa própria (100, 107, 117…), o abate que vale mais na rampa, o ritmo e o teto que acabam na última onda da rampa: `f33a52e6` (onda 3, o gerador em 3.859, o mínimo 3.859, ainda jogando).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%) e a Caixa Misteriosa também as dá; a partida
+ * vai até 10.800 ticks (nesta semente o 1º golpe no gerador passou para o tick 7.941; em 24 sementes, até o fim, o
+ * gerador apanha tanto quanto antes): `9b87b2d0` (onda 5, o gerador em 3.313, o mínimo 3.313, ainda jogando).
  */
-const GOLDEN_FORTRESS_HASH = 'f33a52e6';
+const GOLDEN_FORTRESS_HASH = '9b87b2d0';
+const GOLDEN_FORTRESS_TICKS = 10_800;
 
 function runFortressGolden(): { hash: string; wave: number; hp: number; low: number; phase: string } {
   const { map } = loadWorld('posto');
@@ -792,7 +812,7 @@ function runFortressGolden(): { hash: string; wave: number; hp: number; low: num
     zombies: 24,
   });
   let low = Infinity;
-  for (let t = 0; t < GOLDEN_ZOMBIES_TICKS && match.sim.view().match.phase !== 'ended'; t++) {
+  for (let t = 0; t < GOLDEN_FORTRESS_TICKS && match.sim.view().match.phase !== 'ended'; t++) {
     match.step();
     low = Math.min(low, match.sim.view().fortress!.hp[0]!);
   }
@@ -847,8 +867,10 @@ describe('golden do Bobo Zombies Fortress (M6, fase 6a) no Posto Avançado', () 
  * gerador cai para 268; 10 quedas, 0 levantadas; os bobos caem e a partida acaba em 19.550 ticks, 326 s).
  * Z1 (revisão, 20/12/2026): a vida com a rampa própria (100, 107, 117…), o abate que vale mais na rampa, o ritmo e o teto que acabam na última onda da rampa: `86f8bc1b` (onda 5; o gerador cai para 3.378; 7 quedas, 0 levantadas;
  * os bobos caem e a partida acaba em 13.199 ticks, 220 s).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%) e a Caixa Misteriosa também as dá: `b7420ae1`
+ * (onda 5; o gerador cai para 2.661; 7 quedas, 0 levantadas; os bobos caem e a partida acaba em 12.039 ticks, 201 s).
  */
-const GOLDEN_FORTRESS_FARM_HASH = '86f8bc1b';
+const GOLDEN_FORTRESS_FARM_HASH = 'b7420ae1';
 const GOLDEN_FORTRESS_FARM_TICKS = 60 * 60 * 15;
 
 function runFortressFarmGolden(): {
@@ -939,8 +961,10 @@ describe('golden do Bobo Zombies Fortress (M11, fase 3) na Fazenda à noite', ()
  * (antes 5, 7, 9, 11, 13): `c1674960` (onda 2, 6 abates do apoio, ainda jogando).
  * Z1 (revisão, 20/12/2026): a Horda volta a contar como antes do Z1 (sem a rampa dos zumbis; a reserva maior da
  * pistola é só do humano no Zombies de zumbis): `f8a7f0f2` de novo (onda 1, 5 abates do apoio, ainda jogando).
+ * M14 (B, 23/12/2026): os bots de apoio também sorteiam as primárias novas (40%); as dos soldados não mudaram:
+ * `6fb43e99` (onda 2, 10 abates do apoio, ainda jogando; em 24 sementes, até o fim, a mesma onda de antes).
  */
-const GOLDEN_HORDE_HASH = 'f8a7f0f2';
+const GOLDEN_HORDE_HASH = '6fb43e99';
 
 function runHordeGolden(): { hash: string; wave: number; kills: number; downs: number; phase: string } {
   const { map } = loadWorld('base');
@@ -1007,8 +1031,10 @@ describe('golden do Bobo Zombies Horda armada (M6, fase 6b) na Base Abandonada',
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `fa6e257d`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `c5b72f5c` (pontos 93, 180, 180 e 146; 37.683 ticks).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `a12f9f08` (pontos 80, 170, 180 e 65; 31.513 ticks).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `1dbac67f` (pontos 89, 85, 72 e 68; 20.562
+ * ticks).
  */
-const GOLDEN_JUGG_FIXED_HASH = 'a12f9f08';
+const GOLDEN_JUGG_FIXED_HASH = '1dbac67f';
 
 function runJuggFixedGolden(): {
   hash: string;
@@ -1079,8 +1105,9 @@ describe('golden do Juggernaut Fixo (M7, fase 0) com bots no Construto', () => {
  * M12 fase 7a (revisão): `78f7fdb8` (placar 16×17).
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `989b29f8`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto (2 dos 12 spawns da Base Bobo): `4e25daf7` (15 × 24).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `25e0c6eb` (17 × 19).
  */
-const GOLDEN_AIRBASE_HASH = '989b29f8';
+const GOLDEN_AIRBASE_HASH = '25e0c6eb';
 
 function runAirbaseGolden(): { hash: string; score: [number, number] } {
   const { map } = loadWorld('airbase');
@@ -1132,8 +1159,10 @@ describe('golden do TDM na Base Bobo (M7, fase 1)', () => {
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `9c4fe6b5`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `fcca4323` (11 rodadas, 7 × 4, 4 plantas).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `a2f0ff5b` (12 rodadas, 6 × 6, 2 plantas).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `0e10c7e8` (a partida é a mesma: só a primária
+ * sorteada, que a compra não usa, mudou no estado).
  */
-const GOLDEN_STRIKE_HASH = 'a2f0ff5b';
+const GOLDEN_STRIKE_HASH = '0e10c7e8';
 
 function runStrikeGolden(): { hash: string; rounds: number; wins: string; plants: number; phase: string } {
   const { map } = loadWorld('airbase');
@@ -1201,8 +1230,10 @@ describe('golden do BoboStrike (M7, fase 3) com bots na Base Bobo', () => {
  * colada): `6b1d1fdc` (76 s, vencedor 22, 23 com primária).
  * RF na revisão (a IA de faca foge de quem atira nela, a procura de arma a 60 m, a pistola sem reserva troca, a arma sem
  * bala não cai nem entra sozinha): `2785fc2b` (95 s, vencedor 4, 23 com primária).
+ * M14 (B, 23/12/2026): as armas novas no loot (35%), a marreta e o bumerangue no lugar da faca e a munição por abate de
+ * cada nova: `6efede01` (158 s, vencedor 12, 22 com primária).
  */
-const GOLDEN_ROYALE_HASH = '2785fc2b';
+const GOLDEN_ROYALE_HASH = '6efede01';
 
 function runRoyaleGolden(): { hash: string; seconds: number; winner: number; armed: number; phase: string } {
   const { map } = loadWorld('island');
@@ -1270,8 +1301,10 @@ describe('golden do Bobo Royale (M7, fase 7) com bots na Ilha Tropical', () => {
  * RF: a largada de faca (29/11/2026, a mesma mudança do golden do Royale Mini): `26a1b015` (208 s, vencedor 47, 41 com
  * primária).
  * RF na revisão (a mesma do golden do Mini): `b84e9745` (210 s, vencedor 32, 41 com primária).
+ * M14 (B, 23/12/2026): as armas novas no loot (a mesma mudança do golden do Mini): `47286516` (121 s, vencedor 0, 43
+ * com primária).
  */
-const GOLDEN_ROYALE_GRANDE_HASH = 'b84e9745';
+const GOLDEN_ROYALE_GRANDE_HASH = '47286516';
 
 function runRoyaleGrandeGolden(squad: 'solo' | 'duo'): {
   hash: string;
@@ -1358,8 +1391,9 @@ describe('golden do Bobo Royale Grande (M11, fase 5) com bots no Arquipélago', 
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `b0b1d767`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `9bdcf251` (12 × 20).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `79fcc3a7` (10 × 24).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `71674cbf` (18 × 17).
  */
-const GOLDEN_ARCADE_HASH = '79fcc3a7';
+const GOLDEN_ARCADE_HASH = '71674cbf';
 
 function runArcadeGolden(): { hash: string; score: [number, number] } {
   const { map } = loadWorld();
@@ -1407,8 +1441,10 @@ function runArcadeGolden(): { hash: string; score: [number, number] } {
  * M12 fase 7b (revisão): as casas dos times 2 e 3 (sem ponto no mapa) também nascem olhando para o lado aberto:
  * `9f99d7a3` (54 s; o time 3 vence com 1 de pé; abatidos 3/3/3/2; a casa no mesmo lugar).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `ed886cb6` (44 s; o time 3 vence com 1 de pé; abatidos 3/3/3/2).
+ * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `206890fa` (21 s; o time 0 vence com 2 de pé;
+ * abatidos 1/3/3/3).
  */
-const GOLDEN_SANDBOX_HASH = 'ed886cb6';
+const GOLDEN_SANDBOX_HASH = '206890fa';
 
 function runSandboxGolden(): {
   hash: string;
@@ -1529,8 +1565,11 @@ describe('golden do Arcade (M8, fechamento) com bots no Construto', () => {
  * M14 (A0, 12/2026): só o número do ponto vazio mudou (`PICKUP_KIND.spotBase` 64 → 128: com os códigos 32 a 47, o
  * `weaponBase` + código passava por cima dele), e ele mora no estado: `c0314ecc`, com a partida igual (os mesmos 212 s,
  * 75 abates, 45 armas pegas e 37 depois da volta).
+ * M14 (B, 23/12/2026): alguns tipos de arma do mapa viram uma prima nova pela semente (nesta, o lança-granadas virou a
+ * Gumdrop): `64007b1e` (263 s, com a morte súbita, que o laço agora espera; 88 abates, o 1º com 13; 54 armas pegas, 46
+ * depois da volta).
  */
-const GOLDEN_PICKUPS_HASH = 'c0314ecc';
+const GOLDEN_PICKUPS_HASH = '64007b1e';
 
 interface PickupsGoldenRun {
   hash: string;
@@ -1588,7 +1627,8 @@ function runPickupsGolden(): PickupsGoldenRun {
   let armedAtStart = 0;
   for (let e = 0; e < v0.count; e++) if (v0.loadout[e * WEAPON_SLOT_COUNT] !== WEAPON_NONE) armedAtStart++;
   let t = 0;
-  for (; t < 240 * 60 + 5 && match.sim.view().match.phase !== 'ended'; t++) match.step();
+  // O tempo da partida mais a morte súbita (60 s), se ele acabar empatado.
+  for (; t < (240 + 60) * 60 + 5 && match.sim.view().match.phase !== 'ended'; t++) match.step();
   const v = match.sim.view();
   let winnerKills = 0;
   for (let e = 0; e < v.count; e++) winnerKills = Math.max(winnerKills, v.kills[e]!);

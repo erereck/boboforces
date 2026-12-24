@@ -4,7 +4,9 @@ import {
   ENTITY_FLAG,
   MAX_PICKUPS,
   PICKUP_KIND,
+  lootSlotFree,
   pickupPrimary,
+  pickupSpent,
   pickupWeapon,
   ROYALE,
   ROYALE_AMMO_BASE,
@@ -19,6 +21,7 @@ import {
   type SimView,
 } from '@boboforces/sim';
 import type { AiContext } from './context.ts';
+import { newWeaponWorth } from './weapon-worth.ts';
 
 const F = ENTITY_FLAG;
 
@@ -64,6 +67,8 @@ export const AI_ROYALE = {
    * Minhas, revisáveis.
    */
   engageKnifeM: 6,
+  /** M14: de bumerangue, briga até onde ele chega com folga. */
+  engageThrowM: 10,
   unarmedBonus: 4,
   /** Revisão: sem cobertura, foge para um ponto a `fleeM` do outro lado do atirador, por até `fleeS` (minha). */
   fleeM: 14,
@@ -96,7 +101,10 @@ export function royaleChase(view: SimView, e: number): boolean {
 /** O bobo `e` briga com o alvo a `distM` m (ou foi ferido agora há pouco: `hurt`)? */
 export function royaleEngage(view: SimView, e: number, distM: number, hurt: boolean): boolean {
   // RF: de faca (sem arma de fogo com bala), só de colado.
-  if (!royaleHasGun(view, e)) return distM < AI_ROYALE.engageKnifeM;
+  if (!royaleHasGun(view, e)) {
+    const thrown = weaponDef(view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.melee]!)?.returns === true;
+    return distM < (thrown ? AI_ROYALE.engageThrowM : AI_ROYALE.engageKnifeM);
+  }
   if (hurt && distM < AI_ROYALE.hurtM) return true;
   const rv = view.royale;
   const stage = rv !== null ? rv.data[ZONE.stage]! : 0;
@@ -120,7 +128,7 @@ function weaponValue(code: number): number {
           ? 3.2
           : base === WEAPON_CODE.sniper
             ? 2.6
-            : 1;
+            : newWeaponWorth(code, 1);
   return v + weaponRarity(code) * 0.7;
 }
 
@@ -128,21 +136,30 @@ function weaponValue(code: number): number {
  * Quanto o item `kind` vale para o bobo `e` agora (0 = nada). RF: a pistola do chão só com a secundária vazia (sem
  * primária, como uma arma; com ela, pouco); sem arma de fogo com bala, toda arma vale `unarmedBonus` a mais (e a
  * primária sem bala troca por qualquer uma); a arma do chão sem bala nenhuma (`ammo` 0, o pente + reserva × 1000 do
- * item; -1 = não sabe) não vale nada.
+ * item; -1 = não sabe) não vale nada. M14: a marreta e o bumerangue valem no lugar da faca de todo mundo (menos que
+ * qualquer arma de fogo); outra secundária, se for melhor que a dele.
  */
 export function itemValue(view: SimView, e: number, kind: number, maxHp: number, ammo = -1): number {
   const k = e * WEAPON_SLOT_COUNT;
   const primary = view.loadout[k + WEAPON_SLOT.primary]!;
   const code = pickupWeapon(kind);
   if (code !== WEAPON_NONE) {
-    if (ammo === 0) return 0;
+    if (ammo >= 0 && pickupSpent(kind, ammo)) return 0;
+    if (weaponDef(code)?.slot === WEAPON_SLOT.melee) {
+      return lootSlotFree(WEAPON_SLOT.melee, view.loadout[k + WEAPON_SLOT.melee]!) ? weaponValue(code) : 0;
+    }
     const armed = royaleHasGun(view, e);
     const bonus = armed ? 0 : AI_ROYALE.unarmedBonus;
     if (pickupPrimary(kind) === WEAPON_NONE) {
       if (view.loadout[k + WEAPON_SLOT.secondary] !== WEAPON_NONE) {
         // Revisão: a pistola sem reserva troca (no usar) por uma com mais bala, se a primária não tem bala.
         const swap = royaleSwapSlot(view.loadout, view.slotClip, view.slotReserve, e, kind, ammo) >= 0;
-        return swap && !loaded(view, e, WEAPON_SLOT.primary) ? 2 + weaponValue(code) + bonus : 0;
+        if (!swap || loaded(view, e, WEAPON_SLOT.primary)) return 0;
+        // M14: a troca por OUTRA secundária só vale com a dele vazia ou pior (senão ele trocaria as duas sem parar).
+        const mine = view.loadout[k + WEAPON_SLOT.secondary]!;
+        const better =
+          mine === code || !loaded(view, e, WEAPON_SLOT.secondary) || weaponValue(code) > weaponValue(mine);
+        return better ? 2 + weaponValue(code) + bonus : 0;
       }
       return primary === WEAPON_NONE || !armed ? 2 + weaponValue(code) + bonus : 0.6;
     }

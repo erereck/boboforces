@@ -9,13 +9,15 @@ import {
   MAX_CONTROLLERS,
   SIM_HZ,
   WEAPON_CODE,
+  WEAPON_FIRE,
+  WEAPONS_M14,
   type SimEvent,
   type SimMap,
 } from '@boboforces/sim';
 import { cellCenter, createTestBlocks, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 import { createHeadlessMatch, type HeadlessMatch } from './headless.ts';
-import { BOT_PRIMARY_WEIGHTS, botPrimaries, botPrimary } from './weapons.ts';
+import { BOT_PRIMARY_WEIGHTS, BOT_PRIMARY_WEIGHTS_EASY, botPrimaries, botPrimary } from './weapons.ts';
 
 /**
  * M2, fase 1d: a IA usa as armas novas (gameplay.md §4.3: "nenhuma arma entra sem o bot saber quando usá-la"). Um
@@ -98,6 +100,27 @@ describe('primária dos bots', () => {
     expect(list.length).toBe(MAX_CONTROLLERS);
     expect(list[0]).toBe(DEFAULT_PRIMARY);
     expect(list[BOT_CONTROLLER_BASE]).toBe(botPrimary(77, BOT_CONTROLLER_BASE));
+  });
+});
+
+describe('M14 (B): as armas novas na mão dos bots', () => {
+  it('os pesos somam 100, toda primária nova aparece (40%), e os níveis fáceis ficam sem as de explosão e a chaleira', () => {
+    const fresh = WEAPONS_M14.filter((w) => isPrimaryWeapon(w.code));
+    const sum = (list: typeof BOT_PRIMARY_WEIGHTS, pick: (code: number) => boolean): number =>
+      list.reduce((a, w) => a + (pick(w.code) ? w.weight : 0), 0);
+    for (const list of [BOT_PRIMARY_WEIGHTS, BOT_PRIMARY_WEIGHTS_EASY]) {
+      expect(sum(list, () => true)).toBe(100);
+      expect(sum(list, (c) => fresh.some((w) => w.code === c))).toBe(40);
+      for (const w of list) expect(isPrimaryWeapon(w.code), String(w.code)).toBe(true);
+    }
+    for (const w of fresh) {
+      expect(
+        sum(BOT_PRIMARY_WEIGHTS, (c) => c === w.code),
+        w.id,
+      ).toBeGreaterThan(0);
+      const hard = w.fire === WEAPON_FIRE.projectile || w.chargeS > 0;
+      expect(sum(BOT_PRIMARY_WEIGHTS_EASY, (c) => c === w.code) > 0, w.id).toBe(!hard);
+    }
   });
 });
 

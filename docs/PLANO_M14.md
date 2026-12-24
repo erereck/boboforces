@@ -80,6 +80,7 @@ Cada uma num worktree, com revisão do Opus antes da junção.
    - **feita em 23/12** (ARCHITECTURE §26.4).
 9. **Os bots e os outros modos (B):** depois dos comportamentos; a IA de cada arma, o balanceamento, o loot do Royale, a
    Caixa Misteriosa, as armas no chão e as dos bots.
+   - **feita em 23/12** (ARCHITECTURE §26.9).
 10. **Fechamento:** portão, prints, `CHANGELOG`, `ARCHITECTURE` §26, `PERF`, NRO.
 
 ## Critério de pronto
@@ -99,3 +100,4 @@ Cada uma num worktree, com revisão do Opus antes da junção.
 | AO4 | **O empurrãozinho:** quem ficou muito para trás (mais de 1/4 da escada) sobe 2 por abate, ou 3 se passou da metade. | Assim |
 | AO5 | **As armas novas nos outros modos:** no loot do Royale, na Caixa Misteriosa e na mão dos bots. | Assim |
 | AO6 | **O salto do Big Sneeze:** atirar no chão sobe você até 2,25 m acima do último chão (alcança muros e caixotes, não os contêineres nem os telhados), em qualquer mapa e gravidade. | Assim |
+| AO7 | **O BoboStrike sem as armas novas** na loja, e a Big Sneeze fora da escada Sorteada (demora demais para render abate). | Assim |

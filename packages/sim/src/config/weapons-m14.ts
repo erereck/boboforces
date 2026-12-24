@@ -264,7 +264,8 @@ export const WEAPON_AUTO_PISTOL: WeaponDef = {
 
 /**
  * Party Popper (`pistol.pocket`): a escopetinha de confete, secundária. 10 chumbos × 11 num cone largo: mata de colado
- * (100% até 3 m) e não faz nada depois dos 9 m. 2 tiros e recarga de 1,6 s.
+ * (100% até 4 m) e não faz nada depois dos 10 m. 2 tiros e recarga de 1,6 s. (Frente B: era 3 e 9 m; a pior secundária
+ * da arena.)
  */
 export const WEAPON_POCKET_SHOTGUN: WeaponDef = {
   ...WEAPON_BASE,
@@ -280,8 +281,8 @@ export const WEAPON_POCKET_SHOTGUN: WeaponDef = {
   clipSize: 2,
   reserve: 10,
   reloadS: 1.6,
-  falloffStartM: 3,
-  falloffEndM: 9,
+  falloffStartM: 4,
+  falloffEndM: 10,
   minDamage: 0,
   rangeM: 15,
   pellets: 10,
@@ -339,9 +340,10 @@ export const WEAPON_DOUBLE_SHOTGUN: WeaponDef = {
 };
 
 /**
- * Big Sneeze (`shotgun.air`): o canhão de ar. 5 × 10 num cone largo até 10 m e um empurrão grande (12 m/s em quem leva;
- * 9 m/s em quem atira: no chão, joga você para cima). Mata pouco: são 2 tiros com todos os chumbos (0,8 s), e o 1º já joga
- * o alvo para longe. Serve para tirar os outros do lugar.
+ * Big Sneeze (`shotgun.air`): o canhão de ar. 5 × 17 num cone largo até 10 m e um empurrão grande (12 m/s em quem leva;
+ * 9 m/s em quem atira: no chão, joga você para cima). Mata pouco: são 2 tiros (0,8 s), e o 1º já joga o alvo para longe.
+ * Serve para tirar os outros do lugar. (Frente B: era 5 × 10 a 10° e 3 no fim; o 2º tiro, no alvo já empurrado, quase
+ * nunca fechava, e o degrau dela no Gun Game levava 113 s.)
  */
 export const WEAPON_AIR_CANNON: WeaponDef = {
   ...WEAPON_BASE,
@@ -350,7 +352,7 @@ export const WEAPON_AIR_CANNON: WeaponDef = {
   slot: WEAPON_SLOT.primary,
   category: 'shotgun',
   fire: WEAPON_FIRE.pellets,
-  damage: 10,
+  damage: 17,
   headMultiplier: 1,
   rpm: 75,
   automatic: false,
@@ -359,10 +361,10 @@ export const WEAPON_AIR_CANNON: WeaponDef = {
   reloadS: 2.4,
   falloffStartM: 6,
   falloffEndM: 10,
-  minDamage: 3,
+  minDamage: 6,
   rangeM: 10,
   pellets: 5,
-  pelletSpreadDeg: 10,
+  pelletSpreadDeg: 7,
   hipSpreadDeg: 0.5,
   adsSpreadMul: 1,
   adsInS: 0.25,

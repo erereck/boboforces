@@ -97,6 +97,9 @@ describe('M14 (G): a faca do bot no Gun Game', () => {
     expect(slot(['rifle', 'knife'], 'normal', 3.5, { back: true })).toBe(melee);
     expect(slot(['rifle', 'knife'], 'normal', AI_GUN_GAME.behindM + 0.5, { back: true })).toBe(primary);
     expect(slot(['sniper', 'knife'], 'normal', 3.5)).toBe(melee);
+    // M14 (B): a besta também (na escada ela briga de perto, `ladderM`).
+    expect(slot(['sniper.crossbow', 'knife'], 'normal', 3.5)).toBe(melee);
+    expect(slot(['sniper.crossbow', 'knife'], 'normal', 6)).toBe(primary);
     // A escopeta de perto é melhor que a faca.
     expect(slot(['shotgun', 'knife'], 'normal', near)).toBe(primary);
     expect(slot(['shotgun', 'knife'], 'normal', near, { empty: true })).toBe(melee);

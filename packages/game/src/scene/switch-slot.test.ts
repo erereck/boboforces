@@ -5,6 +5,7 @@ import {
   createSim,
   entityIndex,
   isPrimaryWeapon,
+  spotWeaponFor,
   WEAPON_CODE,
   WEAPON_SLOT,
   type SimEvent,
@@ -81,7 +82,8 @@ describe('o slot do mapeador depois da troca da sim (M11 fase 4, revisão)', () 
       }
       expect(switches, w.id).toBeGreaterThan(0);
       expect(v.slot[e], w.id).toBe(WEAPON_SLOT.primary);
-      expect(v.weapon[e], w.id).toBe(w.code);
+      // M14 (B): pela semente, o ponto pode ter uma prima nova da arma do mapa.
+      expect(v.weapon[e], w.id).toBe(spotWeaponFor(recipe.seed, w.code));
       sim.dispose();
     }
   });
