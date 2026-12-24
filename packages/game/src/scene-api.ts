@@ -18,6 +18,7 @@ import type { GraphicsSurface, Platform } from '@boboforces/platform-api';
 import type { Renderer, TextureMode, VertexAttributeMode } from '@boboforces/render/data';
 import type { Disposable } from '@boboforces/shared';
 import type { DrawList, UiAtlasImage, UiFonts } from '@boboforces/ui';
+import type { createArsenal } from './arsenal.ts';
 import type { BenchConfig, GameDebugApi } from './bench/types.ts';
 import type { EndSeat, LocalSeat } from './scene/seats.ts';
 import type { OnlineSession } from './online-api.ts';
@@ -36,8 +37,11 @@ export const DEFAULT_RENDERER_ROUTES: RendererRoutes = { textureMode: 'array', v
 export type RendererFactory = (surface: GraphicsSurface, routes?: RendererRoutes) => Renderer;
 
 /** Como se entrou na cena. */
-/** M2 (fase 6c): `wardrobe` = o editor do Meu Bobo (o bobo num pedestal no Ringue, sem partida). */
-export type SceneKind = 'play' | 'vitrine' | 'bench' | 'wardrobe';
+/**
+ * M2 (fase 6c): `wardrobe` = o editor do Meu Bobo (o bobo num pedestal no Ringue, sem partida). M14 (E): `arsenal` = as
+ * armas uma a uma (a arma no ar do Ringue, sem partida).
+ */
+export type SceneKind = 'play' | 'vitrine' | 'bench' | 'wardrobe' | 'arsenal';
 
 export interface SceneRequest {
   /**
@@ -77,6 +81,10 @@ export interface SceneRequest {
    * seguindo um bot, com a aceleração e o "assumir um bot". Fora do online e fora do Bobo Training.
    */
   readonly spectate?: boolean;
+  /** M14 (E): o código da arma: a que o Arsenal mostra ao abrir, ou a que o Bobo Training põe na mão (o Testar). */
+  readonly weapon?: number;
+  /** M14 (E): só com `kind: 'arsenal'`: a fábrica da tela (`arsenal.ts`), que mora no pedaço das telas de edição. */
+  readonly arsenal?: typeof createArsenal;
 }
 
 /**
@@ -202,7 +210,8 @@ export type SceneSignal =
   | 'lab'
   | 'leave'
   | 'modes'
-  | 'calibrate';
+  | 'calibrate'
+  | 'test';
 
 /** M2 (fase 5e): o que o Testar do Laboratório mostra na volta do Bobo Training. */
 export interface TrainingReport {
@@ -242,6 +251,8 @@ export interface Scene extends Disposable {
    * lobby usam os mesmos). `null` fora de uma partida do sofá. Opcional: a cena de antes não tinha.
    */
   couchSeats?(): readonly EndSeat[] | null;
+  /** M14 (E): a arma à mostra no Arsenal (o sinal `test` abre o Bobo Training com ela); ausente fora dele. */
+  readonly weapon?: number | undefined;
   /**
    * 1x por frame, depois do poll e do `menu.update`: loading (uma fatia), ou sim + render + HUD. Desenha a UI em
    * `list` (já zerada) e chama `drawUi`. `quit` = voltar ao título.

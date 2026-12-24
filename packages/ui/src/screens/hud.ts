@@ -14,6 +14,14 @@ import {
 import { t, templateParts } from '../text.ts';
 import { COLORS, HUD_REFERENCE, PLAYER_COLORS, TEAM_COLORS, withAlpha } from '../tokens.ts';
 import type { Insets } from '../tree.ts';
+import {
+  drawFreshDot,
+  drawPickerSides,
+  drawPickerStack,
+  pickerSideWidth,
+  type PickerStyle,
+  type WeaponPickerModel,
+} from './weapon-picker.ts';
 
 /**
  * HUD do M1, POR VISTA (arte-ux.md §6.6–§6.8; referência de 640×360 por vista). CONTRATO; desenho da frente
@@ -298,6 +306,11 @@ export interface HudModel {
    * `primaryCategories` traz a legenda inteira ("Fuzil · 30/90", que a fileira mostra). Vazio = a de `primaryCategories`.
    */
   primaryShort?: readonly string[];
+  /**
+   * M14 (E): o seletor em dois passos (classe → arma), com `active` na tela da morte: as entradas dele vão também em
+   * `primaryNames`, `primaryShort` e `primarySelected` (o anel e o cursor são os de sempre). Ausente = o de um passo.
+   */
+  picker?: WeaponPickerModel;
   // --- RF (o Royale de faca): o "+N" da munição do abate (opcionais; sem eles, nada). ---
   /**
    * As balas que o abate deu (≤ 0 = nenhum "+N"), o alfa 0..1, a subida 0..1 (0 com "Reduzir efeitos") e o nome da arma
@@ -1832,19 +1845,57 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     const respawning = model.waitWave ? (model.waitText !== '' ? model.waitText : tx.waitWave) : tx.respawning;
     const smallH = Math.round(pad * 2 + capL + (showCount ? gap + capN : 0));
     const options = model.primaryNames.length;
+    // M14 (E): o seletor por classe só usa o anel com espaço para as colunas dos lados; senão, vai empilhado.
+    const picker = options > 0 && model.picker !== undefined && model.picker.active ? model.picker : null;
     const r0 =
       options > 0 && options <= RING_ROUND_MAX && !compact && reserveW === 0
-        ? ringRadius(view, hud, smallH, labelPx, numberPx, pad, gap, s, options)
+        ? ringRadius(view, hud, smallH, labelPx, numberPx, pad, gap, s, options, picker !== null)
         : 0;
-    const r = r0;
+    // Com ele, a plaquinha da contagem é mais justa, e o anel abre para os lados até as do meio não a cobrirem.
+    const plateW =
+      Math.max(textWidth(hud, respawning, labelPx, M.labelTracking), numberWidth(hud, count, 0, numberPx)) +
+      pad * (picker !== null ? 2 : 4);
+    const entryW = picker !== null && r0 > 0 ? ringEntryWidth(hud, model, options, labelPx, pad) : 0;
+    const rx0 =
+      entryW > 0
+        ? Math.max(
+            r0,
+            plateW / 2 + gap + ringMiddleWidth(hud, model, options, labelPx, pad) / 2,
+            ringDiagonalRx(hud, model, options, r0, labelPx, pad, gap),
+          )
+        : r0;
+    const ringHalf = entryW > 0 ? rx0 + entryW / 2 : 0;
+    const sideW = ringHalf > 0 ? pickerSideWidth(view.width, M.marginX * s, ringHalf, gap, s) : 0;
+    const r = picker !== null && sideW === 0 ? 0 : r0;
+    if (picker !== null) {
+      pickerStyle.font = hud;
+      pickerStyle.labelPx = labelPx;
+      pickerStyle.minTextPx = view.minTextPx;
+      pickerStyle.pad = pad;
+      pickerStyle.gap = gap;
+      pickerStyle.s = s;
+    }
+    const stacked = picker !== null && r === 0;
     let y: number;
     let h: number;
     let pw: number;
-    if (r > 0) {
-      const w = Math.max(textWidth(hud, respawning, labelPx, M.labelTracking), numberWidth(hud, count, 0, numberPx));
+    // M14 (E): empilhado, a faixa de quem matou e a contagem (numa linha) vão no alto, e o seletor embaixo.
+    const stackTop = view.y + view.height * (compact ? 0.18 : 0.14);
+    if (stacked) {
+      const w = textWidth(hud, respawning, labelPx, M.labelTracking);
+      const nw = showCount ? gap * 2 + numberWidth(hud, count, 0, numberPx) : 0;
+      const bannerY = drawDeathBanner(out, hud, model, tx, dcx, stackTop, labelPx, pad, gap, s);
+      h = Math.round(capN + pad * 2);
+      y = Math.round(bannerY + (bannerY > stackTop ? gap : 0));
+      pw = w + nw + pad * 4;
+      plate(out, dcx - pw / 2, y, pw, h, s);
+      const tx0 = dcx - (w + nw) / 2;
+      paintText(out, hud, respawning, tx0, y + (h - capL) / 2, labelPx, COLORS.texto, M.labelTracking);
+      if (showCount) paintNumber(out, hud, count, 0, tx0 + w + gap * 2, y + pad, numberPx, COLORS.acao);
+    } else if (r > 0) {
       h = smallH;
       y = Math.round(cy - h / 2);
-      pw = w + pad * 4;
+      pw = plateW;
       plate(out, dcx - pw / 2, y, pw, h, s);
       paintText(out, hud, respawning, dcx, y + pad, labelPx, COLORS.texto, M.labelTracking, 0.5);
       if (showCount) paintNumber(out, hud, count, 0, dcx, y + pad + capL + gap, numberPx, COLORS.acao, 0.5);
@@ -1885,9 +1936,17 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
     hit.count = 0;
     hit.wide = false;
     let below2 = y + h;
-    if (options > 0) {
-      if (r > 0) below2 = drawPrimaryRing(out, hud, model, tx, dcx, cy, r, r, options, labelPx, pad, gap, s);
-      else if (!compact) {
+    if (stacked) {
+      const edge = view.y + view.height - Math.max(view.insetBottom, M.marginY * s);
+      const freeIn = freeW - 2 * Math.max(M.marginX * s, view.insetLeft, view.insetRight);
+      const { cyclePrev, cycleNext } = tx;
+      drawPickerStack(out, pickerStyle, picker, dcx, below2 + gap, edge, freeIn, cyclePrev, cycleNext);
+      hit.layout = PRIMARY_LAYOUT.row;
+    } else if (options > 0) {
+      if (r > 0) {
+        const open = picker !== null;
+        below2 = drawPrimaryRing(out, hud, model, tx, dcx, cy, r, rx0, options, labelPx, pad, gap, s, tx.choose, open);
+      } else if (!compact) {
         // No toque a faixa de quem matou vai para o alto (embaixo do placar): a fileira tem até 5 linhas no espaço livre.
         const rows = reserveW > 0 ? MAX_PRIMARY_ROWS + 2 : MAX_PRIMARY_ROWS;
         // M13 (Q1b): com o tipo e a munição de cada arma embaixo do nome ("Fuzil · 30/90", a `primaryCategories`);
@@ -1918,11 +1977,20 @@ export function drawHud(out: DrawList, fonts: UiFonts | null, model: Readonly<Hu
       if (hit.layout === PRIMARY_LAYOUT.none)
         below2 = drawPrimaryLine(out, hud, model, tx, dcx, below2 + gap, labelPx, pad, s, !compact);
     }
+    if (picker !== null && !stacked) {
+      for (let i = 0; i < hit.count; i++) {
+        if (picker.entryFresh[i] !== 1) continue;
+        const o = i * 4;
+        drawFreshDot(out, hit.rects[o]! + pad * 0.6, hit.rects[o + 1]! + pad * 0.6, s, i === model.primarySelected);
+      }
+      const rightX = view.x + view.width - M.marginX * s - sideW;
+      drawPickerSides(out, pickerStyle, picker, left, rightX, sideW, cy, top + capN + pad * 3, bottom);
+    }
     const bannerTop =
       reserveW === 0 && (hit.layout === PRIMARY_LAYOUT.ring || hit.layout === PRIMARY_LAYOUT.row)
         ? below2 + gap * 2
         : view.y + view.height * (compact ? 0.18 : 0.14);
-    drawDeathBanner(out, hud, model, tx, dcx, bannerTop, labelPx, pad, gap, s);
+    if (!stacked) drawDeathBanner(out, hud, model, tx, dcx, bannerTop, labelPx, pad, gap, s);
   }
 
   // M7 (fase 4): o anel da compra do BoboStrike (vivo, na compra), como o da primária da tela de morte.
@@ -2180,6 +2248,7 @@ function ringRadius(
   gap: number,
   s: number,
   count: number,
+  open = false,
 ): number {
   const capL = capHeightPx(font, labelPx);
   const capS = capHeightPx(font, labelPx * 0.8);
@@ -2194,9 +2263,93 @@ function ringRadius(
   const above = cy - topEdge - itemH / 2 - gap - (capS + pad * 2);
   const r = Math.min(Math.min(view.height, view.width) * (count > RING_ROUND_MAX ? 0.3 : 0.22), below, above);
   // As opções dos lados ficam r/2 acima e abaixo do centro: precisam passar da contagem com meio vão de folga.
-  const minR = centerH + itemH + gap;
+  // M14 (E): no seletor por classe o anel abre para os lados (as do meio não cobrem a contagem): basta a do alto passar
+  // da contagem e as diagonais (0,7 do raio) das do meio. Assim as duas vistas do sofá saem com o mesmo formato.
+  const minR = open ? Math.max((centerH + itemH) / 2 + gap, (itemH + gap * 0.5) / Math.SQRT1_2) : centerH + itemH + gap;
   return r >= minR ? Math.round(r) : 0;
 }
+
+/** M14 (E): a plaquinha mais larga do anel (o nome ou a linha curta). */
+function ringMiddleWidth(
+  hud: MsdfFont | null,
+  model: Readonly<HudModel>,
+  count: number,
+  labelPx: number,
+  pad: number,
+): number {
+  return ringEntryWidth(hud, model, count, labelPx, pad, true);
+}
+function ringEntryWidth(
+  hud: MsdfFont | null,
+  model: Readonly<HudModel>,
+  count: number,
+  labelPx: number,
+  pad: number,
+  middle = false,
+): number {
+  let w = 0;
+  for (let i = 0; i < count; i++) {
+    if (middle && Math.abs(Math.cos((i / count) * Math.PI * 2)) > 0.5) continue;
+    w = Math.max(w, ringPlateWidth(hud, model, i, labelPx, pad));
+  }
+  return Math.max(w, pad * 2);
+}
+
+/** M14 (E): a altura da plaquinha de uma opção do anel (o nome e a linha curta). */
+function ringItemHeight(hud: MsdfFont | null, labelPx: number, pad: number, gap: number): number {
+  return Math.round(pad * 2 + capHeightPx(hud, labelPx) + gap * 0.5 + capHeightPx(hud, labelPx * 0.8));
+}
+/**
+ * M14 (E): com as 8 classes no anel do seletor, as das diagonais ficam numa fileira só delas, um vão abaixo da do alto
+ * (e acima da de baixo), sem chegar às do meio: no círculo, as plaquinhas largas se encavalavam.
+ */
+function ringDiagonalY(r: number, itemH: number, gap: number): number {
+  const row = itemH + gap;
+  return Math.max(row, Math.min(r * Math.SQRT1_2, r - row));
+}
+/** M14 (E): sem altura para essa fileira, o meio-eixo que põe as das diagonais ao lado da do alto e da de baixo (0 = há). */
+function ringDiagonalRx(
+  hud: MsdfFont | null,
+  model: Readonly<HudModel>,
+  count: number,
+  r: number,
+  labelPx: number,
+  pad: number,
+  gap: number,
+): number {
+  const itemH = ringItemHeight(hud, labelPx, pad, gap);
+  if (count !== 8 || r - ringDiagonalY(r, itemH, gap) >= itemH + gap * 0.5) return 0;
+  let half = 0;
+  for (let i = 1; i < count; i += 2) {
+    const end = i === 1 || i === 7 ? 0 : 4;
+    half = Math.max(
+      half,
+      (ringPlateWidth(hud, model, i, labelPx, pad) + ringPlateWidth(hud, model, end, labelPx, pad)) / 2,
+    );
+  }
+  return (half + gap) / Math.SQRT1_2;
+}
+function ringPlateWidth(
+  hud: MsdfFont | null,
+  model: Readonly<HudModel>,
+  i: number,
+  labelPx: number,
+  pad: number,
+): number {
+  const name = textWidth(hud, model.primaryNames[i] ?? '', labelPx, HUD_METRICS.labelTracking);
+  return Math.max(name, textWidth(hud, model.primaryShort?.[i] ?? '', labelPx * 0.8)) + pad * 2;
+}
+
+/** M14 (E): as medidas da vista para o seletor (um rascunho: sem alocar por quadro). */
+const pickerStyle: PickerStyle = {
+  font: null,
+  labelPx: 0,
+  minTextPx: 0,
+  pad: 0,
+  gap: 0,
+  s: 1,
+  glyph: (out, x, y, size, active, a) => drawFaceGlyph(out, x, y, size, active, a),
+};
 
 /** R37: rascunho da vista sem a coluna dos botões de toque (o anel da loja no toque; sem alocar por quadro). */
 const freeView: { -readonly [K in keyof HudViewport]: HudViewport[K] } = {
@@ -2487,6 +2640,8 @@ function drawPrimaryRing(
   gap: number,
   s: number,
   title: string = tx.choose,
+  /** M14 (E): o anel do seletor por classe (as diagonais numa fileira só delas). */
+  open = false,
 ): number {
   const n = Math.min(count, model.primaryNames.length, MAX_PRIMARY_OPTIONS);
   const capL = capHeightPx(hud, labelPx);
@@ -2502,7 +2657,8 @@ function drawPrimaryRing(
   for (let i = 0; i < n; i++) {
     const a = wide ? ringAngle[i]! : (i / n) * Math.PI * 2;
     const ix = cx + Math.sin(a) * rx;
-    const iy = cy - Math.cos(a) * r;
+    const iy =
+      cy - (open && n === 8 && i % 2 === 1 ? Math.sign(Math.cos(a)) * ringDiagonalY(r, h, gap) : Math.cos(a) * r);
     const name = model.primaryNames[i]!;
     // M13 (Q1b, revisão): no anel, a linha curta (só o tipo) quando há.
     const cat = model.primaryShort?.[i] ?? model.primaryCategories[i] ?? '';

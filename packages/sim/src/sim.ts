@@ -122,7 +122,7 @@ import {
   type SimOwnerConfig,
 } from './systems/owner.ts';
 import { meleeSystem } from './systems/melee.ts';
-import { chooseWeapon } from './systems/loadout.ts';
+import { chooseWeapon, startSideChoices } from './systems/loadout.ts';
 import { trainingWeapon } from './systems/training.ts';
 import { projectileSystem } from './systems/projectiles.ts';
 import { movementSystem, moveOne } from './systems/movement.ts';
@@ -225,6 +225,12 @@ export interface SimConfig {
    * fuzil. Depois do 1º spawn a escolha vem de `InputFrame.primary` e vale no próximo spawn.
    */
   readonly primaries?: ReadonlyArray<number>;
+  /**
+   * M14 (E): a secundária e o corpo a corpo de cada controlador no 1º spawn (como `primaries`). Ausente, ou um código de
+   * outro slot = sem escolha: a pistola e a faca de sempre. Valem as mesmas regras da escolha na partida (`sideWeapon`).
+   */
+  readonly secondaries?: ReadonlyArray<number>;
+  readonly melees?: ReadonlyArray<number>;
   /**
    * M2 (fase 2a): contagem antes da partida, em segundos (padrão 0: começa jogando). Na contagem (fase `warmup`) dá
    * para olhar em volta, mas a sim ignora o resto da entrada e o relógio não corre. O `game` passa
@@ -870,6 +876,7 @@ export function createSim(config: SimConfig): Sim {
     assert(id !== NULL_ENTITY, 'sim: sem slot de entidade');
     s.controllerEntity[slot.controller] = id;
     s.primaryChoice[id & 0xffff] = config.primaries?.[slot.controller] ?? DEFAULT_PRIMARY;
+    startSideChoices(ctx, id & 0xffff, config.secondaries?.[slot.controller], config.melees?.[slot.controller]);
     // M3 (fase 2b): os pontos do começo no Bobo Zombies (M6, fase 6b: o soldado da horda não tem).
     const horde = zombieArmed && slot.bot !== null && slot.team === 1;
     if (zombiesMode && !horde) s.points[id & 0xffff] = ZOMBIE_POINTS.start;
@@ -902,6 +909,7 @@ export function createSim(config: SimConfig): Sim {
     const e = id & 0xffff;
     s.controllerEntity[slot.controller] = id;
     s.primaryChoice[e] = config.primaries?.[slot.controller] ?? DEFAULT_PRIMARY;
+    startSideChoices(ctx, e, config.secondaries?.[slot.controller], config.melees?.[slot.controller]);
     slotRules(e, slot.bot, slot.team);
     const sp = map.spawns[0]!;
     s.position[e * 3] = sp.x;

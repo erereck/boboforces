@@ -6922,3 +6922,14 @@ Plano em `docs/PLANO_M14.md` (#91): 16 armas novas (códigos 32 a 47) e o Gun Ga
 - **Os bots** seguram a carga até ter alvo na mira e mantêm o giro com inimigo visto há pouco (`ai/src/weapon-acts.ts`): a Kettle foi de 44 tiros fracos em 47 para nenhum, o Blender de 14 para 37 abates.
 - **Goldens:** nenhum antigo mudou fora o do Gun Game (`c425a697`). Os das 16 armas estão em `weapon-golden.test.ts`, com um caso de recuo, corrida, recarga e troca para as três de gatilho novo.
 - **Revisão (Opus, em duas metades):** 3 altas (os telhados, a rajada guardada que atirava sozinha depois de correr, o bot soltando a chaleira sem carga), 7 médias e 16 baixas, corrigidas antes.
+
+### 26.7 A escolha de armas (23/12/2026)
+
+- **As classes** (`game/src/weapon-classes.ts`): 8, com até 4 armas cada; a granada só entra na página das armas e no Arsenal.
+- **O seletor da morte** em dois passos (classe → arma): a lógica em `scene/weapon-picker.ts`, a cola em `scene/picker-scene.ts`, o desenho em `ui/src/screens/weapon-picker.ts` (em volta do anel, ou empilhado sem espaço: celular, 3 e 4 vistas). O `match.ts` só chama. A classe em foco vale na hora e só vai para a memória depois de 0,5 s. Zombies, BoboStrike e os dois Royales não têm seletor nem memória (o teste percorre a lista de modos do `format`); com uma arma só, também não.
+- **A memória** (`loadout@1`, chave `loadout`, P1 a P4): a última escolha por slot e por classe, as usadas há pouco e as já experimentadas. Fora do backup; guarda os ids que não conhece e nunca regrava um documento de versão maior.
+- **A 1ª vida:** offline, a primária, a secundária e o corpo a corpo guardados valem já no 1º nascer (`SimConfig.primaries`, `secondaries?`, `melees?`; sem eles, nada muda). No online valem do 2º em diante.
+- **A página das armas** (`weapons-page.ts` sobre `weaponGridScreen`): Personalizada, time do Sandbox e Laboratório. A receita só muda se o conjunto mudar.
+- **O Arsenal** (`arsenal.ts`): as 30 armas girando na cena do Ringue à noite, sem shader novo, no pedaço `editors` (a cena o recebe por `SceneRequest.arsenal`). O Testar abre o Treino com a arma na mão e volta para ela.
+- **A tabela `strings-editors.pt-BR.ts`** é nova: os textos que só as telas dos editores mostram (617) saíram da primeira partida (~9,5 KB). O que a partida mostra fica em `strings-extra`, mesmo que um editor também mostre; o que o menu mostra antes de baixar qualquer coisa, em `strings.pt-BR.ts`. Cada chave numa tabela só, e o `size-check` reprova a partida que citar um texto dos editores.
+- **Revisão (Opus):** 1 alta (o seletor abria no Royale, porque o código comparava com um nome de modo que não existe), 2 médias e 7 baixas, corrigidas antes.

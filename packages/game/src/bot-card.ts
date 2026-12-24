@@ -54,6 +54,9 @@ export function rulesText(r: BotRules): string {
   return ruleTags(r).join(t('rule.separator'));
 }
 
+/** Até quantas armas a regra diz pelo nome. */
+const CARD_WEAPONS = 3;
+
 /** As regras ativas, uma por item. */
 export function ruleTags(r: BotRules): string[] {
   const tags: string[] = [];
@@ -61,13 +64,16 @@ export function ruleTags(r: BotRules): string[] {
   if (r.damageMult !== 1) tags.push(t('rule.damage', { n: r.damageMult }));
   if (r.speed !== 1) tags.push(t('rule.speed', { n: r.speed }));
   if (r.weapons.length > 0) {
-    // "só escopeta", mas "só SMG" (e "só SMG rápida").
-    const list = r.weapons.map((id) =>
-      weaponLabel(id)
-        .split(' ')
-        .map((w) => (w === w.toUpperCase() ? w : w.toLowerCase()))
-        .join(' '),
-    );
+    // "só escopeta", mas "só SMG" (e "só SMG rápida"). M14: da página de armas, a lista pode ter 29: aí, quantas.
+    const list =
+      r.weapons.length > CARD_WEAPONS
+        ? [t('rule.weaponCount', { n: r.weapons.length })]
+        : r.weapons.map((id) =>
+            weaponLabel(id)
+              .split(' ')
+              .map((w) => (w === w.toUpperCase() ? w : w.toLowerCase()))
+              .join(' '),
+          );
     tags.push(t('rule.only', { list: list.join(t('rule.listSeparator')) }));
   }
   if (r.ammo === 'infiniteClip') tags.push(t('rule.infiniteClip'));

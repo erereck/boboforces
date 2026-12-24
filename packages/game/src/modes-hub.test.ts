@@ -16,6 +16,7 @@ import {
   parseFontPack,
   registerStrings,
   resetDrawList,
+  STRINGS_EDITORS_PT_BR,
   STRINGS_EXTRA_PT_BR,
   STRINGS_ONLINE_PT_BR,
   type LayoutResult,
@@ -31,6 +32,7 @@ import { quickToPreset } from './quick-match.ts';
 import { trainingPreset } from './training.ts';
 
 registerStrings(STRINGS_EXTRA_PT_BR);
+registerStrings(STRINGS_EDITORS_PT_BR);
 
 const platformOf = (family: PlatformFamily, touch = false): Platform =>
   ({
@@ -639,7 +641,7 @@ describe('M13 (C): o hub e o briefing cabem nos alvos (atlas real)', { timeout: 
       step(flow, '', ui, 'gamepad');
       for (const section of flow.sections) {
         for (const e of section.entries) {
-          if (e.kind === 'custom' || e.kind === 'surprise') continue;
+          if (e.kind !== 'mode' && e.kind !== 'recipe') continue;
           flow.act(`hub:${e.id}`);
           // O pior valor de cada linha: andar pelas linhas até a ponta mais comprida não muda o layout.
           step(flow, '', ui, 'gamepad');

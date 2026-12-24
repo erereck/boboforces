@@ -17,6 +17,7 @@ import {
   type OwnerEvent,
   type OwnerFail,
   type SimView,
+  weaponDef,
 } from '@boboforces/sim';
 import {
   COLORS,
@@ -37,6 +38,7 @@ import {
 import { BLOCK_FLAG, createRayHit, raycastGrid } from '@boboforces/world';
 import { rollBotName } from '../bot-names.ts';
 import { teamName } from '../team-names.ts';
+import { classOf, WEAPON_CLASSES } from '../weapon-classes.ts';
 import { aquariumSpeedText } from './aquarium.ts';
 import { projectToView, type ProjectCamera, type ProjectRect } from './markers.ts';
 import { crosshairTarget } from './third-person.ts';
@@ -82,6 +84,8 @@ export const OWNER_ACTION = {
   spawn: 'own.spawn',
   freeze: 'own.freeze',
   team: 'own.team',
+  /** M14 (E): a classe da arma (←/→ troca; confirmar arma o "dar arma", como a linha de baixo). */
+  weaponClass: 'own.class',
   weapon: 'own.weapon',
   remove: 'own.remove',
   mods: 'own.mods',
@@ -146,10 +150,10 @@ export const OWNER_UI = {
   noticeFadeS: 0.5,
   /**
    * As medidas das páginas (px de referência). Sem rolagem (o toque não rola uma lista): no celular os alvos de toque
-   * crescem, então cada página tem no máximo 5 linhas de botões, e o Voltar fica no canto de cima (compacto).
+   * crescem, então cada página tem no máximo 6 linhas de botões, e o Voltar fica no canto de cima (compacto).
    * A área do valor dos times cabe o nome mais largo que o Sandbox aceita (15 "M", como o `CUSTOM_NAME_VALUE_WIDTH`).
    */
-  pageWidth: 900,
+  pageWidth: 852,
   rowGap: 12,
   valueWidth: 280,
   teamValueWidth: 420,
@@ -163,6 +167,8 @@ export interface OwnerPageState {
   /** Os valores das linhas de opção: o time do "criar bot", o do "trocar de time" e a arma. */
   readonly spawnTeam: string;
   readonly team: string;
+  /** M14 (E): a classe da arma ("Fuzis"). */
+  readonly weaponClass: string;
   readonly weapon: string;
   /** A câmera lenta ("0,5×"), ou `null` sem ela (online, Aquário assistindo, que tem a velocidade dele). */
   readonly slow: string | null;
@@ -230,13 +236,15 @@ function ownerPage(
         ...ownerButton('own-back', { key: 'menu.back' }, OWNER_ACTION.back, focus, { compact: true }),
         anchor: 'topLeft',
       },
+      // M14 (E): a reserva no outro canto: a linha da classe da arma tomou a altura dela no celular.
+      ...(sub !== null ? [{ ...caption('sub', sub, COLORS.textoBaixo), anchor: 'topRight' }] : []),
       {
         kind: 'column',
         id: 'main',
         anchor: 'center',
         align: 'stretch',
         width,
-        gap: 10,
+        gap: 7,
         children: [
           {
             kind: 'text',
@@ -246,7 +254,6 @@ function ownerPage(
             color: COLORS.texto,
             textAlign: 'center',
           },
-          ...(sub !== null ? [caption('sub', sub, COLORS.textoBaixo)] : []),
           { kind: 'box', height: 4 },
           ...rows,
           { kind: 'box', height: 2 },
@@ -258,7 +265,7 @@ function ownerPage(
 }
 
 /**
- * A página das ferramentas: as 3 linhas de opção (criar bot e trocar de time com o time, dar arma com a arma;
+ * A página das ferramentas: as 4 linhas de opção (criar bot e trocar de time com o time, dar arma com a classe e a arma;
  * esquerda e direita trocam o valor, confirmar arma), Congelar e Tirar lado a lado, e Modificadores com a Câmera lenta
  * (cada aperto passa para a próxima velocidade, como a do Aquário).
  */
@@ -273,6 +280,7 @@ export function ownerToolsScreen(s: OwnerPageState): UiNode {
     [
       ownerButton('own-spawn', { key: 'owner.spawn' }, OWNER_ACTION.spawn, f, team(s.spawnTeam)),
       ownerButton('own-team', { key: 'owner.team' }, OWNER_ACTION.team, f, team(s.team)),
+      ownerButton('own-class', { key: 'owner.weaponClass' }, OWNER_ACTION.weaponClass, f, team(s.weaponClass)),
       ownerButton('own-weapon', { key: 'owner.weapon' }, OWNER_ACTION.weapon, f, {
         value: { literal: s.weapon },
         valueWidth: U.valueWidth,
@@ -327,6 +335,7 @@ export function ownerHelp(focusedId: string | null): string {
       return t('owner.help.freeze');
     case 'own-team':
       return t('owner.help.team');
+    case 'own-class':
     case 'own-weapon':
       return t('owner.help.weapon');
     case 'own-remove':
@@ -748,7 +757,7 @@ export interface OwnerToolsConfig {
   readonly view: () => SimView;
   /** O nome de um bobo (índice) para o aviso. */
   readonly nameOf: (v: SimView, i: number) => string;
-  /** As primárias do "dar arma" (códigos, na ordem do radial) e o nome de cada código. */
+  /** As primárias do "dar arma" (códigos, na ordem do seletor) e o nome de cada código. */
   readonly primaries: readonly number[];
   readonly weaponNames: readonly string[];
   /** A câmera lenta vale (offline, fora do Aquário assistindo). */
@@ -839,6 +848,12 @@ export function createOwnerTools(cfg: OwnerToolsConfig): OwnerTools {
   let spawnTeam = 0;
   let toTeam = Math.min(1, teams - 1);
   let weapon = 0;
+  /** M14 (E): a classe de cada arma, as classes na ordem e a última escolhida de cada uma. */
+  const primaryClass = cfg.primaries.map((c) => classOf(weaponDef(c)?.id ?? '') ?? 'rifles');
+  const classes = WEAPON_CLASSES.filter((c) => primaryClass.includes(c));
+  const classWeapon: number[] = [];
+  const classIndex = (): number => classes.indexOf(primaryClass[weapon]!);
+  const ofClass = (c: number): number[] => cfg.primaries.map((_, i) => i).filter((i) => primaryClass[i] === classes[c]);
   let slowIndex = 0;
   /** O último item usado na página (o foco volta para ele). */
   let lastTool = 'own-spawn';
@@ -985,6 +1000,7 @@ export function createOwnerTools(cfg: OwnerToolsConfig): OwnerTools {
       return ownerToolsScreen({
         spawnTeam: teamNames[spawnTeam]!,
         team: teamNames[toTeam]!,
+        weaponClass: t(`weapon.class.${classes[classIndex()]!}` as StringKey),
         weapon: cfg.weaponNames[cfg.primaries[weapon]!] ?? '',
         slow: cfg.slowAllowed ? aquariumSpeedText(OWNER_SLOW_SPEEDS[slowIndex]!) : null,
         reserve: ownerDormantCount(cfg.view()),
@@ -1030,12 +1046,21 @@ export function createOwnerTools(cfg: OwnerToolsConfig): OwnerTools {
           toTeam = cycle(toTeam, teams, d);
           lastTool = 'own-team';
         } else if (a === OWNER_ACTION.weapon) {
-          weapon = cycle(weapon, cfg.primaries.length, d);
+          // M14 (E): anda dentro da classe; a linha de cima troca a classe (com a última escolhida nela).
+          const own = ofClass(classIndex());
+          weapon = own[cycle(own.indexOf(weapon), own.length, d)]!;
           lastTool = 'own-weapon';
+        } else if (a === OWNER_ACTION.weaponClass) {
+          classWeapon[classIndex()] = weapon;
+          const c = cycle(classIndex(), classes.length, d);
+          weapon = classWeapon[c] ?? ofClass(c)[0]!;
+          lastTool = 'own-class';
         }
         return 'rebuild';
       }
-      const tool = (TOOL_ACTIONS as readonly string[]).indexOf(a);
+      const tool = (TOOL_ACTIONS as readonly string[]).indexOf(
+        a === OWNER_ACTION.weaponClass ? OWNER_ACTION.weapon : a,
+      );
       if (tool < 0) return 'none';
       arm(tool);
       return 'resume';

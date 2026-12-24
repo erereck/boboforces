@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WEAPON_CODE, weaponCodeOf, weaponDef } from '@boboforces/sim';
 import {
   layoutTree,
   MIN_TEXT,
@@ -14,8 +15,9 @@ import {
 } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { pauseScreen } from '../pause.ts';
+import { CLASS_WEAPONS } from '../weapon-classes.ts';
 import { TRAINING_WEAPON_CORNER, trainingPauseItems } from './mode-brief.ts';
-import { trainingWeaponScreen } from './training-weapon.ts';
+import { trainingWeaponPage } from './training-weapon.ts';
 
 /**
  * M13 (Q1b, revisão): a pausa do Treino com o "Trocar arma" no canto e a página das armas, com as fontes de verdade:
@@ -36,34 +38,25 @@ const FONTS = parseFontPack(JSON.parse(new TextDecoder().decode(readRuntimeAsset
 const TARGETS = [
   { name: 'web 1280×720', w: 1280, h: 720, minTextPx: MIN_TEXT.phone, minTarget: 0 },
   { name: 'celular 844×390', w: 844 * 2, h: 390 * 2, minTextPx: MIN_TEXT.phone * 2, minTarget: MIN_TOUCH_TARGET * 2 },
+  { name: 'celular 667×375', w: 667 * 2, h: 375 * 2, minTextPx: MIN_TEXT.phone * 2, minTarget: MIN_TOUCH_TARGET * 2 },
+  { name: 'web 640×360', w: 640, h: 360, minTextPx: MIN_TEXT.phone, minTarget: 0 },
   { name: 'web 4:3 1024×768', w: 1024, h: 768, minTextPx: MIN_TEXT.phone, minTarget: 0 },
   { name: 'Switch 1280×720', w: 1280, h: 720, minTextPx: MIN_TEXT.tv, minTarget: 0 },
 ] as const;
 
-const NAMES = [
-  'Rattler',
-  'Pinpoint',
-  'Buzzer',
-  'Door Knocker',
-  'Leafblower',
-  'Peekaboo',
-  'Twang',
-  'Kaboomer',
-  'Bloop',
-  'Lawnmower',
-];
-const CAPTIONS = [
-  'Fuzil · 30/90',
-  'DMR · 10/30',
-  'SMG · 30/90',
-  'Escopeta · 6/18',
-  'Escopeta automática · 8/24',
-  'Sniper · 5/15',
-  'Besta · 1/12',
-  'Lança-foguetes · 1/3',
-  'Lança-granadas · 6/12',
-  'Metralhadora · 100/300',
-];
+const CODES = Object.values(CLASS_WEAPONS)
+  .flat()
+  .map((id) => weaponCodeOf(id));
+const page = (focus: string | null): UiNode =>
+  trainingWeaponPage({
+    codes: CODES,
+    nameOf: (c) => t(`weapon.${weaponDef(c)!.id}` as StringKey),
+    captionOf: () => 'Metralhadora giratória · 100/300',
+    held: WEAPON_CODE.rifle,
+    lastOf: () => -1,
+    focus,
+  });
+const W = (id: string): string => `weapon:${weaponCodeOf(id)}`;
 
 const roots: [string, UiNode, [string, 'up' | 'down' | 'left' | 'right', string][]][] = [
   [
@@ -84,16 +77,19 @@ const roots: [string, UiNode, [string, 'up' | 'down' | 'left' | 'right', string]
   ],
   [
     'Trocar arma',
-    trainingWeaponScreen.build({ names: NAMES, captions: CAPTIONS, current: 0 }),
+    page(null),
     [
-      ['weapon-0', 'right', 'weapon-1'],
-      ['weapon-1', 'left', 'weapon-0'],
-      ['weapon-0', 'down', 'weapon-2'],
-      ['weapon-6', 'down', 'weapon-8'],
-      ['weapon-8', 'down', 'back'],
-      ['weapon-8', 'right', 'weapon-9'],
+      ['class:rifles', 'right', W('rifle')],
+      [W('rifle'), 'left', 'class:rifles'],
+      [W('rifle'), 'down', W('rifle.burst')],
+      ['class:rifles', 'down', 'class:smgs'],
+      [W('rifle.ricochet'), 'down', 'back'],
+      ['back', 'up', W('rifle.ricochet')],
     ],
   ],
+  ...(['class:smgs', 'class:shotguns', 'class:heavy', 'class:explosives', 'class:melee'] as const).map(
+    (f): (typeof roots)[number] => [`Trocar arma ${f}`, page(f), []],
+  ),
 ];
 
 describe('a pausa do Treino e a página das armas (M13, Q1b, revisão)', () => {
@@ -112,6 +108,8 @@ describe('a pausa do Treino e a página das armas (M13, Q1b, revisão)', () => {
           const r = layout.rects.get(node)!;
           const text = layout.texts.get(node)!;
           const at = `${tg.name} ${name}: ${node.id}`;
+          // As classes rolam quando não cabem (a janela da coluna é conferida pela caixa dela).
+          if (node.id?.startsWith('class:') === true) continue;
           drawn.push({ id: node.id ?? '', r });
           expect(r.h, at).toBeGreaterThanOrEqual(tg.minTarget);
           expect(r.x, at).toBeGreaterThanOrEqual(c.x - 0.5);

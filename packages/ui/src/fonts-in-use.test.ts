@@ -12,6 +12,7 @@ import { couchScreen } from './screens/couch.ts';
 import { buildTabbed, type TabbedRow } from './screens/tabbed.ts';
 import { testListScreen, titleScreen, type TitleExtraItem } from './screens/title.ts';
 import { STRINGS_PT_BR, type StringKey } from './strings.pt-BR.ts';
+import { STRINGS_EDITORS_PT_BR } from './strings-editors.pt-BR.ts';
 import { STRINGS_EXTRA_PT_BR } from './strings-extra.pt-BR.ts';
 import { STRINGS_ONLINE_PT_BR } from './strings-online.pt-BR.ts';
 import { STRINGS_SWITCH_BUTTONS_PT_BR, STRINGS_SWITCH_PT_BR } from './strings-switch.pt-BR.ts';
@@ -90,6 +91,8 @@ describe('atlas em uso: fontes, licença e métricas', () => {
     for (const raw of [
       ...Object.values(STRINGS_PT_BR),
       ...Object.values(STRINGS_EXTRA_PT_BR),
+      // M14 (E): e a das telas de edição.
+      ...Object.values(STRINGS_EDITORS_PT_BR),
       ...Object.values(STRINGS_ONLINE_PT_BR),
       // M9 (fase 0): e a do Switch.
       ...Object.values(STRINGS_SWITCH_PT_BR),
@@ -211,8 +214,13 @@ const SETTINGS_TABS_FIXTURE = [
   'settings.tab.data',
   'settings.tab.about',
 ] as const;
-/** M9 (fase 0): as chaves da tabela do menu e da extra (os Ajustes e os nomes dos botões moram na extra). */
-const MENU_AND_EXTRA_KEYS = [...Object.keys(STRINGS_PT_BR), ...Object.keys(STRINGS_EXTRA_PT_BR)] as StringKey[];
+/**
+ * M9 (fase 0): as chaves da tabela do menu e da extra (os Ajustes e os nomes dos botões moram na extra); M14 (E): e as
+ * das telas de edição.
+ */
+const MENU_AND_EXTRA_KEYS = [STRINGS_PT_BR, STRINGS_EXTRA_PT_BR, STRINGS_EDITORS_PT_BR].flatMap((table) =>
+  Object.keys(table),
+) as StringKey[];
 /** Refino R3c: a frase de ajuda mais longa (embaixo das linhas). */
 function longestHelp(): string {
   return MENU_AND_EXTRA_KEYS.filter((k) => k.startsWith('settings.help.'))
@@ -976,7 +984,7 @@ describe('estouro de texto com o atlas real', () => {
   });
 
   it('M8 (fase 5, revisão): a frase de ajuda mais longa da Partida personalizada cabe na largura das linhas', () => {
-    const longest = (Object.keys(STRINGS_EXTRA_PT_BR) as StringKey[])
+    const longest = (Object.keys(STRINGS_EDITORS_PT_BR) as StringKey[])
       // M13 (Q3a): e a do Laboratório (a mesma linha embaixo das linhas).
       .filter((k) => k.startsWith('custom.help.') || k.startsWith('lab.help.'))
       .map((k) => t(k))

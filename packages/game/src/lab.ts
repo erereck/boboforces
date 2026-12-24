@@ -16,7 +16,7 @@ import {
 } from '@boboforces/format';
 import { t, type StringKey, type TabbedRow } from '@boboforces/ui';
 import { botDisplayName, botLevelOf } from './bot-card.ts';
-import { ALLOWED_CHOICES, ALLOWED_KEYS } from './custom-match.ts';
+import { allowedText, stepAllowed } from './allowed-weapons.ts';
 import { cleanTypedName } from './names.ts';
 
 /**
@@ -312,11 +312,9 @@ const PERSONA_ROWS: readonly LabRow[] = [
   ),
 ];
 
-function allowedIndex(d: BotDocument): number {
-  const i = ALLOWED_CHOICES.findIndex(
-    (c) => c.length === d.rules.weapons.length && c.every((w, k) => w === d.rules.weapons[k]),
-  );
-  return i < 0 ? 0 : i;
+/** M14 (E): as armas do bot (vazia = todas); a página das armas também grava por aqui. */
+export function withLabWeapons(d: BotDocument, weapons: readonly string[]): BotDocument {
+  return withRules(d, { weapons });
 }
 
 const RULE_ROWS: readonly LabRow[] = [
@@ -353,12 +351,9 @@ const RULE_ROWS: readonly LabRow[] = [
   {
     id: 'weapons',
     labelKey: 'lab.row.weapons',
-    value: (d) => t(ALLOWED_KEYS[allowedIndex(d)]!),
-    step: (d, delta) => {
-      const n = ALLOWED_CHOICES.length;
-      const i = (((allowedIndex(d) + delta) % n) + n) % n;
-      return withRules(d, { weapons: ALLOWED_CHOICES[i]! });
-    },
+    value: (d) => allowedText(d.rules.weapons),
+    // M14 (E): as setas passam pelas opções prontas; confirmar abre a página das 30 (o fluxo).
+    step: (d, delta) => withLabWeapons(d, stepAllowed(d.rules.weapons, delta)),
   },
   toggle(
     'headImmune',

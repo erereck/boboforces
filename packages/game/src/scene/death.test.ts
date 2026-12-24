@@ -47,7 +47,6 @@ import {
   SLOT_ORDER,
   respawnPrimary,
   slotChoices,
-  primaryChoices,
   radialIndex,
   ringPick,
   RADIAL,
@@ -363,7 +362,7 @@ describe('regras ativas à vista (GDD §6.5)', () => {
   });
 });
 
-describe('M9 (fase 3b): as opções do radial pelo time', () => {
+describe('M9 (fase 3b): as armas que o time pode escolher', () => {
   const base: MatchRecipe = {
     format: MATCH_RECIPE_FORMAT,
     mode: 'sandbox',
@@ -371,20 +370,21 @@ describe('M9 (fase 3b): as opções do radial pelo time', () => {
     seed: 1,
     teams: [{ humans: 1, bots: [], weapons: ['rifle', 'pistol'] }, { bots: [], weapons: ['rocket'] }, { bots: [] }],
   };
-  const codes = (list: number[]): number[] => list.map((i) => PRIMARY_ORDER[i]!);
+  const primaries = (r: MatchRecipe, team: number): number[] => slotChoices(r, team, WEAPON_SLOT.primary);
+  const all = SLOT_ORDER[WEAPON_SLOT.primary]!;
 
   it('no Sandbox, só as primárias do time; sem lista, todas; fora do Sandbox, a lista do time não vale', () => {
-    expect(codes(primaryChoices(base, 0))).toEqual([WEAPON_CODE.rifle]);
-    expect(codes(primaryChoices(base, 1))).toEqual([WEAPON_CODE.rocket]);
-    expect(primaryChoices(base, 2)).toHaveLength(PRIMARY_ORDER.length);
-    expect(primaryChoices({ ...base, mode: 'warfare.tdm' }, 0)).toHaveLength(PRIMARY_ORDER.length);
+    expect(primaries(base, 0)).toEqual([WEAPON_CODE.rifle]);
+    expect(primaries(base, 1)).toEqual([WEAPON_CODE.rocket]);
+    expect(primaries(base, 2)).toEqual(all);
+    expect(primaries({ ...base, mode: 'warfare.tdm' }, 0)).toEqual(all);
   });
 
   it('cruza com o weapons.allowed da partida (sem nada em comum, fica o da partida)', () => {
     const r: MatchRecipe = { ...base, weapons: { allowed: ['smg', 'shotgun', 'rifle'] } };
-    expect(codes(primaryChoices(r, 0))).toEqual([WEAPON_CODE.rifle]);
-    expect(codes(primaryChoices(r, 1))).toEqual([WEAPON_CODE.rifle, WEAPON_CODE.smg, WEAPON_CODE.shotgun]);
-    expect(codes(primaryChoices(r, 2))).toEqual([WEAPON_CODE.rifle, WEAPON_CODE.smg, WEAPON_CODE.shotgun]);
+    expect(primaries(r, 0)).toEqual([WEAPON_CODE.rifle]);
+    expect(primaries(r, 1)).toEqual([WEAPON_CODE.rifle, WEAPON_CODE.smg, WEAPON_CODE.shotgun]);
+    expect(primaries(r, 2)).toEqual([WEAPON_CODE.rifle, WEAPON_CODE.smg, WEAPON_CODE.shotgun]);
   });
 });
 
@@ -396,8 +396,6 @@ describe('M10 (fases 6 e 7): as primárias novas no radial', () => {
     seed: 1,
     teams: [{ humans: 1, bots: [] }, { bots: [] }],
   };
-  const codes = (list: number[]): number[] => list.map((i) => PRIMARY_ORDER[i]!);
-
   it('o DMR, a escopeta automática, a besta e o lança-granadas entram ao lado da parecida; o weapons.allowed vale', () => {
     expect(PRIMARY_ORDER).toEqual([
       WEAPON_CODE.rifle,
@@ -412,7 +410,7 @@ describe('M10 (fases 6 e 7): as primárias novas no radial', () => {
       WEAPON_CODE.lmg,
     ]);
     const r: MatchRecipe = { ...tdm, weapons: { allowed: ['sniper.crossbow', 'rifle.dmr', 'pistol.revolver'] } };
-    expect(codes(primaryChoices(r, 0))).toEqual([WEAPON_CODE.dmr, WEAPON_CODE.crossbow]);
+    expect(slotChoices(r, 0, WEAPON_SLOT.primary)).toEqual([WEAPON_CODE.dmr, WEAPON_CODE.crossbow]);
   });
 
   it('M14: o SLOT_ORDER tem o arsenal inteiro, cada arma no slot dela, e o slotChoices segue as armas permitidas', () => {

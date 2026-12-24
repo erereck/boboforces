@@ -13,6 +13,7 @@ import {
   customRows,
   customSide,
   customTabs,
+  recipeKey,
   recipeLevels,
   stepCustom,
   versusRecipe,
@@ -21,7 +22,9 @@ import {
 } from './custom-match.ts';
 import type { UiFrame } from './menu.ts';
 import { createCustomDraft } from './menu-memory.ts';
+import { NEW_WEAPONS } from './weapon-classes.ts';
 import { createSaveStore, libraryCapsFor } from './save-store.ts';
+import { WEAPONS_PAGE_ACTION } from './weapons-page.ts';
 
 /** M13 (Q3a): a Personalizada no pedaço dos editores (o nível, a ficha, os modos, o padrão, o corte e o rascunho). */
 
@@ -102,6 +105,55 @@ describe('M13 (Q3a): a linha do nível e os bots de nível pelo nome do nível',
     ).toBe('De boa');
     expect(stepCustom('bots', jorge, 'bot1', -1, PC).teams[1]!.bots[0]!.ref).toBe(builtinBotRef('tryhard'));
     expect(recipeLevels(stepCustom('bots', DEBUT_PRESET, 'bot1', 1, PC))).toEqual(['chill', 'normal']);
+  });
+});
+
+describe('M14 (E): a página das armas na Personalizada', () => {
+  it('confirmar a linha abre a página; as setas andam pelas prontas; a lista vai para a receita ao fechar', () => {
+    const { flow } = setup();
+    flow.open({ recipe: DEBUT_PRESET });
+    flow.act(TABBED_TAB_PREFIX + '2');
+    const list = (): readonly string[] => flow.recipe.weapons?.allowed ?? [];
+    flow.act(row('allowed'), 1);
+    expect(list()).toEqual(NEW_WEAPONS);
+    flow.act(row('allowed'), -1);
+    expect(list()).toEqual([]);
+    flow.act(row('allowed'), 0);
+    // Aberta, as ações são da página; a receita só muda ao fechar.
+    flow.act('tool:' + WEAPONS_PAGE_ACTION.none);
+    flow.act('weapon:rifle.ricochet');
+    flow.act('weapon:knife');
+    expect(list()).toEqual([]);
+    flow.act(WEAPONS_PAGE_ACTION.done);
+    expect(list()).toEqual(['rifle.ricochet', 'knife']);
+    const text = customRows('weapons', flow.recipe)
+      .find((x) => x.id === 'allowed')!
+      .value(flow.recipe);
+    expect(text).toBe('2 de 30');
+    // Nenhuma arma de mão: fica como estava.
+    flow.act(row('allowed'), 0);
+    flow.act('tool:' + WEAPONS_PAGE_ACTION.none);
+    flow.act(WEAPONS_PAGE_ACTION.done);
+    expect(list()).toEqual(['rifle.ricochet', 'knife']);
+  });
+
+  it('abrir e fechar sem mexer deixa a receita igual (o `recipeKey` e o código não mudam); a ordem não conta', () => {
+    const { flow } = setup();
+    const visit = (recipe: MatchRecipe, ...actions: string[]): MatchRecipe => {
+      flow.open({ recipe });
+      flow.act(TABBED_TAB_PREFIX + '2');
+      const before = flow.recipe;
+      flow.act(row('allowed'), 0);
+      for (const a of actions) flow.act(a);
+      flow.act(WEAPONS_PAGE_ACTION.done);
+      expect(recipeKey(flow.recipe), actions.join()).toBe(recipeKey(before));
+      return flow.recipe;
+    };
+    expect(DEBUT_PRESET.weapons?.allowed).toBeUndefined();
+    expect(visit(DEBUT_PRESET).weapons?.allowed).toBeUndefined();
+    visit(DEBUT_PRESET, 'tool:' + WEAPONS_PAGE_ACTION.none, 'tool:' + WEAPONS_PAGE_ACTION.all);
+    const some = { ...DEBUT_PRESET, weapons: { allowed: ['knife', 'smg', 'rifle'] } };
+    expect(visit(some, 'weapon:smg', 'weapon:smg').weapons?.allowed).toEqual(['knife', 'smg', 'rifle']);
   });
 });
 

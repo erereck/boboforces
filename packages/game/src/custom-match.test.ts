@@ -51,7 +51,7 @@ describe('Partida personalizada', () => {
     r = stepCustom('players', r, 'hp', 1, PC);
     r = stepCustom('players', r, 'regen', 1, PC);
     // M10: "Só escopeta" é a 5ª escolha (o DMR entrou depois do fuzil).
-    r = stepCustom('weapons', r, 'allowed', 4, PC);
+    r = stepCustom('weapons', r, 'allowed', 5, PC);
     r = stepCustom('mods', r, 'oneShot', 0, PC);
     r = stepCustom('mods', r, 'friendly', 1, PC);
     r = stepCustom('mods', r, 'gravity', -1, PC);
@@ -458,9 +458,10 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     for (let i = 0; i < 12; i++) r = stepCustom('teams', r, 'teamHp0', 1, PC);
     expect(r.teams[0]!.hp).toBe(1000);
     // As armas: todas (sem o campo) ou uma primária só.
-    r = stepCustom('teams', r, 'teamArms1', 1, PC);
+    // M14 (E): "Só as novas" vem logo depois de "Todas".
+    r = stepCustom('teams', r, 'teamArms1', 2, PC);
     expect([r.teams[1]!.weapons, value('teams', r, 'teamArms1')]).toEqual([['rifle'], 'Só fuzil']);
-    expect(stepCustom('teams', r, 'teamArms1', -1, PC).teams[1]!.weapons).toBeUndefined();
+    expect(stepCustom('teams', r, 'teamArms1', -2, PC).teams[1]!.weapons).toBeUndefined();
     // Quantos: o seu time pode ficar só com você; os outros, com 1 no mínimo.
     for (let i = 0; i < 6; i++) r = stepCustom('teams', r, 'count0', -1, PC);
     for (let i = 0; i < 6; i++) r = stepCustom('teams', r, 'count2', -1, PC);
@@ -607,8 +608,8 @@ describe('M9 (fase 3): o Bobo Sandbox na Partida personalizada', () => {
     r = withTeamName(r, 0, 'Laranjada');
     r = withTeamName(r, 2, 'Os Verdes');
     r = stepCustom('teams', r, 'teamHp2', 1, PC);
-    // M10: "Só sniper" é a 7ª escolha (o DMR e a escopeta automática entraram antes).
-    r = stepCustom('teams', r, 'teamArms2', 6, PC);
+    // M10: "Só sniper" é a 7ª escolha depois de "Todas" (M14: com "Só as novas" na frente).
+    r = stepCustom('teams', r, 'teamArms2', 7, PC);
     r = stepCustom('match', r, 'objective', 0, PC);
     const saved = { ...r, name: 'Cenário 4×4×4', seed: 0 };
     const checked = validateMatchRecipe(JSON.parse(JSON.stringify(saved)) as unknown, LIMITS);

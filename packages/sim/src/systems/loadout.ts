@@ -22,6 +22,17 @@ export function chooseWeapon(ctx: SimContext, e: number, code: number): void {
   }
 }
 
+/** M14 (E): a secundária e o corpo a corpo do 1º spawn (`SimConfig.secondaries` e `melees`); um código de outro slot não vale. */
+export function startSideChoices(
+  ctx: SimContext,
+  e: number,
+  secondary: number | undefined,
+  melee: number | undefined,
+): void {
+  if (secondary !== undefined && weaponSlotOf(secondary) === WEAPON_SLOT.secondary) chooseWeapon(ctx, e, secondary);
+  if (melee !== undefined && weaponSlotOf(melee) === WEAPON_SLOT.melee) chooseWeapon(ctx, e, melee);
+}
+
 /** A escolha guardada do slot (`NO_WEAPON_CHOICE` = nenhuma: vale a arma de sempre). */
 export function weaponChoice(ctx: SimContext, e: number, slot: number): number {
   const s = ctx.s;

@@ -25,9 +25,8 @@ import { BLOCK_FLAG, createRayHit, raycastGrid } from '@boboforces/world';
  */
 
 /**
- * Primárias do menu radial, na ordem do anel (a 1ª no alto, sentido horário). M10 (AK5): as 4 primárias novas entram
- * ao lado da parecida (o DMR depois do fuzil, a escopeta automática depois da pump, a besta depois da sniper, o
- * lança-granadas depois do lança-foguetes); com mais de 8, o anel é o largo da HUD (`PrimaryHit.wide`).
+ * As 10 primárias de antes do M14, na ordem do anel de um passo que o seletor por classe (`weapon-picker.ts`) trocou. Só
+ * a ordem de reserva do `respawnPrimary`: sem a de sempre, a 1ª liberada daqui.
  */
 export const PRIMARY_ORDER: readonly number[] = [
   WEAPON_CODE.rifle,
@@ -44,7 +43,7 @@ export const PRIMARY_ORDER: readonly number[] = [
 
 /**
  * M14 (A0): o arsenal inteiro por slot (índice = `WEAPON_SLOT`), na ordem de mostrar: cada arma nova ao lado da parecida.
- * É a lista do seletor por classe (frente E); o radial de um passo segue no `PRIMARY_ORDER`, que não caberia com 22.
+ * É a lista do seletor por classe (`weapon-classes.ts`, `weapon-picker.ts`).
  */
 export const SLOT_ORDER: readonly (readonly number[])[] = [
   [
@@ -76,28 +75,20 @@ export const SLOT_ORDER: readonly (readonly number[])[] = [
   [WEAPON_CODE.grenade],
 ];
 
-/** M14: os códigos do slot `slot` que o jogador do time `team` pode escolher, na ordem do `SLOT_ORDER`. */
+/**
+ * M14: os códigos do slot `slot` que o jogador do time `team` pode escolher, na ordem do `SLOT_ORDER`, pela mesma conta
+ * da sim: as armas do time (só no Sandbox) cruzadas com o `weapons.allowed` da partida (sem nada em comum, o da
+ * partida); sem lista, todas. Com uma opção só, o seletor não tem o que escolher.
+ */
 export function slotChoices(recipe: MatchRecipe, team: number, slot: number): number[] {
   const allowed = allowedCodes(recipe, team);
   return (SLOT_ORDER[slot] ?? []).filter((c) => allowed === null || allowed.has(c));
 }
 
 /**
- * M9 (fase 3b): as opções do radial que o jogador do time `team` pode pegar (índices em `PRIMARY_ORDER`), pela
- * mesma conta da sim: as armas do time (só no Sandbox) cruzadas com o `weapons.allowed` da partida (sem nada em
- * comum, o da partida); sem lista, todas. Com 0 ou 1 opção, o radial não tem o que escolher.
- */
-export function primaryChoices(recipe: MatchRecipe, team: number): number[] {
-  const allowed = allowedCodes(recipe, team);
-  const out: number[] = [];
-  for (let i = 0; i < PRIMARY_ORDER.length; i++) if (allowed === null || allowed.has(PRIMARY_ORDER[i]!)) out.push(i);
-  return out;
-}
-
-/**
  * M14: a primária com que o jogador renasce, das que o time pode pegar (`slotChoices`): a que ele pediu, seja qual for
- * (as novas não estão no `PRIMARY_ORDER` do radial); sem pedido (-1) ou com ela proibida, a de sempre; sem a de sempre,
- * a 1ª do radial e, na falta, a 1ª liberada. -1 = nenhuma.
+ * (as novas não estão no `PRIMARY_ORDER`); sem pedido (-1) ou com ela proibida, a de sempre; sem a de sempre,
+ * a 1ª do `PRIMARY_ORDER` e, na falta, a 1ª liberada. -1 = nenhuma.
  */
 export function respawnPrimary(allowed: readonly number[], asked: number): number {
   if (allowed.includes(asked)) return asked;
@@ -105,7 +96,7 @@ export function respawnPrimary(allowed: readonly number[], asked: number): numbe
   return PRIMARY_ORDER.find((c) => allowed.includes(c)) ?? allowed[0] ?? -1;
 }
 
-/** Os códigos liberados para o time (`null` = todos): a conta do `primaryChoices`. */
+/** Os códigos liberados para o time (`null` = todos). */
 function allowedCodes(recipe: MatchRecipe, team: number): Set<number> | null {
   const codes = (ids: readonly string[] | undefined): Set<number> | null => {
     if (ids === undefined || ids.length === 0) return null;

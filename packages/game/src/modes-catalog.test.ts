@@ -9,7 +9,7 @@ import {
   type MatchRecipe,
   type PlatformFamily,
 } from '@boboforces/format';
-import { registerStrings, STRINGS_EXTRA_PT_BR, STRINGS_ONLINE_PT_BR } from '@boboforces/ui';
+import { registerStrings, STRINGS_EDITORS_PT_BR, STRINGS_EXTRA_PT_BR, STRINGS_ONLINE_PT_BR } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { MAP_MODES, type MenuMap } from './maps.ts';
 import {
@@ -35,6 +35,7 @@ import { factoryPresets, quickToPreset } from './quick-match.ts';
 import { STORAGE_RECIPE_LIMITS } from './save-store.ts';
 
 registerStrings(STRINGS_EXTRA_PT_BR);
+registerStrings(STRINGS_EDITORS_PT_BR);
 
 const FAMILIES: readonly PlatformFamily[] = ['pc', 'mobile', 'switch'];
 const limitsOf = (family: PlatformFamily) => ({ maxBots: selectPlatformProfile(family, 1).maxBots });
@@ -71,10 +72,10 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
     expect(of('classics')).toEqual(['warfare.tdm', 'warfare.ffa', 'zombies', 'warfare.domination', 'strike']);
     expect(of('party')).toEqual(['gunGame', 'paintball', 'infection', 'chaos', 'juggernaut', 'juggernautFixed']);
     expect(of('survival')).toEqual(['zombiesFortress', 'zombiesArmed', 'royale', 'royaleGrande']);
-    expect(of('create')).toEqual(['training', 'custom', 'sandbox', 'surprise']);
+    expect(of('create')).toEqual(['training', 'arsenal', 'custom', 'sandbox', 'surprise']);
     expect(of('ready')).toHaveLength(factoryPresets().length);
-    // Nenhum modo fica escondido: os 17 modos (com o Sandbox) mais a Personalizada e o Surpreenda-me.
-    expect(HUB_MODE_IDS).toHaveLength(19);
+    // Nenhum modo fica escondido: os 17 modos (com o Sandbox) mais o Arsenal (M14), a Personalizada e o Surpreenda-me.
+    expect(HUB_MODE_IDS).toHaveLength(20);
     for (const card of MORE_MODE_CARDS) expect(HUB_MODE_IDS, card.id).toContain(card.id);
     expect(ids('pc')).toContain('royaleGrande');
     expect(ids('mobile')).not.toContain('royaleGrande');
@@ -135,7 +136,7 @@ describe('M13 (C): o catálogo dos modos', { timeout: 60_000 }, () => {
         expect(e.line, e.id).not.toBe('');
         expect(e.line, e.id).not.toMatch(/^hub\./);
         expect(e.sprite, e.id).toMatch(/^(mode|map):/);
-        if (e.kind === 'custom' || e.kind === 'surprise') {
+        if (e.kind !== 'mode' && e.kind !== 'recipe') {
           expect(briefRecipe(e, settingsFor(e, 'normal', limitsOf(family)), limitsOf(family))).toBeNull();
           continue;
         }

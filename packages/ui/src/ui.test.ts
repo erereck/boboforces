@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDrawList, DRAW_FLOATS_PER_COMMAND, DRAW_OP, pushGlyph, pushRect, resetDrawList } from './draw-list.ts';
+import { STRINGS_EDITORS_PT_BR } from './strings-editors.pt-BR.ts';
 import { STRINGS_EXTRA_PT_BR } from './strings-extra.pt-BR.ts';
 import { STRINGS_ONLINE_PT_BR } from './strings-online.pt-BR.ts';
 import { STRINGS_SWITCH_BUTTONS_PT_BR, STRINGS_SWITCH_PT_BR } from './strings-switch.pt-BR.ts';
@@ -15,7 +16,13 @@ describe('textos', () => {
   });
 
   it('nenhum valor vazio nas tabelas, nem chave repetida entre elas', () => {
-    const tables = [STRINGS_PT_BR, STRINGS_EXTRA_PT_BR, STRINGS_ONLINE_PT_BR, STRINGS_SWITCH_PT_BR];
+    const tables = [
+      STRINGS_PT_BR,
+      STRINGS_EXTRA_PT_BR,
+      STRINGS_EDITORS_PT_BR,
+      STRINGS_ONLINE_PT_BR,
+      STRINGS_SWITCH_PT_BR,
+    ];
     for (const table of tables)
       for (const value of Object.values(table)) expect(value.trim().length).toBeGreaterThan(0);
     // M9 (fase 0): uma chave mora numa tabela só (a do menu ganharia de uma registrada depois).
@@ -35,8 +42,9 @@ describe('textos', () => {
     registerStringOverrides({ 'couch.hint.tune': STRINGS_SWITCH_BUTTONS_PT_BR['couch.hint.tune'] });
     expect(t('couch.hint.tune')).toBe('L/R: mira · X: inverte o Y');
     // Toda troca é de uma chave que existe (senão ela não troca nada).
+    const known = { ...STRINGS_PT_BR, ...STRINGS_EXTRA_PT_BR, ...STRINGS_EDITORS_PT_BR };
     for (const key of Object.keys(STRINGS_SWITCH_BUTTONS_PT_BR)) {
-      expect(key in STRINGS_PT_BR || key in STRINGS_EXTRA_PT_BR, key).toBe(true);
+      expect(key in known, key).toBe(true);
     }
     registerStringOverrides({ 'couch.hint.tune': before });
     expect(t('couch.hint.tune')).toBe(before);

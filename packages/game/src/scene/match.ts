@@ -1,4 +1,4 @@
-import { AI_BUDGET, type AiBudget } from '@boboforces/ai';
+import { AI_BUDGET, botPrimaries, type AiBudget } from '@boboforces/ai';
 import {
   BOT_LEVELS,
   builtinBotRef,
@@ -48,6 +48,7 @@ import {
   createGamepadProfile,
   createBindingCapture,
   createInputFrame,
+  createRawInputState,
   profileBindings,
   createInputMapper,
   createKeyboardMouseProfile,
@@ -257,6 +258,7 @@ import {
   layoutHudScreen,
   measureText,
   MIN_TEXT,
+  MIN_TOUCH_TARGET,
   numberWidth,
   paintNumber,
   paintText,
@@ -290,6 +292,7 @@ import {
   type SeatAtEnd,
 } from './couch-seats.ts';
 import { createAimAssistState, findAimAssist, steerAim, type AimAssistState } from './aim-assist.ts';
+import { createLoadoutMemory } from './loadout-memory.ts';
 import { switchedSlot } from './switch-slot.ts';
 import { approachScale, cameraInsideBody } from './body-scale.ts';
 import {
@@ -327,7 +330,15 @@ import { createReticleState, enemyAtReticle, RETICLE, stepReticle } from './reti
 import { createSpawnGuard, protectGlow, protectLeftS, trackSpawnGuard } from './spawn-guard.ts';
 import { closeTapToggle, createTapToggle, stepTapToggle } from './touch-board.ts';
 import { generatorRepairNear, royaleHealAvailable, useButtonState } from './use-near.ts';
-import { primaryCaption, trainingWeaponPick, trainingWeaponScreen, TRAINING_WEAPON_ACTION } from './training-weapon.ts';
+import {
+  primaryCaption,
+  TRAINING_WEAPON_BACK,
+  trainingWeaponPage,
+  trainingWeaponPick,
+  weaponSheets,
+  type TrainingWeaponState,
+} from './training-weapon.ts';
+import { createPickerScene, feedLinesAbovePicker, type PickerFrame, type StartWeapons } from './picker-scene.ts';
 import { formatBenchReport, heapWindow, type BenchReport } from '../bench/report.ts';
 import { formatT0Line } from '../bench/t0.ts';
 import type { BenchConfig, FigureClipFrame, GameDebugApi, MannequinOverride } from '../bench/types.ts';
@@ -398,10 +409,7 @@ import {
   HARD_TIME,
   losingBadly,
   moveRadialCursor,
-  PRIMARY_ORDER,
-  primaryChoices,
-  respawnPrimary,
-  slotChoices,
+  SLOT_ORDER,
   radialIndex,
   ringPick,
   stepCursor,
@@ -915,8 +923,8 @@ export function sceneRecipe(request: SceneRequest, profile: PlatformProfile): Sc
         teams: [{ bots: [{ ref, count: a }] }, { bots: b > 0 ? [{ ref, count: b }] : [] }],
       };
     }
-  } else if (request.kind === 'wardrobe') {
-    // M2 (fase 6c): o Meu Bobo: o Ringue sem ninguém (o bobo é um manequim).
+  } else if (request.kind === 'wardrobe' || request.kind === 'arsenal') {
+    // M2 (fase 6c): o Meu Bobo: o Ringue sem ninguém (o bobo é um manequim). M14 (E): e o Arsenal.
     humans = 0;
     seatControllers = [];
     recipe = {
@@ -1092,6 +1100,8 @@ export interface ConstrutoMatch {
   nemesisBot(): BotDocument | null;
   /** M13 (Q2): ver `Scene.couchSeats`. */
   couchSeats(): readonly EndSeat[] | null;
+  /** M14 (E): ver `Scene.weapon`. */
+  readonly weapon: number | undefined;
   frame(
     dt: number,
     raw: Readonly<RawInputState>,
@@ -1367,34 +1377,20 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     recipe.mode === 'paintball'
       ? { ...deathTexts(), killedBy: t('death.paintedBy' as StringKey).toUpperCase() }
       : deathTexts();
-  const primaryNames = PRIMARY_ORDER.map((code) => weaponNames[code] ?? '');
-  // M13 (Q1b): o tipo e a munição de nascer de cada uma ("Fuzil · 30/90") embaixo do nome no seletor (revisão: a de
-  // tinta no Paintball; só o tipo com munição infinita).
+  // M13 (Q1b): com munição infinita (a regra ou o modificador), a legenda da arma é só o tipo.
   const infiniteAmmo =
     (recipe.weapons?.ammo ?? 'normal') !== 'normal' || (recipe.modifiers ?? []).includes('infiniteAmmo');
-  const primaryCategories = PRIMARY_ORDER.map((code) =>
-    primaryCaption(code, weaponCategories[code] ?? '', recipe.mode === 'paintball', infiniteAmmo),
-  );
   const NO_PRIMARIES: readonly string[] = [];
-  /**
-   * M9 (fase 3b): as opções do radial de cada time (índices em `PRIMARY_ORDER`), com os nomes e as categorias: no
-   * Sandbox, só as armas do time; com o `weapons.allowed`, só as da partida. O time fora da receita (FFA) usa o 0.
-   */
-  const teamChoices = recipe.teams.map((_, team) => primaryChoices(recipe, team));
-  const teamChoiceNames = teamChoices.map((c) => c.map((i) => primaryNames[i]!));
-  const teamChoiceCategories = teamChoices.map((c) => c.map((i) => primaryCategories[i]!));
-  const teamChoiceShort = teamChoices.map((c) => c.map((i) => weaponCategories[PRIMARY_ORDER[i]!] ?? ''));
-  /** M14: os códigos de TODAS as primárias que cada time pode pegar (o radial ainda só mostra as do `PRIMARY_ORDER`). */
-  const teamPrimaries = recipe.teams.map((_, team) => slotChoices(recipe, team, WEAPON_SLOT.primary));
-  const choicesOf = (team: number): number => (team >= 0 && team < teamChoices.length ? team : 0);
-  /**
-   * A primária de cada jogador local (M14: o código, qualquer uma do arsenal; começa no fuzil, a padrão), por assento
-   * (M3, fase 1d: o radial vale para o P2–P4 também).
-   */
-  const seatPrimary: number[] = [DEFAULT_PRIMARY, DEFAULT_PRIMARY, DEFAULT_PRIMARY, DEFAULT_PRIMARY];
-  /** M14: a opção do radial do time que é a primária do jogador, ou -1 (uma arma que o radial não mostra). */
-  const radialPick = (team: number, num: number): number =>
-    teamChoices[team]!.findIndex((i) => PRIMARY_ORDER[i] === seatPrimary[num]);
+  const choicesOf = (team: number): number => (team >= 0 && team < recipe.teams.length ? team : 0);
+  /** M14 (E): o seletor de arma em dois passos e a memória das armas de cada jogador local. */
+  const picks = createPickerScene({
+    recipe,
+    weaponNames,
+    weaponLabels: weaponCategories,
+    infiniteAmmo,
+    storage: request.kind === 'play' && humans > 0 ? platform.storage : null,
+    keyOf: actionKey,
+  });
   /** Derrota feia (GDD §3.8): mortes seguidas do humano sem abate e se a dica já saiu nesta partida. */
   let deathsWithoutKill = 0;
   let hardHintUsed = false;
@@ -1793,32 +1789,27 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   /** O placar do alto: a plaquinha desenhada (o kill feed não passa dela). */
   const sharedBounds = new Float32Array(5);
   const overlayPlace = createOverlayPlace();
-  /** M12 (fase 2): o jogador local já escolheu a primária na tela de morte (senão, a destacada é a da mão). */
-  const seatChose = [false, false, false, false];
   /** M12 (fase 2, revisão): a entrada do quadro (a morte guarda o que estava apertado nela). */
   let frameRaw: Readonly<RawInputState> | null = null;
   /**
-   * M12 (fase 2, playtest): na morte, a primária destacada no radial é exatamente a que vai nascer: a escolhida antes
-   * (se o time ainda pode pegar) ou a que estava na mão; e ela vai para o quadro (o `InputFrame.primary`).
+   * M12 (fase 2, playtest): na morte, a arma em destaque é exatamente a que vai nascer (a escolhida antes, se o time
+   * ainda pode pegar), e ela vai para o quadro.
    */
   function syncPrimary(v: SimView, victim: number, controller: number): void {
     const seat = seatOf(controller);
     const m = mapperOf(controller);
-    if (seat < 0 || m === null || fixedLoadout || strikeMode || royaleMode || sandboxElimination || mapWeapons) return;
-    const e = entityIndex(victim);
-    const team = choicesOf(e < v.count ? v.team[e]! : 0);
-    if (teamChoices[team]!.length <= 1) return;
-    const num = seatNum[seat]!;
-    // M14: o último pedido vale, de onde quer que tenha vindo (o radial, o seletor por classe): qualquer arma liberada.
-    let asked = m.requestedWeapon(WEAPON_SLOT.primary) - 1;
-    if (asked < 0 && seatChose[num]) asked = seatPrimary[num]!;
-    // Revisão: no Sandbox com as Ferramentas do Dono, o "dar arma" muda a primária da sim: sem escolha, não mexe.
-    if (asked < 0 && ownerTools !== null) return;
-    // Revisão: sem escolha, a primária padrão da sim (a da mão pode ser a de um modificador, como a troca por abate).
-    const code = respawnPrimary(teamPrimaries[team]!, asked);
-    if (code < 0) return;
-    seatPrimary[num] = code;
-    m.setPrimary(code + 1);
+    if (seat < 0 || m === null || sandboxElimination) return;
+    picks.died(v, entityIndex(victim), seatNum[seat]!, m, ownerTools !== null);
+  }
+  /** M14 (E): a tecla de uma ação no aparelho: o nome, ou o botão de face pelo índice do glifo (no Switch, a letra). */
+  function actionKey(kind: DeviceKind, action: RemapAction): { key: string; glyph: number } {
+    const src = profileBindings(profiles[kind], action)[0];
+    if (src === undefined) return { key: '', glyph: -1 };
+    const face = src.device === 'padButton' && !src.hold ? FACE_GLYPHS.indexOf(src.button) : -1;
+    if (face < 0) return { key: bindingLabel(src), glyph: -1 };
+    return platform.id === 'switch' && src.device === 'padButton'
+      ? { key: switchFaceLetter(src.button), glyph: -1 }
+      : { key: '', glyph: face };
   }
   /**
    * O "R recarrega" do pente vazio: a tecla do dispositivo de cada vista (como a da dica; refeita só quando ele muda;
@@ -1964,7 +1955,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       p.feedScale,
       minText,
       // R37: com a pausa aberta, sem o feed (o "Trocar arma" e as Ferramentas do Dono ficam no canto dele).
-      paused ? 0 : p.feedLines,
+      paused ? 0 : feedLinesAbovePicker(p, lay.rects, slots, fonts, minText),
       p.feedMaxW,
       reduce,
       p.feedAlign,
@@ -2562,6 +2553,22 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     overrideCamera = wardrobe.camera;
   }
 
+  // --- M14 (E): o Arsenal (a arma no ar do Ringue, girando) ---
+  const arsenal =
+    request.arsenal?.({
+      weapons: weaponSheets(weaponNames, weaponCategories),
+      modelOf: (code) => weaponModel[code] ?? NO_MODEL,
+      models: loaded.modelDocs,
+      noModel: NO_MODEL,
+      memory: createLoadoutMemory(platform.storage),
+      ...(request.weapon !== undefined ? { weapon: request.weapon } : {}),
+      reduced: () => reduceFx() || platform.features.reducedMotion,
+    }) ?? null;
+  if (arsenal !== null) {
+    overrideCamera = arsenal.camera;
+    Object.assign(env, arsenal.env);
+  }
+
   // --- eventos da sim → VFX, HUD e estado cosmético ---
   let timeS = 0;
   // M5 (fase 5d): os pings dos humanos (x, y, z, o time e quem mandou) e os balões de emote (quem, o texto e até quando).
@@ -2933,6 +2940,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
             m.setAngles(v.yaw[i]!, 0);
             m.setWeapon(v.slot[i]!);
             m.release('ads');
+            picks.spawned(v, i, seatNum[k]!);
           }
           for (let sIdx = 0; sIdx < slots.length; sIdx++) {
             const slot = slots[sIdx]!;
@@ -3139,6 +3147,17 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     if (seat === 0) firedLast = (out.buttons & BUTTON.fire) !== 0;
   };
 
+  const recipeSlots = expandRecipe(recipe, humans);
+  /** M14 (E): as armas do 1º nascer com as últimas escolhas de cada jogador local, se há alguma. */
+  const savedWeapons = ((): StartWeapons | null => {
+    if (request.online || request.kind !== 'play' || humans === 0) return null;
+    const seated = seatCtrl.map((controller, k) => ({
+      controller,
+      player: seatNum[k]!,
+      team: recipeTeamOf(controller),
+    }));
+    return picks.startWeapons(botPrimaries(recipe, humans, ownerReserve ?? 0), seated);
+  })();
   const driver = createSceneDriver(
     {
       recipe,
@@ -3212,7 +3231,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       // A MESMA tabela que o render recebeu no `setFigures` (a hitbox e a pose de 3ª pessoa saem dela).
       figureTable: figures.table,
       // Bench: a primária fixa do `weapons=` (fuzil por padrão, comparável ao M1); fora dele, o sorteio dos bots.
-      ...(bench ? { primaries: benchPrimaries(bench.weapons) } : {}),
+      // M14 (E): e as últimas armas de cada jogador local (offline; a sala do Online começa todo mundo igual).
+      ...(bench ? { primaries: benchPrimaries(bench.weapons) } : (savedWeapons ?? {})),
       // M2 (fase 2d): a contagem de 3 s só nas partidas de verdade (o bench, a vitrine e os prints começam jogando).
       // M13 (Q1a): o Treino começa sem a contagem 3-2-1 (os alvos não atiram de volta).
       ...(request.kind === 'play' && !training ? { countdownS: MATCH_DEFAULTS.countdownS } : {}),
@@ -3222,6 +3242,13 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     request.online ?? null,
   );
   const sim = driver.sim;
+  // M14 (E): no online, as armas guardadas vão no pedido, que vale a partir do 2º nascer (offline, a sim já nasce com
+  // elas). No Treino, não: lá o pedido põe a arma na mão na hora.
+  for (let k = 0; k < seatCtrl.length; k++) {
+    const m = mapperOf(seatCtrl[k]!);
+    if (m !== null && !training) picks.requestSaved(m, seatNum[k]!, recipeTeamOf(seatCtrl[k]!));
+    picks.spawned(sim.view(), entityIndex(sim.controllerEntity(seatCtrl[k]!)), seatNum[k]!);
+  }
   /**
    * M11 (fase 4): as armas no mapa (a regra ligada e o mapa com pontos; a mesma conta no amigo online): sem o radial
    * da morte (todo mundo nasce sem a primária) e com a dica da troca.
@@ -3259,6 +3286,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       const team = byTeam[i % 2]!.length > Math.floor(i / 2) ? i % 2 : (i + 1) % 2;
       slots[i]!.controller = byTeam[team]![Math.floor(i / 2)] ?? byTeam[0]![i] ?? -1;
     }
+  }
+
+  // M14 (E): o Testar do Arsenal: o Treino começa com a arma na mão (a mesma troca na hora do "Trocar arma"). A granada
+  // não se pede: ela já está no bolso, e a mão vai para o slot dela.
+  if (training && request.weapon !== undefined && weaponSlotOf(request.weapon) >= 0) {
+    player.setWeapon(weaponSlotOf(request.weapon));
+    player.requestWeapon(weaponSlotOf(request.weapon), request.weapon + 1);
+    picks.memory?.used(seatNum[0] ?? 0, request.weapon);
   }
 
   // --- M7 (fase 9): o Aquário ---
@@ -3311,7 +3346,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           command: (cmd) => driver.command(cmd),
           view: () => sim.view(),
           nameOf: (v, i) => nameOf(v, i),
-          primaries: PRIMARY_ORDER,
+          primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
           weaponNames,
           // A câmera lenta só offline; no Aquário assistindo, a velocidade dele já faz isso (de 0,25× a 4×).
           slowAllowed: !driver.online && !aquarium,
@@ -3488,8 +3523,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     player.writeFrame(drain, 0);
     chargeDrop |= 1;
     player.setPrimary(0);
-    seatPrimary[0] = DEFAULT_PRIMARY;
-    seatChose[0] = false;
+    picks.reset(0);
     const slot = slots[0]!;
     slot.buyOpen = false;
     slot.buyPick = -1;
@@ -3974,7 +4008,6 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   const JOIN_HOLD_S = 1;
   const KEY_ENTER = keyIndex('Enter');
   const joinButton = request.convention === 'right' ? PAD_BUTTON.faceRight : PAD_BUTTON.faceDown;
-  const recipeSlots = expandRecipe(recipe, humans);
   let p1Device: DeviceBinding | null = seats[0]?.device ?? null;
 
   function seated(kind: DeviceKind, pad: number): boolean {
@@ -4124,6 +4157,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       m.setAngles(v.yaw[e]!, 0);
       m.setWeapon(v.slot[e]!);
     }
+    if (!training) picks.requestSaved(m, num, recipeTeamOf(pick));
     extras.push(m);
     extraDevices.push(d);
     extraAssists.push(createAimAssistState());
@@ -4802,26 +4836,29 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
   /** M13 (Q1b, revisão): a mesma arma pedida de novo: o pedido depois que a sim passou do tick do 0. */
   let trainingRepick = 0;
   let trainingRepickTick = 0;
-  /** M13 (Q1b): o time das armas do Treino (o do P1) e a página "Trocar arma", com a arma da mão em destaque. */
-  function trainingTeam(): number {
+  /**
+   * M13 (Q1b): a página "Trocar arma" do Treino, com a arma da mão em destaque. M14 (E): as dos três slots, em classe →
+   * arma; a ficha e a coluna das armas seguem o foco (`trainingFocus`).
+   */
+  let trainingFocus: string | null = null;
+  function trainingState(): TrainingWeaponState {
     const v = sim.view();
     const e = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
-    return choicesOf(e >= 0 && e < v.count ? v.team[e]! : 0);
+    const alive = e >= 0 && e < v.count;
+    const list = picks.picker.list(choicesOf(alive ? v.team[e]! : 0));
+    return {
+      codes: list.choices.flat(),
+      nameOf: (c) => weaponNames[c] ?? '',
+      captionOf: (c) => primaryCaption(c, weaponCategories[c] ?? '', false, infiniteAmmo),
+      held: alive ? v.weapon[e]! : -1,
+      lastOf: (cls) => picks.memory?.last(seatNum[0] ?? 0, cls) ?? -1,
+      focus: trainingFocus,
+    };
   }
-  function openTrainingWeapon(): void {
+  function openTrainingWeapon(focus: string | null = null): void {
     pausePage = 'trainingWeapon';
-    const v = sim.view();
-    const team = trainingTeam();
-    const e = humans > 0 ? entityIndex(sim.controllerEntity(me)) : -1;
-    const held = e >= 0 && e < v.count ? v.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.primary]! : -1;
-    const choices = teamChoices[team]!;
-    pauseMenu.setRoot(
-      trainingWeaponScreen.build({
-        names: teamChoiceNames[team]!,
-        captions: teamChoiceCategories[team]!,
-        current: choices.findIndex((i) => PRIMARY_ORDER[i] === held),
-      }),
-    );
+    trainingFocus = focus;
+    pauseMenu.setRoot(trainingWeaponPage(trainingState()));
   }
   /** M13 (Q1b): o espaço livre da vista do P1 para os alvos da calibração (sem a coluna dos botões de toque). */
   const calibrationRoom = { tanLeft: 1, tanRight: 1, tanUp: 0.4, tanDown: 0.4 };
@@ -5089,24 +5126,24 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     }
     if (pausePage === 'trainingWeapon') {
       // M13 (Q1b): a arma escolhida vai no `InputFrame.primary` e a sim do Treino a põe na mão na hora.
-      const choices = teamChoices[trainingTeam()]!;
-      const pick = trainingWeaponPick(a, choices.length);
-      if (pick >= 0) {
-        const num = seatNum[0] ?? 0;
-        seatPrimary[num] = PRIMARY_ORDER[choices[pick]!]!;
-        seatChose[num] = true;
-        // Revisão: a mão vai para o slot da primária (com a pistola na mão, a sim voltava para ela); a sim troca na
-        // borda do pedido, então a mesma arma de novo manda 0 por um passo antes (`trainingRepick`) e enche.
-        const want = PRIMARY_ORDER[choices[pick]!]! + 1;
-        player.setWeapon(WEAPON_SLOT.primary);
+      // M14 (E): a secundária e o corpo a corpo também (o slot vem da arma).
+      const code = a !== null ? trainingWeaponPick(a, trainingState()) : -1;
+      if (code >= 0) {
+        // Revisão: a mão vai para o slot da arma (com a pistola na mão, a sim voltava para ela); a sim troca na borda do
+        // pedido, então a mesma arma de novo manda 0 por um passo antes (`trainingRepick`) e enche.
+        const want = code + 1;
+        player.setWeapon(weaponSlotOf(code));
         if (player.primary === want) {
           player.setPrimary(0);
           trainingRepick = want;
           trainingRepickTick = sim.view().tick;
-        } else player.setPrimary(want);
-        host.log(`[partida] treino: arma ${primaryNames[choices[pick]!] ?? ''}`);
+        } else player.requestWeapon(weaponSlotOf(code), want);
+        picks.memory?.used(seatNum[0] ?? 0, code);
+        host.log(`[partida] treino: arma ${weaponNames[code] ?? ''}`);
         resume();
-      } else if (nav.back || a === TRAINING_WEAPON_ACTION.back) pauseMain();
+      } else if (nav.back || a === TRAINING_WEAPON_BACK) pauseMain();
+      else if (pauseMenu.focusedId !== trainingFocus && !raw.touches.some((x) => x.active))
+        openTrainingWeapon(pauseMenu.focusedId);
       return 'none';
     }
     if (pausePage === 'calibrated') {
@@ -5360,6 +5397,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     const previousWave = zombiesMode ? zombieRecord(host.stats.current, zombieKey) : 0;
     // M13 (Q1a, revisão): gravada uma vez só (o Royale grava quando o último local sai, `recordMatchOnce`).
     if (record) recordMatchOnce();
+    picks.memory?.flush();
     const breaks: RecordBreaks | null = record ? (recordedMatch?.breaks ?? null) : null;
     /** M8 (fase 4): a rivalidade com o Nêmesis guardado (`''` = nenhuma). */
     const rivalry = record ? (recordedMatch?.rivalry ?? '') : '';
@@ -5975,6 +6013,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     n = fillFortress(n);
     n = fillBomb(n);
     n = fillStuckBolts(n);
+    if (arsenal !== null) n = arsenal.place(projectiles);
     projectiles.count = n;
   }
 
@@ -6657,7 +6696,17 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
    * de arma passam a opção; no toque, tocar numa opção escolhe. A escolha vai para `InputFrame.primary` e vale no
    * próximo spawn.
    */
-  function updateDeaths(dt: number, raw: RawInputState, lay: HudScreenLayout): void {
+  const pickFrame: PickerFrame = {
+    st: slots[0]!.death,
+    hud: slots[0]!.model,
+    m: player,
+    raw: createRawInputState(),
+    player: 0,
+    kind: device,
+    pad: 0,
+    dt: 0,
+  };
+  function updateDeaths(dt: number, raw: RawInputState): void {
     for (let sIdx = 0; sIdx < slots.length; sIdx++) {
       const st = slots[sIdx]!.death;
       if (st.t < 0) continue;
@@ -6668,48 +6717,21 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       // M9 (fase 3b): na eliminação não há próxima vida; e o radial só anda nas armas que o time pode pegar.
       if (sandboxElimination) continue;
       const ent = sim.controllerEntity(slots[sIdx]!.controller);
-      const team = choicesOf(ent === NULL_ENTITY ? 0 : sim.view().team[entityIndex(ent)]!);
-      const choices = teamChoices[team]!;
-      const n = choices.length;
-      if (n <= 1) continue;
+      if (ent === NULL_ENTITY || picks.listFor(sim.view(), entityIndex(ent)) < 0) continue;
       // M12 (fase 2, playtest): o seletor só destrava depois de soltar o que estava apertado na hora da morte (ou
       // sozinho em 1,5 s).
-      if (!st.armed) {
-        st.armed = deathArmed(st, raw);
-        m.setAngles(0, 0);
-        st.cursorX = 0;
-        st.cursorY = 0;
-        if (!st.armed) continue;
-      }
-      // M14: -1 = a primária dele não está no radial (nenhuma destacada; a roda começa da ponta).
-      const current = radialPick(team, seatNum[seat]!);
-      const hit = slots[sIdx]!.model.primaryHit;
-      let pick = -1;
-      // O formato é o que a HUD desenhou no quadro anterior: anel pela direção; fileira e linha passo a passo.
-      if (hit.layout === PRIMARY_LAYOUT.ring) {
-        moveRadialCursor(st, wrapAngle(m.yaw), m.pitch);
-        pick = ringPick(hit, st.cursorX, st.cursorY, n);
-      } else {
-        const step = stepCursor(st, wrapAngle(m.yaw));
-        if (step !== 0) pick = current < 0 ? (step > 0 ? 0 : n - 1) : (current + step + n) % n;
-      }
-      m.setAngles(0, 0);
-      if (m.wasPressed('nextWeapon')) pick = (current + 1) % n;
-      if (m.wasPressed('prevWeapon')) pick = current < 0 ? n - 1 : (current + n - 1) % n;
-      if (seat === 0 && device === 'touch') {
-        for (let k = 0; k < raw.touches.length; k++) {
-          const touch = raw.touches[k]!;
-          if (!touch.active) continue;
-          const tapped = hitPrimaryOption(hit, touch.x, touch.y);
-          if (tapped >= 0) pick = tapped;
-        }
-      }
-      if (pick >= 0 && pick !== current) {
-        const code = PRIMARY_ORDER[choices[pick]!]!;
-        seatPrimary[seatNum[seat]!] = code;
-        seatChose[seatNum[seat]!] = true;
-        m.setPrimary(code + 1);
-      }
+      if (!st.armed) st.armed = deathArmed(st, raw);
+      const b = seat > 0 ? extraDevices[seat - 1] : undefined;
+      const f = pickFrame;
+      f.st = st;
+      f.hud = slots[sIdx]!.model;
+      f.m = m;
+      f.raw = raw;
+      f.player = seatNum[seat]!;
+      f.kind = b !== undefined ? b.kind : device;
+      f.pad = b === undefined ? padIndex : b.kind === 'gamepad' ? b.index : 0;
+      f.dt = dt;
+      picks.update(f);
     }
   }
 
@@ -8195,8 +8217,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       s === 0 && aquarium && pilot < 0 && (aqCam === AQUARIUM_CAMERA.free || aqCam === AQUARIUM_CAMERA.top);
     // M9 (fase 5b, prints): sob as páginas do dono (a tela inteira), a HUD do P1 sai: o Voltar compacto do canto de
     // cima fica no lugar da plaquinha de abates e mortes, que aparecia em volta dele.
-    const ownerPageOpen = s === 0 && paused && pausePage === 'owner';
-    if (!hudVisible || entity === NULL_ENTITY || override || fontSpecimen || resultShown || aqNoHud || ownerPageOpen) {
+    // M14 (E): e sob o "Trocar arma" do Treino.
+    const fullPage = s === 0 && paused && (pausePage === 'owner' || pausePage === 'trainingWeapon');
+    if (!hudVisible || entity === NULL_ENTITY || override || fontSpecimen || resultShown || aqNoHud || fullPage) {
       desc.hud = null;
       return;
     }
@@ -8602,27 +8625,22 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       // M6 (fase 2): no Gun Game e no Infection a arma é do modo: sem o radial.
       // M7 (fase 4): no BoboStrike a arma se compra (sem o radial da morte).
       // M9 (fase 3b): na eliminação do Sandbox também não (ninguém volta); e só as armas que o time pode pegar.
-      const ct = choicesOf(v.team[e]!);
-      // M11 (fase 4): com as armas no mapa também não (a primária está no chão). Revisão: a não ser para quem a regra de
-      // armas deixa com o loadout de sempre (a mesma conta da sim).
-      const radial =
-        human &&
-        !fixedLoadout &&
-        !(mapWeapons && mapWeaponsDropPrimary(v.weaponMask[e]!, v.mapWeapons!.spotMask)) &&
-        !strikeMode &&
-        !royaleMode &&
-        !sandboxElimination &&
-        teamChoices[ct]!.length > 1;
-      m.primaryNames = radial ? teamChoiceNames[ct]! : NO_PRIMARIES;
-      m.primaryCategories = radial ? teamChoiceCategories[ct]! : NO_PRIMARIES;
-      // M13 (Q1b, revisão): no anel redondo (até 8), só o tipo (a legenda inteira encavalava as vizinhas).
-      m.primaryShort = radial ? teamChoiceShort[ct]! : NO_PRIMARIES;
-      m.primarySelected = radial ? radialPick(ct, seatNum[seat]!) : 0;
+      // M11 (fase 4): com as armas no mapa também não a primária (ela está no chão); M14: a pistola e a faca, sim.
+      // M14 (E): em dois passos, classe → arma (`picker-scene.ts`).
+      const kind = seat > 0 ? (extraDevices[seat - 1]?.kind ?? device) : device;
+      const touchPx = MIN_TOUCH_TARGET * platform.graphics.pixelRatio;
+      const picking = human && !royaleMode && !sandboxElimination && picks.fill(m, v, e, seatNum[seat]!, kind, touchPx);
+      if (!picking) {
+        m.primaryNames = NO_PRIMARIES;
+        m.primaryShort = NO_PRIMARIES;
+        if (m.picker !== undefined) m.picker.active = false;
+      }
       m.hardTimeHint = st.hint;
     } else {
       m.deathName = '';
       m.primaryNames = NO_PRIMARIES;
       m.primaryShort = NO_PRIMARIES;
+      if (m.picker !== undefined) m.picker.active = false;
       m.hardTimeHint = false;
     }
     // M7 (fase 4): o anel da compra (vivo, na compra) usa as opções do radial.
@@ -9400,6 +9418,9 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
     trainingReport,
     nemesisBot,
     couchSeats,
+    get weapon() {
+      return arsenal?.weapon;
+    },
     frame(dt, raw, menu, ui, list, rawFrameMs): SceneSignal {
       if (disposed) return 'none';
       frameMenu = menu;
@@ -9482,7 +9503,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         } else if (!paused) {
           // M13 (Q1b, revisão): o Treino pediu a mesma arma de novo: o 0 já passou pela sim; agora o pedido (a borda).
           if (trainingRepick > 0 && sim.view().tick > trainingRepickTick) {
-            player.setPrimary(trainingRepick);
+            player.requestWeapon(weaponSlotOf(trainingRepick - 1), trainingRepick);
             trainingRepick = 0;
           }
           const yaw0 = player.yaw;
@@ -9511,8 +9532,11 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
               : Math.max(0, ghostAlpha - dt / GHOST.fadeS);
           // M9 (fase 5): com uma ferramenta do dono armada, o tiro aplica e a mira cancela.
           if (!frozen) ownerInput();
-          if (player.wasPressed('camera') && thirdAllowed) saveVideo({ view: thirdPerson ? 'first' : 'third' });
-          if (player.wasPressed('shoulder') && thirdPerson)
+          // M14 (E): morto, com o seletor na tela, o direcional do controle escolhe a arma (não troca a câmera nem o ombro).
+          const dpadFree = !picks.busy(seatNum[0] ?? 0, device);
+          if (player.wasPressed('camera') && thirdAllowed && dpadFree)
+            saveVideo({ view: thirdPerson ? 'first' : 'third' });
+          if (player.wasPressed('shoulder') && thirdPerson && dpadFree)
             saveVideo({ shoulder: shoulderSide > 0 ? 'left' : 'right' });
           // M2 (fase 5f): a calibração anda com a mira (a pedida pelos Ajustes começa no fim da contagem).
           if (calibrationPending && sim.view().match.phase === 'playing') {
@@ -9551,6 +9575,8 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         }
       } else if (wardrobe) {
         signal = wardrobe.frame(dt, menu, raw, ui);
+      } else if (arsenal !== null) {
+        signal = arsenal.frame(dt, menu, raw, ui);
       } else if (menu.pressed('back')) {
         // Bench: B (Switch) ou Esc interrompe; o relatório sai com o que foi medido.
         if (benchState && benchState.phase !== 'done') finishBench(true);
@@ -9619,7 +9645,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         resetFxQueue(fx);
       }
       const lay = syncLayout(ui);
-      updateDeaths(running ? dt : 0, raw, lay);
+      updateDeaths(running ? dt : 0, raw);
       updateBuys(raw);
       updateOrders(raw, dt);
       for (let s = 0; s < slots.length; s++) updateView(s, running ? dt : 0, alpha, lay);
@@ -9728,13 +9754,14 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
           // M13 (Q4): de onde o alto contraste vale nesta lista (o placar do alto, o feed, a contagem e o Tab).
           const hudFrom = list.count;
           if (
-            viewCount === 3 ||
-            sharedHud.teamCount > 0 ||
-            sharedHud.timeLeftS >= 0 ||
-            training ||
-            zombiesMode ||
-            sharedHud.trainingLine !== '' ||
-            sharedHud.modsLine !== ''
+            !(paused && pausePage === 'trainingWeapon') &&
+            (viewCount === 3 ||
+              sharedHud.teamCount > 0 ||
+              sharedHud.timeLeftS >= 0 ||
+              training ||
+              zombiesMode ||
+              sharedHud.trainingLine !== '' ||
+              sharedHud.modsLine !== '')
           ) {
             // M12 (fase 2): o traço do seu time e a batida do placar que mudou.
             sharedHud.ownTeam = ownTeamOfLocals();
@@ -9809,6 +9836,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
         }
         drawBenchStatus(list, fonts, ui);
         if (wardrobe) wardrobe.draw(list, ui);
+        arsenal?.draw(list, ui);
         if (paused) {
           const from = list.count;
           pauseMenu.draw(list, ui);
@@ -9881,6 +9909,7 @@ export function createConstrutoMatch(setup: MatchSetup): ConstrutoMatch {
       for (const w of waiters) w.resolve();
       waiters.length = 0;
       printFreeze.cancel();
+      picks.memory?.flush();
       driver.dispose();
       matchSound.dispose();
       zombieMusic?.dispose();

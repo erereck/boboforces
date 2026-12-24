@@ -28,6 +28,7 @@ import {
   ownerSpotNodes,
   ownerSpotTaken,
   WEAPON_CODE,
+  WEAPON_SLOT,
   ARSENAL,
   type OwnerCommand,
   type OwnerEvent,
@@ -65,7 +66,7 @@ import { OWNER_RESERVE, ownerReserveFor, ownerToolsAllowed } from '../owner-rese
 import { pauseScreen } from '../pause.ts';
 import type { SceneBundle, SceneRequest } from '../scene-api.ts';
 import { aquariumPauseItems } from './aquarium.ts';
-import { controllerNames, PRIMARY_ORDER } from './death.ts';
+import { controllerNames, SLOT_ORDER } from './death.ts';
 import { botLookIndices } from './figures.ts';
 import { SCENE_MODULE } from './index.ts';
 import {
@@ -163,7 +164,7 @@ describe('owner-tools (o módulo, com uma sim headless)', () => {
       command: (cmd) => sim.command(cmd),
       view: () => sim.view(),
       nameOf: (v, i) => names[v.controller[i]!] ?? '?',
-      primaries: PRIMARY_ORDER,
+      primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
       weaponNames: WEAPON_IDS,
       slowAllowed: true,
       log: (line) => logs.push(line),
@@ -202,6 +203,7 @@ describe('owner-tools (o módulo, com uma sim headless)', () => {
       'own-back',
       'own-spawn',
       'own-team',
+      'own-class',
       'own-weapon',
       'own-freeze',
       'own-remove',
@@ -209,15 +211,27 @@ describe('owner-tools (o módulo, com uma sim headless)', () => {
       'own-slow',
     ]);
     // O "criar bot" no 1º time, o "trocar de time" no 2º, a 1ª primária e a velocidade normal.
-    expect(list.map((b) => b.value)).toEqual(['', 'Laranja', 'Azul', 'rifle', '', '', '', '']);
+    expect(list.map((b) => b.value)).toEqual(['', 'Laranja', 'Azul', 'Fuzis', 'rifle', '', '', '', '']);
     expect(list.at(-1)!.text).toBe('Câmera lenta: 1×');
     // Esquerda e direita trocam o valor (a página fica); o 3º time tem nome: aparece o nome.
     expect(tools.action(nav(OWNER_ACTION.team, 1))).toBe('rebuild');
     expect(tools.action(nav(OWNER_ACTION.spawn, -1))).toBe('rebuild');
     expect(tools.action(nav(OWNER_ACTION.weapon, 1))).toBe('rebuild');
     const values = buttons(tools.build(null)).map((b) => b.value);
-    // M10: a 2ª primária do radial é o DMR.
-    expect(values.slice(1, 4)).toEqual(['Os Bobos', 'Os Bobos', 'rifle.dmr']);
+    // M14 (E): a arma anda dentro da classe (a 2ª dos fuzis é o de rajada); a linha de cima troca a classe e volta nela.
+    expect(values.slice(1, 5)).toEqual(['Os Bobos', 'Os Bobos', 'Fuzis', 'rifle.burst']);
+    tools.action(nav(OWNER_ACTION.weaponClass, 1));
+    expect(
+      buttons(tools.build(null))
+        .map((b) => b.value)
+        .slice(3, 5),
+    ).toEqual(['SMGs', 'smg']);
+    tools.action(nav(OWNER_ACTION.weaponClass, -1));
+    expect(
+      buttons(tools.build(null))
+        .map((b) => b.value)
+        .slice(3, 5),
+    ).toEqual(['Fuzis', 'rifle.burst']);
     // A câmera lenta anda 1× → 0,5× → 0,25× → 1× (cada aperto avança).
     expect(tools.slow).toBe(1);
     tools.action(nav(OWNER_ACTION.slow));
@@ -325,8 +339,10 @@ describe('owner-tools (o módulo, com uma sim headless)', () => {
     expect(v.team[bot]).toBe(2);
     expect(tools.notice).toBe('Bot 6 agora é do time Os Bobos');
     // Dar arma: a sniper.
-    const sniper = PRIMARY_ORDER.indexOf(WEAPON_CODE.sniper);
-    for (let i = 0; i < sniper; i++) tools.action(nav(OWNER_ACTION.weapon, 1));
+    for (let i = 0; i < 3; i++) tools.action(nav(OWNER_ACTION.weaponClass, 1));
+    while (buttons(tools.build(null)).find((b) => b.id === 'own-weapon')!.value !== 'sniper') {
+      tools.action(nav(OWNER_ACTION.weapon, 1));
+    }
     tools.action(nav(OWNER_ACTION.weapon));
     above(tools, v, bot);
     expect(step()[0]).toMatchObject({ command: 'giveWeapon', ok: true });
@@ -449,7 +465,7 @@ describe('owner-tools (o módulo, com uma sim headless)', () => {
       command: () => -1,
       view: () => sim.view(),
       nameOf: () => '?',
-      primaries: PRIMARY_ORDER,
+      primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
       weaponNames: WEAPON_IDS,
       slowAllowed: false,
       log: () => {},
@@ -578,7 +594,7 @@ describe('fase 5b (prints): o lugar do "criar bot" à vista e a plaquinha dos co
       command: (cmd) => sim.command(cmd),
       view: () => sim.view(),
       nameOf: () => 'Bot',
-      primaries: PRIMARY_ORDER,
+      primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
       weaponNames: WEAPON_IDS,
       slowAllowed: true,
       log: () => {},
@@ -646,7 +662,7 @@ describe('fase 5b (prints): o lugar do "criar bot" à vista e a plaquinha dos co
       },
       view: () => sim.view(),
       nameOf: () => 'Bot',
-      primaries: PRIMARY_ORDER,
+      primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
       weaponNames: WEAPON_IDS,
       slowAllowed: true,
       log: (line) => logs.push(line),
@@ -709,7 +725,7 @@ describe('fase 5b (prints): o lugar do "criar bot" à vista e a plaquinha dos co
       },
       view: () => sim.view(),
       nameOf: () => 'Bot',
-      primaries: PRIMARY_ORDER,
+      primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
       weaponNames: WEAPON_IDS,
       slowAllowed: true,
       log: () => {},
@@ -767,7 +783,7 @@ describe('fase 5b (prints): o lugar do "criar bot" à vista e a plaquinha dos co
       },
       view: () => sim.view(),
       nameOf: () => 'Bot',
-      primaries: PRIMARY_ORDER,
+      primaries: SLOT_ORDER[WEAPON_SLOT.primary]!,
       weaponNames: WEAPON_IDS,
       slowAllowed: true,
       log: () => {},
@@ -1152,14 +1168,14 @@ describe('as Ferramentas do Dono na cena (startGame, NullRenderer)', () => {
     expect(text()).toContain('botsnareserva:8');
     expect(hudText()).not.toContain('abates');
     expect(hudText()).toBe('');
-    // Os modificadores também (e voltando dela, o foco fica nos Modificadores: 4 para cima até o Criar bot).
-    for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
+    // Os modificadores também (e voltando dela, o foco fica nos Modificadores: 5 para cima até o Criar bot).
+    for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
     platform.tap('Enter');
     expect(text()).toContain('modificadoresaovivo');
     expect(hudText()).toBe('');
     platform.tap('Backspace');
     expect(text()).toContain('criarbot');
-    for (let i = 0; i < 4; i++) platform.tap('ArrowUp');
+    for (let i = 0; i < 5; i++) platform.tap('ArrowUp');
     platform.tap('Enter');
     expect(game.paused).toBe(false);
     expect(platform.logLines).toContain('[partida] dono: armou own.spawn');
@@ -1216,7 +1232,7 @@ describe('as Ferramentas do Dono na cena (startGame, NullRenderer)', () => {
     platform.tap('KeyP');
     platform.tap('ArrowUp');
     platform.tap('Enter');
-    for (let i = 0; i < 4; i++) platform.tap('ArrowDown');
+    for (let i = 0; i < 5; i++) platform.tap('ArrowDown');
     platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(platform.logLines).toContain('[partida] dono: câmera lenta 0,5×');
@@ -1538,7 +1554,8 @@ describe('a página do dono e a pausa com o item cabem (atlas real)', () => {
   const tools = ownerToolsScreen({
     spawnTeam: 'MMMMMMMMMMMMMMM',
     team: 'Roxo',
-    weapon: 'Big Brrt',
+    weaponClass: 'Explosivos',
+    weapon: 'Sewing Machine',
     slow: '0,25×',
     reserve: 16,
     focus: 'own-spawn',
@@ -1558,7 +1575,8 @@ describe('a página do dono e a pausa com o item cabem (atlas real)', () => {
       true,
       [
         ['own-spawn', 'down', 'own-team'],
-        ['own-team', 'down', 'own-weapon'],
+        ['own-team', 'down', 'own-class'],
+        ['own-class', 'down', 'own-weapon'],
         ['own-freeze', 'right', 'own-remove'],
         ['own-freeze', 'down', 'own-mods'],
         ['own-remove', 'down', 'own-slow'],

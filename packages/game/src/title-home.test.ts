@@ -1,5 +1,11 @@
 import { DEBUT_PRESET, type MatchRecipe } from '@boboforces/format';
-import { createLoadingModel, registerStrings, STRINGS_EXTRA_PT_BR, TITLE_CATEGORIES } from '@boboforces/ui';
+import {
+  createLoadingModel,
+  registerStrings,
+  STRINGS_EDITORS_PT_BR,
+  STRINGS_EXTRA_PT_BR,
+  TITLE_CATEGORIES,
+} from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { MENU_MAPS } from './maps.ts';
 import { MORE_MODE_CARDS, moreModePreset } from './more-modes.ts';
@@ -23,6 +29,7 @@ import {
 import { trainingPreset } from './training.ts';
 
 registerStrings(STRINGS_EXTRA_PT_BR);
+registerStrings(STRINGS_EDITORS_PT_BR);
 
 /** M13 (frente D): a cola da casa, do sofá e do loading. */
 describe('M13 (D): o que cada receita mostra', () => {
@@ -121,6 +128,8 @@ describe('M13 (D): a ficha do loading', () => {
       fillLoading(m, 'play', ffa, seed * 0x9e37);
       expect(m.tipKey).not.toBe('loading.tip.7');
     }
+    fillLoading(m, 'arsenal', null, 1);
+    expect([m.mapName, m.mapSprite, m.mapFacts]).toEqual(['Arsenal', '', '']);
     fillLoading(m, 'wardrobe', null, 1);
     expect(m).toMatchObject({ mapName: 'Meu Bobo', mapSprite: '', modeName: '', summary: '', mode: '' });
     fillLoading(m, 'vitrine', null, 1);

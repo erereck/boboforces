@@ -73,7 +73,9 @@ export type ModesHubOutcome =
   /** Abrir a Personalizada com a receita (`null` = o card Personalizada: o rascunho da sessão). */
   | { readonly kind: 'custom'; readonly recipe: MatchRecipe | null }
   /** Abrir o Surpreenda-me (`play` = o + no card: sortear e jogar direto). */
-  | { readonly kind: 'surprise'; readonly play: boolean };
+  | { readonly kind: 'surprise'; readonly play: boolean }
+  /** M14 (E): o Arsenal (as armas uma a uma). */
+  | { readonly kind: 'arsenal' };
 
 export interface ModesHubDeps {
   readonly platform: Platform;
@@ -428,6 +430,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
       select(card);
       if (card.kind === 'custom') return { kind: 'custom', recipe: null };
       if (card.kind === 'surprise') return { kind: 'surprise', play: false };
+      if (card.kind === 'arsenal') return { kind: 'arsenal' };
       openBriefing(card);
       return OPEN;
     }
@@ -483,6 +486,7 @@ export function createModesHubFlow(deps: ModesHubDeps): ModesHubFlow {
     if (e === null) return OPEN;
     if (e.kind === 'custom') return { kind: 'custom', recipe: null };
     if (e.kind === 'surprise') return { kind: 'surprise', play: true };
+    if (e.kind === 'arsenal') return { kind: 'arsenal' };
     return play(e, false);
   }
 

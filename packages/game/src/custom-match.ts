@@ -38,6 +38,7 @@ import {
   type TextParams,
 } from '@boboforces/ui';
 import { mapBotCap, mapForMode, mapGravity, mapName, mapsForMode, mapWeaponsInEffect, type MenuMap } from './maps.ts';
+import { allowedText, stepAllowed } from './allowed-weapons.ts';
 import { botCardLines } from './bot-card.ts';
 import { mapFactLines } from './map-card.ts';
 import { fortressName, moreCardFor, moreModePreset } from './more-modes.ts';
@@ -144,44 +145,6 @@ export const CUSTOM_BOTS: readonly BotRef[] = [
   'builtin:hunter-hank',
   'builtin:buddy',
   'builtin:goofy-gus',
-];
-
-/** Escolhas de "armas permitidas": todas, ou uma só. */
-/**
- * M2 (fase 5b): o Laboratório usa as mesmas escolhas de armas. M10 (fases 6 e 7): as armas novas, cada uma depois da
- * parecida (o revólver depois da pistola: a secundária escolhida como ela, AK5; "só revólver" troca a pistola).
- */
-export const ALLOWED_CHOICES: readonly (readonly string[])[] = [
-  [],
-  ['rifle'],
-  ['rifle.dmr'],
-  ['smg'],
-  ['shotgun'],
-  ['shotgun.auto'],
-  ['sniper'],
-  ['sniper.crossbow'],
-  ['rocket'],
-  ['rocket.grenade-launcher'],
-  ['lmg'],
-  ['pistol'],
-  ['pistol.revolver'],
-  ['knife'],
-];
-export const ALLOWED_KEYS: readonly StringKey[] = [
-  'custom.allowed.all',
-  'custom.allowed.rifle',
-  'custom.allowed.dmr',
-  'custom.allowed.smg',
-  'custom.allowed.shotgun',
-  'custom.allowed.autoShotgun',
-  'custom.allowed.sniper',
-  'custom.allowed.crossbow',
-  'custom.allowed.rocket',
-  'custom.allowed.grenadeLauncher',
-  'custom.allowed.lmg',
-  'custom.allowed.pistol',
-  'custom.allowed.revolver',
-  'custom.allowed.knife',
 ];
 
 function cycleIndex(n: number, i: number, delta: number): number {
@@ -1031,11 +994,9 @@ const WEAPON_ROWS: readonly RowDef[] = [
   {
     id: 'allowed',
     labelKey: 'custom.row.allowed',
-    value: (r) => t(ALLOWED_KEYS[allowedIndex(r)]!),
-    step: (r, d) => {
-      const i = cycleIndex(ALLOWED_CHOICES.length, allowedIndex(r), d);
-      return withWeapons(r, { allowed: ALLOWED_CHOICES[i]! });
-    },
+    value: (r) => allowedText(weapons(r).allowed ?? []),
+    // M14 (E): as setas passam pelas opções prontas; confirmar abre a página das 30 (`weapons-page.ts`, o fluxo).
+    step: (r, d) => withCustomWeapons(r, 'allowed', stepAllowed(weapons(r).allowed ?? [], d)),
   },
   {
     id: 'ammo',
@@ -1069,8 +1030,14 @@ const WEAPON_ROWS: readonly RowDef[] = [
   ),
 ];
 
-function allowedIndex(r: MatchRecipe): number {
-  return choiceIndex(weapons(r).allowed ?? []);
+/** M14 (E): a lista de armas que a linha `id` mexe (a da partida ou a de um time do Sandbox), ou `null`. */
+export function customWeapons(r: MatchRecipe, id: string): readonly string[] | null {
+  if (id === 'allowed') return weapons(r).allowed ?? [];
+  return id.startsWith('teamArms') ? (r.teams[Number(id.slice('teamArms'.length))]?.weapons ?? []) : null;
+}
+export function withCustomWeapons(r: MatchRecipe, id: string, list: readonly string[]): MatchRecipe {
+  if (id === 'allowed') return withWeapons(r, { allowed: list });
+  return withTeamField(r, Number(id.slice('teamArms'.length)), 'weapons', list.length > 0 ? list : undefined);
 }
 
 /** A escolha do bot do time `team` (o de fábrica, o da Oficina ou o esquadrão). */
@@ -1137,12 +1104,6 @@ function botRows(r: MatchRecipe): readonly RowDef[] {
 const TEAM_HPS = [1, 10, 25, 50, 75, 100, 150, 200, 300, 500, 1000];
 
 const teamHpOf = (r: MatchRecipe, team: number): number => r.teams[team]?.hp ?? players(r).hp ?? 100;
-
-/** Índice de uma lista de armas nas escolhas (`ALLOWED_CHOICES`; desconhecida = Todas). */
-function choiceIndex(list: readonly string[]): number {
-  const i = ALLOWED_CHOICES.findIndex((c) => c.length === list.length && c.every((id) => list.includes(id)));
-  return i < 0 ? 0 : i;
-}
 
 /** Troca um campo do time `team` (`undefined` tira o campo: o nome, a vida, as armas e a cor voltam ao padrão). */
 function withTeamField<K extends 'name' | 'hp' | 'weapons' | 'color'>(
@@ -1321,12 +1282,8 @@ function teamRows(r: MatchRecipe, view?: CustomView): readonly RowDef[] {
         id: `teamArms${i}`,
         labelKey: 'custom.row.teamArms',
         labelParams,
-        value: (rr) => t(ALLOWED_KEYS[choiceIndex(rr.teams[i]?.weapons ?? [])]!),
-        step: (rr, d) => {
-          const k = cycleIndex(ALLOWED_CHOICES.length, choiceIndex(rr.teams[i]?.weapons ?? []), d);
-          const list = ALLOWED_CHOICES[k]!;
-          return withTeamField(rr, i, 'weapons', list.length > 0 ? list : undefined);
-        },
+        value: (rr) => allowedText(rr.teams[i]?.weapons ?? []),
+        step: (rr, d) => withCustomWeapons(rr, `teamArms${i}`, stepAllowed(rr.teams[i]?.weapons ?? [], d)),
       },
     );
   }

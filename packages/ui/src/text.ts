@@ -9,7 +9,7 @@ export type TextParams = Readonly<Record<string, string | number>>;
 
 /**
  * Refino R3a (#79): as tabelas que chegam depois (`STRINGS_EXTRA_PT_BR`, com a cena e as telas de edição; a do Online;
- * M9: a do Switch). Registradas por quem as importa; antes disso, uma chave delas volta como a própria chave: o JS do
+ * M9: a do Switch; M14: `STRINGS_EDITORS_PT_BR`, só com as telas de edição). Registradas por quem as importa; antes disso, uma chave delas volta como a própria chave: o JS do
  * menu só cita as que desenha depois do registro (o `size-check` confere, `tools/size-check/src/strings-check.ts`).
  */
 const extraStrings: Record<string, string> = {};

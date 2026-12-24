@@ -3,7 +3,7 @@
  * chunk do menu na web (tecnico.md §16.4: menu ≤ 350 KB). Regra 15: o `import()` fica no `apps/web`; o Switch e os
  * testes ligam direto. O `game` recebe este módulo por `GameDeps.loadEditors` e o pede no 1º frame do menu.
  */
-import { registerStrings, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
+import { registerStrings, STRINGS_EDITORS_PT_BR, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
 
 export {
   CUSTOM_TAB_LABELS,
@@ -26,8 +26,9 @@ export { customMatchScreen, labScreen, workshopScreen } from '@boboforces/ui';
 // Refino R3a (#79): a tabela de textos da cena também vale aqui (o Laboratório e a Oficina podem abrir antes dela).
 // M6 (fase 1): o jogo registra a tabela ao receber este módulo (`EXTRA_STRINGS`): o empacotador da web descarta a
 // chamada solta no topo do módulo (o pacote é `sideEffects: false`), e os textos ficavam crus antes da 1ª partida.
-registerStrings(STRINGS_EXTRA_PT_BR);
-export { STRINGS_EXTRA_PT_BR as EXTRA_STRINGS };
+// M14 (E): com a tabela que só estas telas usam (a cena não a traz, e a 1ª partida não paga por ela).
+export const EXTRA_STRINGS: Readonly<Record<string, string>> = { ...STRINGS_EXTRA_PT_BR, ...STRINGS_EDITORS_PT_BR };
+registerStrings(EXTRA_STRINGS);
 // M4 (fase 2c): o importador da pasta `oficina/` (só o Switch usa; fora do menu da web).
 export { importWorkshopFiles } from './workshop-files.ts';
 export { createOnscreenKeyboard } from './onscreen-keyboard.ts';
@@ -44,5 +45,7 @@ export { createSettingsFlow } from './settings-flow.ts';
 // M13 (frente A): o carregador das miniaturas da UI (o menu leva só o desenho do sprite).
 export { createUiThumbsLoader } from './thumbs.ts';
 export { shareCodeFromHash } from '@boboforces/format';
+// M14 (E): o Arsenal (o 3D continua na cena: o jogo passa a fábrica no pedido, `SceneRequest.arsenal`).
+export { createArsenal } from './arsenal.ts';
 // M13 (frente C): o hub de Modos e o briefing (o catálogo dos modos e o fluxo; a frente E ligou no `game.ts`).
 export { createModesHubFlow, type ModesHubFlow, type ModesHubOpen, type ModesHubOutcome } from './modes-hub.ts';

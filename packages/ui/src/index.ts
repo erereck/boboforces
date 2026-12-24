@@ -4,6 +4,8 @@
 export * from './strings.pt-BR.ts';
 // Refino R3a (#79): a tabela da cena e das telas de edição (só quem a importa a carrega).
 export * from './strings-extra.pt-BR.ts';
+// M14 (E): os textos que só o pedaço das telas de edição usa (fora da 1ª partida).
+export * from './strings-editors.pt-BR.ts';
 // M5 (fase 4c): a tabela das telas do Online (só o pedaço do Online a importa).
 export * from './strings-online.pt-BR.ts';
 // M9 (fase 0): a tabela do Switch (os avisos da casca e as telas de teste; só o Switch e a prévia do título dele).
@@ -44,6 +46,8 @@ export * from './screens/couch.ts';
 export * from './screens/online.ts';
 // M1 (contratos; desenho da frente ui-fontes): HUD por vista, painel F2 e tela genérica de teste.
 export * from './screens/hud.ts';
+export * from './screens/weapon-picker.ts';
+export * from './screens/weapon-grid.ts';
 export * from './screens/debug-panel.ts';
 // M2 (fase 2d): kill feed, placar do Tab e contagem inicial.
 export * from './screens/match-hud.ts';

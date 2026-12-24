@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { BUDGETS, RETIRED_ASSETS_FAIL } from './budgets.ts';
 import { checkBudgets, formatBytes, formatReport, measureDist, onDemandImports } from './measure.ts';
 import { checkMenuModules, formatModuleCheck, type ModuleCheck } from './modules.ts';
-import { lateKeysIn } from './strings-check.ts';
+import { editorKeys, lateKeysIn } from './strings-check.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const DEFAULT_DIST = join(REPO_ROOT, 'apps', 'web', 'dist');
@@ -98,6 +98,12 @@ for (const f of report.initial) {
   if (!f.path.endsWith('.js') && !f.path.endsWith('.mjs')) continue;
   const late = lateKeysIn(readFileSync(join(dist, f.path), 'utf8'));
   if (late.length > 0) problems.push(`${f.path} cita chaves de texto de fora da tabela do menu: ${late.join(', ')}`);
+}
+// M14 (E): e o texto que a partida desenharia cru (a chave só chega com as telas de edição).
+for (const f of report.firstMatch) {
+  if (!/\.m?js$/.test(f.path)) continue;
+  const missing = lateKeysIn(readFileSync(join(dist, f.path), 'utf8'), editorKeys());
+  if (missing.length > 0) problems.push(`${f.path} cita chaves de texto só das telas de edição: ${missing.join(', ')}`);
 }
 // M13 (frente E): o código sob demanda (o `editors`) só por `import()`: um import estático da primeira partida o puxaria.
 for (const f of report.firstMatch) {

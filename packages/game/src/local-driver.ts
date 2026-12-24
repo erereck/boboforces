@@ -59,6 +59,9 @@ export interface LocalDriverConfig {
   readonly figureTable?: FigureGameTable;
   /** M2: primária de cada controlador no 1º spawn (`SimConfig.primaries`); ausente = o sorteio dos bots (`botPrimaries`). */
   readonly primaries?: ReadonlyArray<number>;
+  /** M14 (E): a secundária e o corpo a corpo do 1º spawn (`SimConfig.secondaries` e `melees`); ausentes = os de sempre. */
+  readonly secondaries?: ReadonlyArray<number>;
+  readonly melees?: ReadonlyArray<number>;
   /** M2 (fase 2d): contagem antes da partida (`SimConfig.countdownS`); ausente = sem contagem. */
   readonly countdownS?: number;
   /** M3 (fase 1c): humanos do sofá com cérebro de reserva (`BotDirectorConfig.standby`): um bot assume quem sai. */
@@ -114,6 +117,8 @@ export function createMatchSim(config: LocalDriverConfig): Sim {
     ...(config.figureTable ? { figureTable: config.figureTable } : {}),
     // M2: bots com a primária sorteada pela semente (`botPrimaries` da IA); o bench fixa a dele.
     primaries: config.primaries ?? botPrimaries(recipe, humans, config.owner?.reserve ?? 0),
+    ...(config.secondaries !== undefined ? { secondaries: config.secondaries } : {}),
+    ...(config.melees !== undefined ? { melees: config.melees } : {}),
     ...(config.countdownS !== undefined ? { countdownS: config.countdownS } : {}),
     ...(config.owner !== undefined ? { owner: config.owner } : {}),
   });

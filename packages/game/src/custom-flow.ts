@@ -36,6 +36,8 @@ import {
   stepCustom,
   viewTeam,
   type CustomLimits,
+  customWeapons,
+  withCustomWeapons,
 } from './custom-match.ts';
 import { mapName } from './maps.ts';
 import { createMenuController, followTab, type UiFrame } from './menu.ts';
@@ -45,6 +47,7 @@ import { presetShortcut, presetSummary } from './presets-ui.ts';
 import type { SaveStore } from './save-store.ts';
 import { shareAvailable, type ShareFlow } from './share.ts';
 import { createTabsFit } from './tabs-fit.ts';
+import { createWeaponsPage } from './weapons-page.ts';
 
 /**
  * M13 (Q3a): a Personalizada inteira no pedaço dos editores (antes, o controlador morava no `game.ts`, no menu da web):
@@ -160,6 +163,9 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
   let wanted: MatchRecipe['teams'] | null = null;
   let typing: NameEntry | null = null;
   let sharing = false;
+  /** M14 (E): a página das armas aberta por cima, e a linha que a abriu. */
+  const arms = createWeaponsPage();
+  let armsRow: string | null = null;
   /** O foco com que a tela foi montada (a frase de ajuda e a ficha seguem o foco). */
   let builtFocus: string | null = null;
   let openedTab = 0;
@@ -241,6 +247,12 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
       team = (((viewTeam(recipe, { team }) + (delta === 0 ? 1 : delta)) % n) + n) % n;
       return;
     }
+    const list = delta === 0 ? customWeapons(recipe, id) : null;
+    if (list !== null) {
+      armsRow = id;
+      arms.open(list, id === 'allowed' ? 'weapons.page.title' : 'weapons.page.team');
+      return;
+    }
     typing = customNameEntry(
       id,
       delta,
@@ -289,7 +301,20 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
     }
   }
 
+  /** A página das armas fechou: a lista vai para a receita. */
+  function closeArms(): void {
+    if (armsRow === null) return;
+    if (arms.changed) recipe = withCustomWeapons(recipe, armsRow, arms.weapons);
+    note = arms.kept ? t('weapons.page.kept') : '';
+    armsRow = null;
+    rebuild();
+  }
+
   function act(a: string, delta = 0): CustomOutcome {
+    if (armsRow !== null) {
+      if (!arms.act(a, delta)) closeArms();
+      return OPEN;
+    }
     if (a === CUSTOM_ACTION.back) return back();
     if (a === CUSTOM_ACTION.start) return { kind: 'start', recipe };
     if (a === CUSTOM_ACTION.watch && !room) return { kind: 'watch', recipe };
@@ -336,6 +361,7 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
       typing?.close();
       typing = null;
       sharing = false;
+      armsRow = null;
       recipe = o.recipe;
       tab = o.tab ?? 0;
       room = o.room === true;
@@ -368,6 +394,12 @@ export function createCustomFlow(deps: CustomFlowDeps): CustomFlow {
         sharing = false;
         note = r.note;
         rebuild();
+        menu.draw(list, ui);
+        return OPEN;
+      }
+      if (armsRow !== null) {
+        if (arms.frame(input, raw, ui, list)) return OPEN;
+        closeArms();
         menu.draw(list, ui);
         return OPEN;
       }

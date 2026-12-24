@@ -202,12 +202,14 @@ export function fillLoading(
 ): void {
   const play = kind === 'play' && recipe !== null;
   const card = play ? homeCard(recipe) : '';
-  model.mapName = kind === 'wardrobe' ? t('menu.bobo') : t(`map.${map}` as StringKey);
+  // O Meu Bobo e o Arsenal (M14) não têm partida: só o nome.
+  const alone = kind === 'wardrobe' ? 'menu.bobo' : kind === 'arsenal' ? 'mode.name.arsenal' : null;
+  model.mapName = t(alone ?? (`map.${map}` as StringKey));
   model.summary = play ? homeSummary(recipe) : '';
   model.mode = card;
-  model.mapSprite = kind === 'wardrobe' ? '' : `map:${map}`;
-  model.mapFacts = kind === 'wardrobe' ? '' : mapFactsLine(map);
-  model.mapAbout = kind === 'wardrobe' ? '' : firstText(`map.about.${map}`);
+  model.mapSprite = alone !== null ? '' : `map:${map}`;
+  model.mapFacts = alone !== null ? '' : mapFactsLine(map);
+  model.mapAbout = alone !== null ? '' : firstText(`map.about.${map}`);
   model.modeName = play ? homeCardName(recipe, card) : '';
   model.modePitch = play ? homeCardPitch(card) : '';
   startLoadingTip(model, seed);

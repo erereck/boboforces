@@ -50,6 +50,7 @@ import { ACTOR_KIND, NO_FIGURE, type ActorBuffer } from '@boboforces/render/data
 import { hashToHex } from '@boboforces/shared';
 import {
   entityIndex,
+  WEAPON_CODE,
   ENTITY_FLAG,
   ENTITY_KIND,
   expandRecipe,
@@ -69,6 +70,7 @@ import {
   OPTION,
   parseFontPack,
   shareScreen,
+  STRINGS_EDITORS_PT_BR,
   STRINGS_EXTRA_PT_BR,
   t as t_,
   uiScale,
@@ -1657,8 +1659,8 @@ describe('câmera', () => {
 
 describe('textos', () => {
   it('todo código de ISSUE_CODES (format) tem texto issue.<código> na tabela pt-BR', () => {
-    // M9 (fase 0): os avisos dos validadores moram na tabela extra (só o compartilhar, nos editores, mostra).
-    const keys = Object.keys(STRINGS_EXTRA_PT_BR);
+    // M9 (fase 0): os avisos dos validadores fora do menu; M14 (E): na tabela dos editores (só o compartilhar mostra).
+    const keys = Object.keys(STRINGS_EDITORS_PT_BR);
     for (const code of ISSUE_CODES) expect(keys, code).toContain(`issue.${code}`);
   });
 });
@@ -1684,11 +1686,11 @@ describe('título, menu principal e Surpreenda-me (M2, fase 4c)', () => {
   it('Surpreenda-me sorteia, Jogar começa a partida sorteada e o JOGAR seguinte repete o mesmo preset', async () => {
     const { platform, game } = await bootToTitle();
     // M13 (E): Modos (o hub, com o foco nos Times) → E 3 vezes (Festa, Sobrevivência, Criar e treinar, na mesma coluna:
-    // o Bobo Training) → o Surpreenda-me, o 4º card da fileira.
+    // o Bobo Training) → o Surpreenda-me, o 5º card da fileira (M14: o Arsenal é o 2º).
     titleTo(platform, 'modes');
     expect(game.screen).toBe('modes');
     for (let i = 0; i < 3; i++) platform.tap('KeyE');
-    for (let i = 0; i < 3; i++) platform.tap('ArrowRight');
+    for (let i = 0; i < 4; i++) platform.tap('ArrowRight');
     platform.tap('Enter');
     expect(game.screen).toBe('surprise');
     // M8 (fase 3): Rolar de novo (à esquerda de Jogar) fica na tela; Jogar começa a partida.
@@ -1889,6 +1891,39 @@ describe('Modos: o hub e o briefing (M13, E; antes a Partida Rápida, M2 fase 4d
     await untilRunning(platform, game);
     fake.send('modes');
     platform.pump(1);
+    expect(game.screen).toBe('modes');
+    platform.tap('Escape');
+    expect(game.screen).toBe('title');
+    game.dispose();
+  }, 120_000);
+
+  it('M14 (E): o Arsenal do hub: Testar abre o Treino com a arma na mão, o Sair volta a ele na mesma arma, e aos Modos', async () => {
+    const fake = signalScene();
+    const { platform, game } = await bootToTitle('web', { loadScene: fake.loadScene });
+    titleTo(platform, 'modes');
+    // Clássicos → Festa → Sobrevivência → Criar e treinar; o Arsenal é o 2º card.
+    for (let i = 0; i < 3; i++) platform.tap('KeyE');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    expect(game.scene!.weapon).toBe(WEAPON_CODE.rifle);
+    // A 2ª da classe, o Testar (a → da arma) e o Treino.
+    platform.tap('ArrowDown');
+    platform.tap('ArrowRight');
+    platform.tap('Enter');
+    await untilRunning(platform, game);
+    expect(game.scene!.weapon).toBeUndefined();
+    platform.pump(20);
+    const sim = game.match!.sim;
+    const me = entityIndex(sim.controllerEntity(0));
+    expect(sim.view().weapon[me]).toBe(WEAPON_CODE.burstRifle);
+    // O Treino não vira a última partida; o Sair volta ao Arsenal, na mesma arma.
+    expect(game.save.presets.recent).toHaveLength(0);
+    fake.send('quit');
+    platform.pump(1);
+    await untilRunning(platform, game);
+    expect(game.scene!.weapon).toBe(WEAPON_CODE.burstRifle);
+    platform.tap('Escape');
     expect(game.screen).toBe('modes');
     platform.tap('Escape');
     expect(game.screen).toBe('title');

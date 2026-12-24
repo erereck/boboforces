@@ -1,3 +1,4 @@
+import type { EditorStringKey } from './strings-editors.pt-BR.ts';
 import type { ExtraStringKey } from './strings-extra.pt-BR.ts';
 import type { OnlineStringKey } from './strings-online.pt-BR.ts';
 import type { SwitchStringKey } from './strings-switch.pt-BR.ts';
@@ -8,7 +9,7 @@ import type { SwitchStringKey } from './strings-switch.pt-BR.ts';
  * Nomes bobos de modos/armas/bots ficam em inglês (decisão #15); o resto da interface é pt-BR.
  * M9 (fase 0): esta é a tabela do MENU (o que aparece antes de qualquer outro pedaço chegar: título, Modos, Partida
  * Rápida, sofá, Novidades, loading). O resto mora nas tabelas que chegam depois (`strings-extra.pt-BR.ts`, com a cena
- * e os editores; `strings-online.pt-BR.ts`; `strings-switch.pt-BR.ts`, só no Switch): o menu da web tem teto de 350 KB.
+ * e os editores; `strings-editors.pt-BR.ts`, só com os editores; `strings-online.pt-BR.ts`; `strings-switch.pt-BR.ts`, só no Switch): o menu da web tem teto de 350 KB.
  */
 export const STRINGS_PT_BR = {
   /**
@@ -119,6 +120,9 @@ export const STRINGS_PT_BR = {
    * na ordem dos índices do `FigureLook`.
    */
   'menu.bobo': 'Meu Bobo',
+  // M14 (E): citadas no JS do menu (o nome no loading do Arsenal e a regra de armas do card do bot).
+  'mode.name.arsenal': 'Arsenal',
+  'rule.weaponCount': '{n} armas',
 
   /** Tela de loading (etapas cronometradas no bench: `loading_ms`). */
   'loading.title': 'Carregando',
@@ -288,4 +292,5 @@ export const STRINGS_PT_BR = {
  * As chaves das quatro tabelas: a do menu (esta), a que chega com a cena e os editores (`strings-extra.pt-BR.ts`), a
  * do Online (`strings-online.pt-BR.ts`, M5) e a do Switch (`strings-switch.pt-BR.ts`, M9).
  */
-export type StringKey = keyof typeof STRINGS_PT_BR | ExtraStringKey | OnlineStringKey | SwitchStringKey;
+export type StringKey =
+  keyof typeof STRINGS_PT_BR | ExtraStringKey | EditorStringKey | OnlineStringKey | SwitchStringKey;

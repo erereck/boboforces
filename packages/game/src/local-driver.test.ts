@@ -1,6 +1,7 @@
 import { createHeadlessMatch } from '@boboforces/ai';
 import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
-import { BOT_CONTROLLER_BASE, type OwnerCommand } from '@boboforces/sim';
+import { WEAPON_SLOT_COUNT } from '@boboforces/input';
+import { BOT_CONTROLLER_BASE, WEAPON_CODE, type OwnerCommand } from '@boboforces/sim';
 import { buildTestArena } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 import { createLocalDriver } from './local-driver.ts';
@@ -79,5 +80,22 @@ describe('LocalDriver: as ondas do Zombies (Z1)', () => {
     };
     expect(firstWave()).toBe(6);
     expect(firstWave(false)).toBe(10);
+  });
+});
+
+describe('LocalDriver: as armas do 1º nascer (M14, E)', () => {
+  it('`secondaries` e `melees` chegam à sim: o jogador nasce com a dupla e a marreta', () => {
+    const driver = createLocalDriver({
+      recipe: { ...recipe, teams: [{ humans: 1, bots: [] }, { bots: [] }] },
+      map: buildTestArena(),
+      humans: 1,
+      writeHumanFrame: () => {},
+      secondaries: [WEAPON_CODE.pocketShotgun],
+      melees: [WEAPON_CODE.hammer],
+    });
+    const v = driver.sim.view();
+    const at = (driver.sim.controllerEntity(0) & 0xffff) * WEAPON_SLOT_COUNT;
+    expect([v.loadout[at + 1], v.loadout[at + 2]]).toEqual([WEAPON_CODE.pocketShotgun, WEAPON_CODE.hammer]);
+    driver.dispose();
   });
 });

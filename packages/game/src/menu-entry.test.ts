@@ -1,5 +1,13 @@
 import { DEBUT_PRESET } from '@boboforces/format';
-import { createDrawList, MOTION, pushRect, registerStrings, resetDrawList, STRINGS_EXTRA_PT_BR } from '@boboforces/ui';
+import {
+  createDrawList,
+  MOTION,
+  pushRect,
+  registerStrings,
+  resetDrawList,
+  STRINGS_EDITORS_PT_BR,
+  STRINGS_EXTRA_PT_BR,
+} from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import { createMenuEntry, firstContentCommand } from './menu-entry.ts';
 import { fortressName, MORE_MODE_CARDS, moreCardFor, moreModePreset } from './more-modes.ts';
@@ -8,6 +16,7 @@ import { trainingPreset } from './training.ts';
 import { stepCustom } from './custom-match.ts';
 
 registerStrings(STRINGS_EXTRA_PT_BR);
+registerStrings(STRINGS_EDITORS_PT_BR);
 
 /** Uma tela de teste: o fundo da tela inteira e um botão. */
 function screen(list: ReturnType<typeof createDrawList>): void {

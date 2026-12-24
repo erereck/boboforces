@@ -38,6 +38,9 @@ describe('card do bot', () => {
     const only = (...weapons: string[]): string => ruleTags({ ...DEFAULT_BOT_RULES, weapons })[0]!;
     expect(only('smg.rapid', 'knife.hammer')).toBe('só SMG rápida, marreta');
     expect(only('shotgun.auto')).toBe('só escopeta automática');
+    // M14 (E): a lista comprida (da página das armas) vira a conta.
+    expect(only('rifle', 'smg', 'sniper')).toBe('só fuzil, SMG, sniper');
+    expect(only('rifle', 'smg', 'sniper', 'lmg', 'knife')).toBe('só 5 armas');
   });
 
   it('o card mostra a habilidade, a cabeça, a mira e as regras; os de fábrica têm nome da tabela', () => {

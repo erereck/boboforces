@@ -4,11 +4,12 @@ import type { Platform } from '@boboforces/platform-api';
 import type { Rng } from '@boboforces/shared';
 import { LAB_ACTION, labScreen, t, TABBED_ROW_PREFIX, TABBED_TAB_PREFIX, type DrawList } from '@boboforces/ui';
 import { botDisplayName, copyName, isBuiltinBot, newBotId } from './bot-card.ts';
-import { LAB_TAB_LABELS, LAB_TABS, labHelp, labRows, labSummary, rollBotName, stepLab } from './lab.ts';
+import { LAB_TAB_LABELS, LAB_TABS, labHelp, labRows, labSummary, rollBotName, stepLab, withLabWeapons } from './lab.ts';
 import { createMenuController, followTab, type UiFrame } from './menu.ts';
 import { startNameEntry, type NameEntry } from './name-entry.ts';
 import type { SaveStore } from './save-store.ts';
 import type { TrainingReport } from './scene-api.ts';
+import { createWeaponsPage } from './weapons-page.ts';
 
 /**
  * M13 (Q3a): o Laboratório inteiro no pedaço dos editores, no molde da Oficina (`createWorkshopFlow`): antes, o
@@ -57,6 +58,9 @@ export function createLabFlow(deps: LabFlowDeps): LabFlow {
   let dirty = false;
   let discardAsked = false;
   let typing: NameEntry | null = null;
+  /** M14 (E): a página das armas do bot aberta por cima. */
+  const arms = createWeaponsPage();
+  let arming = false;
   /** O foco com que a tela foi montada (a frase de ajuda é dele). */
   let builtFocus: string | null = null;
   const allNames = (): Set<string> => new Set([...save.bots, ...factoryBots].map(botDisplayName));
@@ -98,7 +102,21 @@ export function createLabFlow(deps: LabFlowDeps): LabFlow {
     note = typing.system ? t('lab.typing') : '';
   }
 
+  function closeArms(): void {
+    if (arms.changed) {
+      doc = withLabWeapons(doc, arms.weapons);
+      dirty = true;
+    }
+    note = arms.kept ? t('weapons.page.kept') : '';
+    arming = false;
+    rebuild();
+  }
+
   function act(a: string, delta = 0): LabOutcome {
+    if (arming) {
+      if (!arms.act(a, delta)) closeArms();
+      return OPEN;
+    }
     if (a === LAB_ACTION.back) {
       if (dirty && !discardAsked) {
         discardAsked = true;
@@ -124,7 +142,11 @@ export function createLabFlow(deps: LabFlowDeps): LabFlow {
         doc = { ...doc, name: rollBotName(deps.rng, allNames()) };
         dirty = true;
       } else if (tabId === 'name' && id === 'name') startTyping();
-      else {
+      else if (id === 'weapons' && delta === 0) {
+        arming = true;
+        arms.open(doc.rules.weapons, 'weapons.page.bot');
+        return OPEN;
+      } else {
         const next = stepLab(tabId, doc, id, delta);
         if (next !== doc) {
           doc = next;
@@ -149,6 +171,7 @@ export function createLabFlow(deps: LabFlowDeps): LabFlow {
     open(bot, fresh = false) {
       typing?.close();
       typing = null;
+      arming = false;
       if (isBuiltinBot(bot)) {
         const ids = new Set([...save.bots.map((b) => b.id), ...factoryBots.map((b) => b.id)]);
         doc = { ...bot, id: newBotId(deps.rng, ids), name: copyName(botDisplayName(bot), allNames()) };
@@ -186,6 +209,13 @@ export function createLabFlow(deps: LabFlowDeps): LabFlow {
         typing = null;
         if (note === t('lab.typing')) note = '';
         rebuild();
+      }
+      if (arming) {
+        if (!arms.frame(input, raw, ui, list)) {
+          closeArms();
+          menu.draw(list, ui);
+        }
+        return OPEN;
       }
       const nav = menu.update(input, raw, ui);
       let out = OPEN;

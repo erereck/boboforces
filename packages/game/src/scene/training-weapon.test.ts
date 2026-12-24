@@ -1,11 +1,13 @@
-import { paintPrimaryFor, WEAPON_CODE, weaponDef } from '@boboforces/sim';
+import { paintPrimaryFor, WEAPON_CODE, weaponCodeOf, weaponDef } from '@boboforces/sim';
 import type { ButtonNode, UiNode } from '@boboforces/ui';
 import { describe, expect, it } from 'vitest';
 import {
   primaryCaption,
-  TRAINING_WEAPON_ACTION,
+  TRAINING_WEAPON_BACK,
+  trainingClasses,
+  trainingWeaponPage,
   trainingWeaponPick,
-  trainingWeaponScreen,
+  type TrainingWeaponState,
   weaponCaption,
 } from './training-weapon.ts';
 
@@ -29,20 +31,54 @@ describe('o tipo e a munição da arma e o "Trocar arma" do Treino (M13, Q1b)', 
     expect(primaryCaption(WEAPON_CODE.rifle, 'Fuzil', false, true)).toBe('Fuzil');
   });
 
-  it('a página: uma arma por botão (nome e legenda), a da mão em destaque e com o foco, e Voltar', () => {
-    const tree = trainingWeaponScreen.build({
-      names: ['Rattler', 'Pinpoint', 'Buzzer'],
-      captions: ['Fuzil · 30/90', 'Sniper · 5/15', 'Submetralhadora · 40/120'],
-      current: 1,
-    });
-    const bs = buttons(tree);
-    expect(bs.map((b) => b.action)).toEqual(['weapon:0', 'weapon:1', 'weapon:2', TRAINING_WEAPON_ACTION.back]);
-    expect(bs[1]!.variant).toBe('primary');
-    expect(bs[1]!.autofocus).toBe(true);
-    expect(bs[0]!.value).toEqual({ literal: 'Fuzil · 30/90' });
-    expect(trainingWeaponPick('weapon:2', 3)).toBe(2);
-    expect(trainingWeaponPick('weapon:3', 3)).toBe(-1);
-    expect(trainingWeaponPick('back', 3)).toBe(-1);
-    expect(trainingWeaponPick(null, 3)).toBe(-1);
+  const C = {
+    ...WEAPON_CODE,
+    dmr: weaponCodeOf('rifle.dmr'),
+    revolver: weaponCodeOf('pistol.revolver'),
+  };
+  const state = (over: Partial<TrainingWeaponState> = {}): TrainingWeaponState => ({
+    codes: [C.rifle, C.dmr, C.smg, C.shotgun, C.pistol, C.revolver, C.knife],
+    nameOf: (c) => `arma ${c}`,
+    captionOf: (c) => `legenda ${c}`,
+    held: C.pistol,
+    lastOf: () => -1,
+    focus: null,
+    ...over,
+  });
+
+  it('M14 (E): as classes na ordem, só as que têm arma liberada', () => {
+    expect(trainingClasses(state().codes).map((c) => c.cls)).toEqual([
+      'rifles',
+      'smgs',
+      'shotguns',
+      'precision',
+      'pistols',
+      'melee',
+    ]);
+  });
+
+  it('M14 (E): abre na classe da arma da mão, com ela em destaque, e o foco numa classe mostra as dela', () => {
+    const open = buttons(trainingWeaponPage(state()));
+    const weapons = open.filter((b) => b.action.startsWith('weapon:'));
+    expect(weapons.map((b) => b.action)).toEqual([`weapon:${C.pistol}`, `weapon:${C.revolver}`]);
+    expect(weapons[0]!.variant).toBe('primary');
+    expect(weapons[0]!.autofocus).toBe(true);
+    expect(open.at(-1)!.action).toBe(TRAINING_WEAPON_BACK);
+    const rifles = buttons(trainingWeaponPage(state({ focus: 'class:rifles' })));
+    expect(rifles.filter((b) => b.action.startsWith('weapon:')).map((b) => b.action)).toEqual([`weapon:${C.rifle}`]);
+  });
+
+  it('M14 (E): escolher a arma dá ela; escolher a classe, a última usada dela (ou a 1ª)', () => {
+    const s = state();
+    expect(trainingWeaponPick(`weapon:${C.smg}`, s)).toBe(C.smg);
+    expect(trainingWeaponPick(`weapon:${C.rocket}`, s)).toBe(-1);
+    // A classe com o foco (aberta) dá a arma; a fechada (o 1º toque do dedo) só abre.
+    expect(trainingWeaponPick('class:precision', s)).toBe(-1);
+    expect(trainingWeaponPick('class:precision', { ...s, focus: 'class:precision' })).toBe(C.dmr);
+    const pistols = state({ held: C.rifle, lastOf: () => C.revolver, focus: 'class:pistols' });
+    expect(trainingWeaponPick('class:pistols', pistols)).toBe(C.revolver);
+    expect(trainingWeaponPick('class:nada', s)).toBe(-1);
+    expect(trainingWeaponPick(TRAINING_WEAPON_BACK, s)).toBe(-1);
+    expect(trainingWeaponPick(null, s)).toBe(-1);
   });
 });

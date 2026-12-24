@@ -69,7 +69,7 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
   const recipe = sceneRecipe(request, profile);
   // M2 (fase 5c): o mapa da receita (Construto ou Ringue).
   // M12 (fase 7b, revisão): o índice de lugares da IA só onde há IA (o amigo online e o provador não têm).
-  const withAi = request.kind !== 'wardrobe' && request.online?.role !== 'client';
+  const withAi = request.kind !== 'wardrobe' && request.kind !== 'arsenal' && request.online?.role !== 'client';
   const loader = createConstrutoLoader(host, recipe.recipe.map, withAi);
   const loading: LoadingModel = loader.model;
   // M12 (fase 3): o loading fala do jogo: o Meu Bobo pelo nome dele, o resumo da partida e uma dica sorteada pela
@@ -160,7 +160,8 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
         capacity: Math.floor(loaded.models.reservedCount / FIGURE_SKIN_LAYERS),
         // O editor do Meu Bobo pinta o look a cada mudança (também no Switch); o gancho dos prints, só fora dele.
         onDemand: platform.id !== 'switch' || request.kind === 'wardrobe',
-        ...(request.kind === 'wardrobe' ? { botLooks: 1 } : {}),
+        // M14 (E): o Meu Bobo e o Arsenal não têm bots: um look só (no Switch, menos skins para pintar no loading).
+        ...(request.kind === 'wardrobe' || request.kind === 'arsenal' ? { botLooks: 1 } : {}),
         // M2 (fase 6c): o Meu Bobo veste o jogador 1, no time dele (sem time no FFA).
         ...(recipe.humans > 0 ? { player: { look: host.bobo.current.look, team: humanTeam() } } : {}),
       });
@@ -253,6 +254,10 @@ export function createConstrutoScene(host: SceneHost, request: SceneRequest): Sc
     },
     couchSeats() {
       return match?.couchSeats() ?? null;
+    },
+    // M14 (E): também no loading (−1): o núcleo sabe por ela que a cena é o Arsenal.
+    get weapon() {
+      return request.kind === 'arsenal' ? (match?.weapon ?? -1) : undefined;
     },
     pause(): void {
       if (match) match.pause();

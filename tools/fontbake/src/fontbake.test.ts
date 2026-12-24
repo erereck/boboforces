@@ -4,6 +4,7 @@ import { brotliCompressSync } from 'node:zlib';
 import {
   COMPOSED_CHARS,
   parseFontPack,
+  STRINGS_EDITORS_PT_BR,
   STRINGS_EXTRA_PT_BR,
   STRINGS_ONLINE_PT_BR,
   STRINGS_PT_BR,
@@ -363,8 +364,14 @@ describe('conjuntos de glifos (decisão #54)', () => {
     const display = new Set(DISPLAY_CODEPOINTS);
     const outHud = new Set<string>();
     const outDisplay = new Set<string>();
-    // M9 (fase 0): as quatro tabelas (a do menu ficou só com o que o menu mostra).
-    const tables = [STRINGS_PT_BR, STRINGS_EXTRA_PT_BR, STRINGS_ONLINE_PT_BR, STRINGS_SWITCH_PT_BR];
+    // M9 (fase 0): todas as tabelas (a do menu ficou só com o que o menu mostra; M14: a das telas de edição).
+    const tables = [
+      STRINGS_PT_BR,
+      STRINGS_EXTRA_PT_BR,
+      STRINGS_EDITORS_PT_BR,
+      STRINGS_ONLINE_PT_BR,
+      STRINGS_SWITCH_PT_BR,
+    ];
     for (const raw of tables.flatMap((table) => Object.values(table) as string[])) {
       // O ™ fica fora do atlas: o drawText do ui o compõe com T e M (`COMPOSED_CHARS`). A quebra de linha separa as
       // linhas de um parágrafo (o aviso do Online): não é glifo.

@@ -53,8 +53,8 @@ interface ModeDef {
   readonly category: Exclude<HubCategory, 'continue' | 'ready'>;
   readonly nameKey: StringKey;
   readonly lineKey: StringKey;
-  /** `recipe` joga uma receita; `custom` abre a Personalizada; `surprise` abre o Surpreenda-me. */
-  readonly kind: 'recipe' | 'custom' | 'surprise';
+  /** `recipe` joga uma receita; `custom` abre a Personalizada; `surprise`, o Surpreenda-me; `arsenal` (M14), o Arsenal. */
+  readonly kind: 'recipe' | 'custom' | 'surprise' | 'arsenal';
   /** Os mapas do modo (o primeiro é o de série). */
   readonly maps: readonly string[];
   readonly size: SizeKind;
@@ -346,6 +346,22 @@ const MODE_DEFS: readonly ModeDef[] = [
     base: () => trainingPreset(),
   },
   {
+    // M14 (E): as armas uma a uma, com o Testar (o Bobo Training com ela na mão).
+    id: 'arsenal',
+    category: 'create',
+    nameKey: 'mode.name.arsenal',
+    lineKey: 'hub.line.arsenal',
+    kind: 'arsenal',
+    maps: [],
+    size: 'none',
+    level: false,
+    durations: [],
+    couch: 1,
+    online: false,
+    base: () => null,
+    sprite: 'map:ringue',
+  },
+  {
     id: 'custom',
     category: 'create',
     nameKey: 'mode.name.custom',
@@ -510,7 +526,7 @@ export interface HubEntry {
   /** O id do card: o do modo (`gunGame`), `recent:<i>`, `fav:<i>` ou `ready:<i>`. */
   readonly id: string;
   readonly category: HubCategory;
-  readonly kind: 'mode' | 'recipe' | 'custom' | 'surprise';
+  readonly kind: 'mode' | 'recipe' | 'custom' | 'surprise' | 'arsenal';
   /** O card de modo que ela joga (a de uma receita; `null` se nenhum). */
   readonly card: string | null;
   readonly name: string;

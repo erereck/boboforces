@@ -26,6 +26,8 @@ export const FORMAT_KINDS = [
   'squad',
   // M13 (frente A): o manifesto das miniaturas da UI (thumbs.ts; arquivo de build do tools/thumbgen).
   'thumbs',
+  // M14 (E): as últimas armas de cada jogador local (loadout.ts).
+  'loadout',
 ] as const;
 
 export type FormatKind = (typeof FORMAT_KINDS)[number];
@@ -56,6 +58,7 @@ export const CURRENT_FORMAT_VERSION: Readonly<Record<FormatKind, number>> = {
   online: 1,
   squad: 1,
   thumbs: 1,
+  loadout: 1,
 };
 
 export function formatId(kind: FormatKind, version: number = CURRENT_FORMAT_VERSION[kind]): FormatId {

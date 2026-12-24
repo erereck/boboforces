@@ -732,7 +732,7 @@ export function startGame(deps: GameDeps): GameHandle {
     } else if (r.kind === 'surprise') {
       if (r.play) playSurpriseNow();
       else openSurprise();
-    }
+    } else openArsenal();
   }
   /**
    * M12 (fase 3): o rascunho da Personalizada aberta pelos Modos e a aba dele (na sessão; `menu-memory.ts`): o Voltar
@@ -1397,6 +1397,7 @@ export function startGame(deps: GameDeps): GameHandle {
       return;
     }
     titleNote = '';
+    if (recipe !== null && recipe.mode !== 'training') testWeapon = -1;
     matches++;
     playingFromModes = fromModes;
     // M3 (fase 1b): os assentos da tela do sofá. O Bobo Training (e a calibração) é de 1 jogador: o treino lê só o
@@ -1430,6 +1431,8 @@ export function startGame(deps: GameDeps): GameHandle {
       ...(seats.length >= 1 ? { seats } : {}),
       ...(online ? { online: online.session } : {}),
       ...(spectate ? { spectate: true } : {}),
+      ...(testWeapon >= 0 ? { weapon: testWeapon } : {}),
+      ...(kind === 'arsenal' && editors !== null ? { arsenal: editors.createArsenal } : {}),
     };
     printSeed = null;
     playingOnline = online !== null;
@@ -1610,6 +1613,14 @@ export function startGame(deps: GameDeps): GameHandle {
     // revisão): nem o que o aparelho recusa (o `requestScene` volta ao título com o aviso).
     if (!spectate && playableHere(preset)) save.pushRecent({ ...preset, seed: 0 });
     requestScene('play', null, preset, false, null, spectate);
+  }
+
+  /** M14 (E): a arma do Testar: a do Treino que o Arsenal abre e a do Arsenal na volta dele (-1 = nenhuma). */
+  let testWeapon = -1;
+  /** O Arsenal é uma cena pedida pelos Modos: o Voltar dele cai no card dele. */
+  function openArsenal(): void {
+    nextFromModes = true;
+    requestScene('arsenal', null);
   }
 
   /** M2 (fase 5d): o treino não vira o último preset (o JOGAR continua sendo a última partida). */
@@ -2014,9 +2025,15 @@ export function startGame(deps: GameDeps): GameHandle {
         // Revisão: o "Conheça o Laboratório" vem antes (a 1ª partida jogada pelos Modos também o mostra); os Modos só
         // abrem se ele não abriu.
         const toModes = playingFromModes;
+        const tested = testWeapon >= 0 && scene!.weapon === undefined;
         leaveScene();
-        maybeLabIntro();
-        if (toModes && backHome() !== null) openModes();
+        // M14 (E): do Testar, de volta ao Arsenal, na mesma arma.
+        if (tested) openArsenal();
+        else {
+          testWeapon = -1;
+          maybeLabIntro();
+          if (toModes && backHome() !== null) openModes();
+        }
       } else if (signal === 'again' || signal === 'easier' || signal === 'harder') {
         // M2 (fase 2e): De novo / Mais fácil / Mais difícil: a mesma partida com semente nova, um passo de nível.
         const level = scene!.level;
@@ -2044,6 +2061,10 @@ export function startGame(deps: GameDeps): GameHandle {
         leaveScene();
         const back = backHome();
         if (back !== null) openModes({ focus: preset }, back);
+      } else if (signal === 'test') {
+        testWeapon = scene!.weapon ?? -1;
+        leaveScene();
+        playTraining(trainingPreset(), false, true);
       } else if (signal === 'calibrate') {
         // M13 (Q4): o Calibrar mira do resultado da 1ª partida: o Bobo Training calibrando, como o dos Ajustes.
         leaveScene();

@@ -63,7 +63,7 @@ Cada uma num worktree, com revisão do Opus antes da junção.
    laços pelo `ARSENAL`, a escolha de secundária e de corpo a corpo, o modelo e o som reserva pela arma-base.
    - **feita em 23/12** (ARCHITECTURE §26.1).
 2. **Os modelos (M):** 16 receitas de caixas e os projéteis, a 1ª pessoa de cada uma.
-   - **feita em 23/12** (ARCHITECTURE §26.3; as animações, §26.4).
+   - **feita em 23/12** (ARCHITECTURE §26.3).
 3. **Os sons (S):** os tiros sintetizados, a sensação (coice, vibração), os sons do Gun Game.
    - **feita em 23/12** (ARCHITECTURE §26.2).
 4. **O Gun Game na sim (G):** as escadas, a facada, o empurrãozinho, o final, os consertos, os bots.
@@ -73,8 +73,10 @@ Cada uma num worktree, com revisão do Opus antes da junção.
 6. **O Gun Game na tela (T):** depois da base; as fichas, a prévia, a coroa, o Tab, o resultado, os menus, o Online.
 7. **A escolha de armas (E):** depois da base; o seletor em 2 passos (classe → arma), a Personalizada, o card do bot, o
    Laboratório.
+   - **feita em 23/12** (ARCHITECTURE §26.7).
 8. **As animações (V):** depois dos modelos; uma peça solta na mão (os canos do Blender, as torradas, a tampa da
    chaleira, a dentadura) e os projéteis em voo.
+   - **feita em 23/12** (ARCHITECTURE §26.4).
 9. **Os bots e os outros modos (B):** depois dos comportamentos; a IA de cada arma, o balanceamento, o loot do Royale, a
    Caixa Misteriosa, as armas no chão e as dos bots.
 10. **Fechamento:** portão, prints, `CHANGELOG`, `ARCHITECTURE` §26, `PERF`, NRO.
