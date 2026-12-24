@@ -9,6 +9,7 @@ import {
   WEAPON_CODE,
   WEAPON_DESMONTADOR,
   WEAPON_SLOT,
+  weaponBase,
   weaponDef,
   WEAPONS_M14,
 } from './config/weapons.ts';
@@ -113,7 +114,7 @@ describe('M14 (B): os sorteios das armas novas', () => {
   });
 });
 
-function royale(): { sim: Sim; f: InputFrame[] } {
+function royale(extra: Partial<MatchRecipe> = {}): { sim: Sim; f: InputFrame[] } {
   const grid = createWorldGrid(160, 16, 240);
   fillBox(grid, 0, 0, 0, 159, 0, 239, concrete);
   const spawns: MapSpawn[] = [
@@ -130,6 +131,7 @@ function royale(): { sim: Sim; f: InputFrame[] } {
     seed: 3,
     royale: { squad: 'solo' },
     teams: [{ humans: 'all', bots: [] }],
+    ...extra,
   };
   const sim = createSim({ recipe, map, humans: 3 });
   const f = createInputFrames();
@@ -224,6 +226,80 @@ describe('M14 (B): as armas novas no chão do Royale', () => {
     expect(v.weapon[a]).toBe(C.burstRifle);
     expect(lying(sim, C.pistol)).toBeGreaterThan(0);
     sim.dispose();
+  });
+});
+
+describe('M14 (B, revisão): o loot do Royale', () => {
+  /** Os tipos de item que saíram na largada, em `seeds` partidas. */
+  const drops = (allowed: string[] | undefined, seeds = 60): number[] => {
+    const kinds = new Set<number>();
+    for (let seed = 1; seed <= seeds; seed++) {
+      const { sim } = royale({ seed, ...(allowed ? { weapons: { allowed } } : {}) });
+      const p = sim.view().pickups;
+      for (let i = 0; i < p.count; i++) if (p.alive[i] === 1) kinds.add(p.kind[i]!);
+      sim.dispose();
+    }
+    return [...kinds];
+  };
+  const guns = (kinds: number[]): string[] =>
+    [...new Set(kinds.filter((k) => k >= PICKUP_KIND.weaponBase).map((k) => weaponBase(k - PICKUP_KIND.weaponBase)))]
+      .map((c) => weaponDef(c)!.id)
+      .sort();
+
+  it('só as armas que a receita permite; sem nenhuma do loot, só coletes e kits', () => {
+    expect(guns(drops(undefined)).length).toBeGreaterThan(12);
+    const three = drops(['rifle', 'shotgun.double', 'knife.hammer', 'knife']);
+    expect(guns(three)).toEqual(['knife.hammer', 'rifle', 'shotgun.double']);
+    expect(three).toContain(PICKUP_KIND.ammoBox);
+    // A LMG não está no loot. Sem arma de fogo no chão, a caixinha de munição também não sai.
+    const plain = [PICKUP_KIND.armor50, PICKUP_KIND.armor100, PICKUP_KIND.heal].sort((a, b) => a - b);
+    expect(drops(['lmg', 'knife']).sort((a, b) => a - b)).toEqual(plain);
+    const hammer = drops(['knife.hammer']);
+    expect(guns(hammer)).toEqual(['knife.hammer']);
+    expect(hammer).not.toContain(PICKUP_KIND.ammoBox);
+  });
+
+  it('a de pente 2 vem com 3 pentes de reserva; as outras, com 1', () => {
+    const seen = new Set<number>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const { sim } = royale({ seed });
+      const p = sim.view().pickups;
+      for (let i = 0; i < p.count; i++) {
+        if (p.alive[i] === 0 || p.kind[i]! < PICKUP_KIND.weaponBase) continue;
+        const def = weaponDef(p.kind[i]! - PICKUP_KIND.weaponBase)!;
+        const clips = def.id === 'shotgun.double' || def.id === 'pistol.pocket' ? 3 : 1;
+        expect(p.ticksLeft[i]! - ROYALE_AMMO_BASE, def.id).toBe(def.clipSize + def.clipSize * clips * 1000);
+        expect(def.clipSize * clips).toBeLessThanOrEqual(def.reserve);
+        seen.add(def.code);
+      }
+      sim.dispose();
+    }
+    expect(seen.has(C.doubleShotgun) && seen.has(C.pocketShotgun)).toBe(true);
+  });
+
+  it('a troca por abate do Bobo Chaos dá só as do loot (nada de arma de calor)', () => {
+    const got = new Set<number>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const { sim, f } = royale({ seed, modifiers: ['swapOnKill'] });
+      const v = sim.view();
+      const [a, b] = [entity(sim, 0), entity(sim, 1)];
+      meet(sim, a, 0, C.rifle, 40, 60, 30 + 30 * 1000);
+      sim.step(f);
+      f[0]!.weapon = P;
+      // Atira depois da proteção de spawn (1,5 s).
+      for (let t = 0; t < 3 * SIM_HZ && (v.flags[b]! & ENTITY_FLAG.dead) === 0; t++) {
+        v.position.set([40, 0.5, 60], a * 3);
+        v.position.set([40, 0.5, 57], b * 3);
+        v.health[b] = 1;
+        f[0]!.buttons = t > 1.6 * SIM_HZ ? BUTTON.fire : 0;
+        sim.step(f);
+      }
+      expect(v.flags[b]! & ENTITY_FLAG.dead, `semente ${seed}`).not.toBe(0);
+      got.add(v.loadout[a * WEAPON_SLOT_COUNT + P]!);
+      sim.dispose();
+    }
+    const loot = ROYALE_LOOT.map((p) => p.code).filter((c) => isPrimaryWeapon(c) && c !== C.rifle);
+    expect([...got].sort((x, y) => x - y)).toEqual(loot.sort((x, y) => x - y));
   });
 });
 

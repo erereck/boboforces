@@ -234,8 +234,10 @@ describe('a Estação Lunar (M10, fase 4)', () => {
         }
       }
       const v = match.sim.view();
-      const moved = Array.from(walked).filter((w, e) => v.kind[e] === ENTITY_KIND.bobo && w > 100).length;
-      const msg = `${(t / 60).toFixed(0)} s, ${kills} abates, ${moved} bots andaram mais de 100 m`;
+      // M14 (B, revisão): 50 m (eram 100): o Camper fica até 60 s no ponto dele; quem menos anda nos Times fez de 67 a 124 m
+      // em 6 de 25 sementes.
+      const moved = Array.from(walked).filter((w, e) => v.kind[e] === ENTITY_KIND.bobo && w > 50).length;
+      const msg = `${(t / 60).toFixed(0)} s, ${kills} abates, ${moved} bots andaram mais de 50 m`;
       match.dispose();
       expect(v.match.phase, msg).toBe('ended');
       expect(kills, msg).toBeGreaterThan(5);

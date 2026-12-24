@@ -28,7 +28,8 @@ import { BLOCK_SIZE, type BlockRegistry, type StaticColliders, type WorldGrid } 
 import { BASE_HP, METRICS } from './config/metrics.ts';
 import { resolveMapMovementProfile, type MovementProfile } from './config/movement.ts';
 import { MATCH_DEFAULTS } from './config/rules.ts';
-import { DEFAULT_PRIMARY, weaponCodeOf, weaponMaskBit } from './config/weapons.ts';
+import { DEFAULT_PRIMARY } from './config/weapons.ts';
+import { botWeaponMask, weaponMaskOf, withMatchWeapons } from './weapon-rules.ts';
 import {
   MOVEMENT_DOWNED,
   MOVEMENT_ZOMBIE,
@@ -426,21 +427,9 @@ function createEntityRules(maxHp: number): EntityRules {
 }
 
 /**
- * Máscara (o bit de cada arma: `weaponMaskBit`, M10) dos ids da lista; id desconhecido fica de fora; lista vazia = 0
- * (todas).
- */
-function weaponMaskOf(ids: readonly string[]): number {
-  let mask = 0;
-  for (const id of ids) {
-    const code = weaponCodeOf(id);
-    if (code >= 0) mask |= weaponMaskBit(code);
-  }
-  return mask >>> 0;
-}
-
-/**
- * Regras do bot `e` (gameplay.md §6.5). A vida do bot só troca a da partida quando a regra muda o padrão (100): um
- * preset com 150 de vida dá 150 também aos bots sem regra. M9 (fase 2): no Sandbox, `matchHp` é a vida do time.
+ * Regras do bot `e` (gameplay.md §6.5), menos as armas (`botWeaponMask`). A vida do bot só troca a da partida quando a
+ * regra muda o padrão (100): um preset com 150 de vida dá 150 também aos bots sem regra. M9 (fase 2): no Sandbox,
+ * `matchHp` é a vida do time.
  */
 function applyBotRules(r: EntityRules, e: number, rules: typeof DEFAULT_BOT_RULES, matchHp: number): void {
   r.maxHp[e] = rules.hp !== DEFAULT_BOT_RULES.hp ? rules.hp : matchHp;
@@ -452,7 +441,6 @@ function applyBotRules(r: EntityRules, e: number, rules: typeof DEFAULT_BOT_RULE
       : rules.ammo === 'infiniteReserve'
         ? AMMO_RULE.infiniteReserve
         : AMMO_RULE.normal;
-  r.weaponMask[e] = weaponMaskOf(rules.weapons);
   r.flags[e] =
     (rules.headshotImmune ? RULE_FLAG.headshotImmune : 0) | (rules.explodeOnDeath ? RULE_FLAG.explodeOnDeath : 0);
 }
@@ -479,19 +467,14 @@ function matchModsOf(recipe: MatchRecipe): MatchMods {
 }
 
 /**
- * M2 (fase 4e): munição e armas permitidas da partida valem para todos (humanos e bots). Com regra do bot também, a
- * munição fica a mais generosa e as armas, a interseção (se não sobrar nenhuma, valem as da partida).
+ * M2 (fase 4e): a munição da partida vale para todos (humanos e bots); com regra do bot também, fica a mais generosa. As
+ * armas permitidas: `withMatchWeapons`.
  */
-function applyMatchWeaponRules(r: EntityRules, e: number, recipe: MatchRecipe): void {
+function applyMatchAmmo(r: EntityRules, e: number, recipe: MatchRecipe): void {
   const w = recipe.weapons;
   if (w === undefined) return;
   if (w.ammo === 'infiniteClip') r.ammo[e] = AMMO_RULE.infiniteClip;
   else if (w.ammo === 'infiniteReserve' && r.ammo[e] !== AMMO_RULE.infiniteClip) r.ammo[e] = AMMO_RULE.infiniteReserve;
-  if (w.allowed !== undefined && w.allowed.length > 0) {
-    const mask = weaponMaskOf(w.allowed);
-    const both = (r.weaponMask[e]! & mask) >>> 0;
-    r.weaponMask[e] = r.weaponMask[e] === 0 || both === 0 ? mask : both;
-  }
 }
 
 /** Menor Y (m) com bloco na grade; o plano de morte fica `METRICS.killPlaneBelow` abaixo dele. */
@@ -722,6 +705,7 @@ export function createSim(config: SimConfig): Sim {
           map.lootSpots ?? [],
           map.playArea ?? { minX: 0, minZ: 0, maxX: map.grid.sizeX / 2, maxZ: map.grid.sizeZ / 2 },
           recipe.mode === 'royale.grande' ? ROYALE.zoneGrande : ROYALE.zone,
+          weaponMaskOf(recipe.weapons?.allowed),
         )
       : null,
     rngRoyale: root.fork('royale'),
@@ -845,11 +829,15 @@ export function createSim(config: SimConfig): Sim {
   const slotRules = (e: number, bot: BotRef | null, team: number): void => {
     const teamRules = ctx.sandbox !== null ? recipe.teams[team] : undefined;
     const hp = teamRules?.hp ?? ctx.maxHp;
-    if (bot !== null) applyBotRules(ctx.rules, e, resolveBot(recipe, bot).rules, hp);
-    else ctx.rules.maxHp[e] = hp;
-    if (teamRules?.weapons !== undefined && ctx.rules.weaponMask[e] === 0)
-      ctx.rules.weaponMask[e] = weaponMaskOf(teamRules.weapons);
-    applyMatchWeaponRules(ctx.rules, e, recipe);
+    const mask = ctx.rules.weaponMask;
+    if (bot !== null) {
+      applyBotRules(ctx.rules, e, resolveBot(recipe, bot).rules, hp);
+      mask[e] = botWeaponMask(recipe, bot, team);
+    } else {
+      ctx.rules.maxHp[e] = hp;
+      mask[e] = withMatchWeapons(recipe, mask[e]! || weaponMaskOf(teamRules?.weapons));
+    }
+    applyMatchAmmo(ctx.rules, e, recipe);
   };
   // Os modificadores fixos valem desde o tick 0.
   applyChaos(ctx);

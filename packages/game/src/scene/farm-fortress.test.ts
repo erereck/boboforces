@@ -181,10 +181,11 @@ describe('M11 (fase 3): o Fortress na Fazenda à noite', () => {
     // outras): as sementes 3, 5 e 7. Z1 (19/12/2026): com as ondas em rampa (menos zumbis no começo, a vida mais baixa,
     // o teto de vivos), os bobos duram mais e o gerador cai mais: em 12 sementes, em 4 (1, 3, 7 e 10; sobrou de 303 a
     // 3.142 nas outras, que acabam nas ondas 5 a 8): as sementes 2, 4 e 5. M14 (B, 23/12/2026): com as armas novas nos
-    // bots e na Caixa, a mesma onda (6,9) e as mesmas quedas (8,5) em 24 sementes; o gerador cai em 6 (eram 12: 2, 6, 9,
-    // 10, 14 e 15): as sementes 1, 4 e 5.
+    // bots e na Caixa, a mesma onda (6,9) e as mesmas quedas (8,5), e o gerador cai tanto quanto antes: em 96 sementes,
+    // 38 antes e 33 agora (z = 0,75: acaso; com a ficha final da Big Sneeze, também 33).
+    // Agora ele cai na 2 e na 4: as sementes 1, 3 e 5.
     let revives = 0;
-    for (const seed of [1, 4, 5]) {
+    for (const seed of [1, 3, 5]) {
       const r = play(withSupport(seed), 0, 900);
       const msg = `semente ${seed}: ${JSON.stringify(r)}`;
       console.log(`[farm fortress] até o fim ${msg}`);

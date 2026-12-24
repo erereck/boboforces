@@ -27,7 +27,7 @@ Ids permanentes (`weapon:<id>`), nomes provisórios (AO1). Os números são o po
 | 38 | `pistol.auto` | Chatterbox | secundária | Pistola automática: 15 no corpo, 900/min, pente de 20 |
 | 39 | `pistol.pocket` | Party Popper | secundária | Escopetinha de confete de 2 tiros: mata de colado |
 | 40 | `shotgun.double` | Toaster | primária | Cano duplo: 12 chumbos × 9, dois tiros quase juntos, recarga de 2 s |
-| 41 | `shotgun.air` | Big Sneeze | primária | Canhão de ar: 45 de dano num cone e um empurrão grande; atirar no chão joga você para cima |
+| 41 | `shotgun.air` | Big Sneeze | primária | Canhão de ar: até 70 de dano num cone e um empurrão grande (era 45 no plano); atirar no chão joga você para cima |
 | 42 | `sniper.charge` | Kettle | primária | Segura para ferver (0,7 s), solta para atirar: 40 a 110 no corpo conforme a carga, e atravessa os bobos |
 | 43 | `lmg.minigun` | Blender | primária | Metralhadora giratória: demora 0,5 s para pegar, 1.000/min, 14 no corpo, não recarrega, esquenta |
 | 44 | `rocket.mini` | Bottle Rocket | primária | Foguetinhos rápidos: 5 no pente, 150/min, 55 direto e explosão de 2 m |
@@ -82,6 +82,7 @@ Cada uma num worktree, com revisão do Opus antes da junção.
    Caixa Misteriosa, as armas no chão e as dos bots.
    - **feita em 23/12** (ARCHITECTURE §26.9).
 10. **Fechamento:** portão, prints, `CHANGELOG`, `ARCHITECTURE` §26, `PERF`, NRO.
+    - **feito em 24/12** (ARCHITECTURE §26.10; PERF §1w; prints na rodada 38).
 
 ## Critério de pronto
 

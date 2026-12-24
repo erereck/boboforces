@@ -42,9 +42,9 @@ export const LADDER_ARMS: readonly LadderArm[] = [
   { id: 'shotgun', family: 'shotgun' },
   { id: 'shotgun.auto', family: 'shotgun', easy: true },
   { id: 'shotgun.double', family: 'shotgun' },
-  // A Big Sneeze fica fora da Sorteada. Remedida com o empurrão, o dano novo e o bot que sabe o alcance dela (M14, B): 48 s
-  // no degrau (46 ±3 em 80 partidas, 49 ±3 em 160; eram 84 a 113), ainda acima do teto de 45; sem ela, o último do placar
-  // vê 64% da escada, contra 62% (8 Normal, Construto).
+  // A Big Sneeze fica fora da Sorteada. Remedida com o empurrão, a ficha final (5 × 14, baque 28) e o bot que sabe o
+  // alcance dela (M14, B): 57 ±5 s no degrau em 60 partidas (eram 84 a 113), acima do teto de 45; sem ela, o último do
+  // placar vê 64% da escada, contra 60% (8 Normal, Construto).
   { id: 'shotgun.air', family: 'shotgun', stuck: true },
   { id: 'sniper', family: 'sniper', slow: true },
   { id: 'sniper.crossbow', family: 'sniper', slow: true },

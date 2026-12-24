@@ -94,8 +94,10 @@ import { buildMapNav, buildMapWorld, buildSimMap } from './world.ts';
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `732c3e74` (14 abates, 118 tiros, 7×7, 3 caixinhas, 5 granadas).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `961112dd` (16 abates, 158 tiros, 7×9, 3
  * caixinhas, 10 granadas).
+ * M14 (B, revisão, 24/12/2026): a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos bots tem:
+ * `ec137c63` (15 abates, 158 tiros, 7×8, 3 caixinhas, 10 granadas).
  */
-const GOLDEN_HASH = '961112dd';
+const GOLDEN_HASH = 'ec137c63';
 const GOLDEN_TICKS = 3600;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -392,8 +394,10 @@ describe('golden do Bobo Zombies no Posto Avançado (M3, fase 3e): janelas e por
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `b6466aeb` (capturas 3/2, o time 0 fecha 200 a 121).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `cb114663` (capturas 3/3, o time 0 fecha 200 a
  * 109).
+ * M14 (B, revisão, 24/12/2026): a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos bots tem:
+ * `ccc6b23d` (capturas 3/1, o time 0 fecha 200 a 69).
  */
-const GOLDEN_DOMINATION_HASH = 'cb114663';
+const GOLDEN_DOMINATION_HASH = 'ccc6b23d';
 const GOLDEN_DOMINATION_TICKS = 10_800;
 
 function runDominationGolden(): { hash: string; captures: number[]; score: number[]; owned: number[]; phase: string } {
@@ -478,9 +482,11 @@ describe('golden do Domination (M6, fase 1): 4 contra 4 bots no Construto, semen
  * escopeta não larga a arma carregada: `c425a697` (um bot fecha em 4.535 ticks; níveis 7, 6, 6, 5, 5, 4, 4, 2).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): Gun Game `b40aec25` (a partida é a mesma: só a
  * primária sorteada, que a escada não usa, mudou no estado), Infection `a648ec5e` (os 8 infectados em 7.744 ticks).
+ * M14 (B, revisão, 24/12/2026): só o Infection: a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos
+ * bots tem: `be143a5f` (os 8 infectados em 9.805 ticks).
  */
 const GOLDEN_GUNGAME_HASH = 'b40aec25';
-const GOLDEN_INFECTION_HASH = 'a648ec5e';
+const GOLDEN_INFECTION_HASH = 'be143a5f';
 const GUN_GAME_LADDER = ['rifle', 'smg', 'shotgun', 'lmg', 'sniper', 'pistol', 'knife'];
 
 function runPartyGolden(kind: 'gunGame' | 'infection'): {
@@ -576,8 +582,10 @@ describe('goldens dos modos de festa (M6, fase 2): Gun Game e Infection com bots
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `b6af71cc` (4 Juggs em 3 min; pontos 64, 51, 33 e 30).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `def54de7` (5 Juggs em 3 min; pontos 60, 50,
  * 28, 28 e 11).
+ * M14 (B, revisão, 24/12/2026): a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos bots tem:
+ * `9ee24c58` (5 Juggs em 3 min; pontos 54, 48, 36, 28 e 11).
  */
-const GOLDEN_JUGGERNAUT_HASH = 'def54de7';
+const GOLDEN_JUGGERNAUT_HASH = '9ee24c58';
 
 function runJuggernautGolden(): { hash: string; points: number[]; holders: number; ticks: number; phase: string } {
   const { map } = loadWorld();
@@ -658,8 +666,10 @@ describe('golden do Juggernaut (M6, fase 3) com bots no Construto', () => {
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `d24b9daf` (as mesmas trocas; 24 × 20 em 10.800 ticks).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%) e a troca de arma por abate também as dá:
  * `678a10b6` (as mesmas trocas da Roleta; 29 × 19 em 10.800 ticks).
+ * M14 (B, revisão, 24/12/2026): a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos bots tem:
+ * `622af1de` (as mesmas trocas da Roleta; 31 × 23 em 10.800 ticks).
  */
-const GOLDEN_CHAOS_HASH = '678a10b6';
+const GOLDEN_CHAOS_HASH = '622af1de';
 
 function runChaosGolden(): { hash: string; masks: number[]; score: number[]; ticks: number } {
   const { map } = loadWorld();
@@ -1106,8 +1116,10 @@ describe('golden do Juggernaut Fixo (M7, fase 0) com bots no Construto', () => {
  * M12 fase 7a na integração (a IA da 7a sobre o deslize da fase 6): `989b29f8`.
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto (2 dos 12 spawns da Base Bobo): `4e25daf7` (15 × 24).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `25e0c6eb` (17 × 19).
+ * M14 (B, revisão, 24/12/2026): a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos bots tem:
+ * `264f21a2` (17 × 17).
  */
-const GOLDEN_AIRBASE_HASH = '25e0c6eb';
+const GOLDEN_AIRBASE_HASH = '264f21a2';
 
 function runAirbaseGolden(): { hash: string; score: [number, number] } {
   const { map } = loadWorld('airbase');
@@ -1232,8 +1244,10 @@ describe('golden do BoboStrike (M7, fase 3) com bots na Base Bobo', () => {
  * bala não cai nem entra sozinha): `2785fc2b` (95 s, vencedor 4, 23 com primária).
  * M14 (B, 23/12/2026): as armas novas no loot (35%), a marreta e o bumerangue no lugar da faca e a munição por abate de
  * cada nova: `6efede01` (158 s, vencedor 12, 22 com primária).
+ * M14 (B, revisão, 24/12/2026): a Party Popper e a Toaster do chão com 3 pentes de reserva (o loot é o mesmo):
+ * `ea9ea4c8` (158 s, vencedor 12, 22 com primária).
  */
-const GOLDEN_ROYALE_HASH = '6efede01';
+const GOLDEN_ROYALE_HASH = 'ea9ea4c8';
 
 function runRoyaleGolden(): { hash: string; seconds: number; winner: number; armed: number; phase: string } {
   const { map } = loadWorld('island');
@@ -1303,8 +1317,9 @@ describe('golden do Bobo Royale (M7, fase 7) com bots na Ilha Tropical', () => {
  * RF na revisão (a mesma do golden do Mini): `b84e9745` (210 s, vencedor 32, 41 com primária).
  * M14 (B, 23/12/2026): as armas novas no loot (a mesma mudança do golden do Mini): `47286516` (121 s, vencedor 0, 43
  * com primária).
+ * M14 (B, revisão, 24/12/2026): a mesma mudança do golden do Mini: `bf1d4fca` (121 s, vencedor 0, 43 com primária).
  */
-const GOLDEN_ROYALE_GRANDE_HASH = '47286516';
+const GOLDEN_ROYALE_GRANDE_HASH = 'bf1d4fca';
 
 function runRoyaleGrandeGolden(squad: 'solo' | 'duo'): {
   hash: string;
@@ -1392,8 +1407,10 @@ describe('golden do Bobo Royale Grande (M11, fase 5) com bots no Arquipélago', 
  * M12 fase 7b (27/11/2026): o nascido olha para o lado aberto: `9bdcf251` (12 × 20).
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `79fcc3a7` (10 × 24).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `71674cbf` (18 × 17).
+ * M14 (B, revisão, 24/12/2026): a Big Sneeze com a ficha final (5 × 14 e o baque de 28), que um dos bots tem:
+ * `5da2a13a` (19 × 12).
  */
-const GOLDEN_ARCADE_HASH = '71674cbf';
+const GOLDEN_ARCADE_HASH = '5da2a13a';
 
 function runArcadeGolden(): { hash: string; score: [number, number] } {
   const { map } = loadWorld();
@@ -1443,8 +1460,10 @@ function runArcadeGolden(): { hash: string; score: [number, number] } {
  * M12 fase 7b na integração (sobre a 7a e a fase 6): `ed886cb6` (44 s; o time 3 vence com 1 de pé; abatidos 3/3/3/2).
  * M14 (B, 23/12/2026): os bots também sorteiam as primárias novas (40%): `206890fa` (21 s; o time 0 vence com 2 de pé;
  * abatidos 1/3/3/3).
+ * M14 (B, revisão, 24/12/2026): os bots dos times com lista de armas sorteiam só entre as da lista (antes, a proibida
+ * virava a 1ª permitida): `cd33a0f1` (32 s; o time 0 vence com 2 de pé; abatidos 1/3/3/3).
  */
-const GOLDEN_SANDBOX_HASH = '206890fa';
+const GOLDEN_SANDBOX_HASH = 'cd33a0f1';
 
 function runSandboxGolden(): {
   hash: string;

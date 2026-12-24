@@ -413,10 +413,27 @@ describe('M14 (C): o baque na parede', () => {
     expect(slams(weak)).toEqual([]);
   });
 
+  it('M14 (B, revisão): o tiro inteiro mais o baque nunca derrubam quem está com 100 de vida; o 2º tiro, sim', () => {
+    expect(AIR.damage * AIR.pellets + PUSH.slamDamage).toBeLessThanOrEqual(99);
+    let slammed = 0;
+    for (const d of [1, 1.5, 2, 3]) {
+      const r = range({ d, build: (box) => box(10, 0.5, 40 - d - 3, 20, 4, 40 - d - 2) });
+      r.v.health[r.e(1)] = 100;
+      r.hold(0, BUTTON.fire, 1);
+      r.run(40);
+      slammed += slams(r).length;
+      expect(only(r.log, 'kill'), `${d} m`).toEqual([]);
+      expect(r.v.health[r.e(1)], `${d} m`).toBeGreaterThanOrEqual(1);
+      expect(r.v.health[r.e(1)], `${d} m`).toBeLessThan(50);
+    }
+    expect(slammed).toBeGreaterThanOrEqual(3);
+  });
+
   it('mata com a arma de quem empurrou, em qualquer passo; o coice e correr na parede não ferem', () => {
     for (const hz of [30, 60, 120]) {
       const r = range({ d: 3, hz, build: wall });
-      r.v.health[r.e(1)] = 40;
+      // O tiro sozinho não mata (70); com o baque (28), sim.
+      r.v.health[r.e(1)] = 80;
       r.hold(0, BUTTON.fire, 1);
       r.run(hz);
       const k = only(r.log, 'kill');

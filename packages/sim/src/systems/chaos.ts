@@ -8,7 +8,8 @@ import {
 } from '@boboforces/format';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
 import type { MovementProfile } from '../config/movement.ts';
-import { WEAPON_SLOT, WEAPONS, WEAPONS_M14, weaponDef, weaponMaskBit, type WeaponDef } from '../config/weapons.ts';
+import { ROYALE_LOOT } from '../config/weapon-pools.ts';
+import { isPrimaryWeapon, WEAPON_SLOT, WEAPONS, WEAPONS_M14, weaponDef, weaponMaskBit } from '../config/weapons.ts';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
 import { secondsToTicks } from '../constants.ts';
 import { WEAPON_NONE, type MatchMods, type SimContext } from '../context.ts';
@@ -295,8 +296,9 @@ export function chaosSystem(ctx: SimContext): void {
   applyChaos(ctx);
 }
 
-/** As primárias da troca por abate: as do M2 e, M14, as novas. */
-const SWAP_POOL: readonly WeaponDef[] = [...WEAPONS, ...WEAPONS_M14].filter((w) => w.slot === WEAPON_SLOT.primary);
+/** As primárias da troca por abate: as do M2 e, M14, as novas; no Royale, as do loot dele (as de calor não gastam bala). */
+const SWAP_POOL: readonly number[] = [...WEAPONS, ...WEAPONS_M14].map((w) => w.code).filter(isPrimaryWeapon);
+const ROYALE_SWAP: readonly number[] = ROYALE_LOOT.map((p) => p.code).filter(isPrimaryWeapon);
 
 /**
  * Troca de arma por abate: quem abateu ganha uma primária sorteada diferente da que tinha (pente e reserva cheios), na
@@ -310,15 +312,16 @@ export function swapPrimary(ctx: SimContext, k: number): void {
   if (current === WEAPON_NONE) return;
   const mask = ctx.rules.weaponMask[k]!;
   const allowed = (code: number): boolean => mask === 0 || (mask & weaponMaskBit(code)) !== 0;
+  const pool = ctx.royale !== null ? ROYALE_SWAP : SWAP_POOL;
   let n = 0;
-  for (const w of SWAP_POOL) if (w.code !== current && allowed(w.code)) n++;
+  for (const c of pool) if (c !== current && allowed(c)) n++;
   if (n === 0) return;
   let pick = ctx.rngChaos.int(0, n);
   let code = -1;
-  for (const w of SWAP_POOL) {
-    if (w.code === current || !allowed(w.code)) continue;
+  for (const c of pool) {
+    if (c === current || !allowed(c)) continue;
     if (pick-- === 0) {
-      code = w.code;
+      code = c;
       break;
     }
   }

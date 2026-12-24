@@ -340,10 +340,11 @@ export const WEAPON_DOUBLE_SHOTGUN: WeaponDef = {
 };
 
 /**
- * Big Sneeze (`shotgun.air`): o canhão de ar. 5 × 17 num cone largo até 10 m e um empurrão grande (12 m/s em quem leva;
- * 9 m/s em quem atira: no chão, joga você para cima). Mata pouco: são 2 tiros (0,8 s), e o 1º já joga o alvo para longe.
- * Serve para tirar os outros do lugar. (Frente B: era 5 × 10 a 10° e 3 no fim; o 2º tiro, no alvo já empurrado, quase
- * nunca fechava, e o degrau dela no Gun Game levava 113 s.)
+ * Big Sneeze (`shotgun.air`): o canhão de ar. 5 × 14 num cone largo até 10 m e um empurrão grande (12 m/s em quem leva;
+ * 9 m/s em quem atira: no chão, joga você para cima). Mata pouco: são sempre 2 tiros (0,8 s), e o 1º já joga o alvo para
+ * longe; com parede atrás, o baque (`PUSH.slamDamage`, 28) deixa quem levou tudo com 2 de vida. Serve para tirar os
+ * outros do lugar. (Frente B: era 5 × 10 a 10° e 3 no fim; o 2º tiro, no alvo já empurrado, quase nunca fechava, e o
+ * degrau dela no Gun Game levava 113 s; agora, 49.)
  */
 export const WEAPON_AIR_CANNON: WeaponDef = {
   ...WEAPON_BASE,
@@ -352,7 +353,7 @@ export const WEAPON_AIR_CANNON: WeaponDef = {
   slot: WEAPON_SLOT.primary,
   category: 'shotgun',
   fire: WEAPON_FIRE.pellets,
-  damage: 17,
+  damage: 14,
   headMultiplier: 1,
   rpm: 75,
   automatic: false,

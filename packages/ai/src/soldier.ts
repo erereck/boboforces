@@ -69,6 +69,7 @@ import {
   royaleEngage,
   royaleFleeSpot,
   royaleGoal,
+  royaleBareReachM,
   royaleHasGun,
   royaleObjective,
   royaleWander,
@@ -2400,7 +2401,7 @@ export function thinkSoldier(c: AiContext, b: SoldierBrain, f: InputFrame, t: So
     b.targetVisible &&
     b.target >= 0 &&
     entityIndex(view.lastAttacker[e]!) === b.target &&
-    targetDistance(view, e, b.target) >= AI_ROYALE.engageKnifeM
+    targetDistance(view, e, b.target) >= royaleBareReachM(view, e)
   ) {
     const t3 = b.target * 3;
     b.threatX = view.position[t3]!;

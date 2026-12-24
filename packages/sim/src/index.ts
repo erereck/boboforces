@@ -14,6 +14,7 @@ export * from './config/weapon-pools.ts';
 export * from './view.ts';
 export * from './events.ts';
 export * from './sim.ts';
+export { botWeaponMask } from './weapon-rules.ts';
 export * from './fixed-step.ts';
 export * from './loop.ts';
 export * from './map.ts';

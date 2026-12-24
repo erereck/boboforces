@@ -560,7 +560,7 @@ export const AI_WEAPON_USE_BY_CODE: Readonly<Partial<Record<number, AiWeaponUse>
     pistolBeyondM: 12,
     swapEmpty: true,
   },
-  // Empurra mais do que mata: com o inimigo colado, a faca; de longe, a pistola (0,06 → 0,41).
+  // Empurra mais do que mata: com o inimigo colado, a faca; de longe, a pistola (0,06 → 0,39).
   [WEAPON_CODE.airCannon]: {
     ...AI_WEAPON_USE.shotgun,
     approachM: 3,

@@ -9,7 +9,7 @@ import { only, RANGE_READY, WeaponRange } from './testing/weapon-range.ts';
  * da arma, não), com parede, pilar, teto baixo e uma escada. Um hash por arma: mudou um, foi ela. Mudou de
  * propósito? Grave o que o teste mostrar.
  *
- * M14 (B): regravadas a Party Popper (o confete chega 1 m mais longe) e a Big Sneeze (5 × 17 a 7°, era 5 × 10 a 10°).
+ * M14 (B): regravadas a Party Popper (o confete chega 1 m mais longe) e a Big Sneeze (5 × 14 a 7°, era 5 × 10 a 10°).
  */
 
 const GOLDEN: Readonly<Record<string, string>> = {
@@ -22,7 +22,7 @@ const GOLDEN: Readonly<Record<string, string>> = {
   'pistol.auto': 'b3727683',
   'pistol.pocket': '82d9f0cf',
   'shotgun.double': 'f150ecad',
-  'shotgun.air': 'cbaf326a',
+  'shotgun.air': '34e477da',
   'sniper.charge': '536fb2fc',
   'lmg.minigun': '843c76fe',
   'rocket.mini': '4bc16143',

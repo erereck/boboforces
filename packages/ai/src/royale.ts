@@ -98,13 +98,18 @@ export function royaleChase(view: SimView, e: number): boolean {
   return loaded(view, e, WEAPON_SLOT.primary);
 }
 
+/**
+ * RF: até onde (m) `e` briga sem arma de fogo: de faca, só de colado; M14: de bumerangue, até onde ele chega. De quem atira
+ * nele de mais longe que isto, ele foge (`soldier.ts`): um limite só, para não brigar e fugir na mesma distância.
+ */
+export function royaleBareReachM(view: SimView, e: number): number {
+  const thrown = weaponDef(view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.melee]!)?.returns === true;
+  return thrown ? AI_ROYALE.engageThrowM : AI_ROYALE.engageKnifeM;
+}
+
 /** O bobo `e` briga com o alvo a `distM` m (ou foi ferido agora há pouco: `hurt`)? */
 export function royaleEngage(view: SimView, e: number, distM: number, hurt: boolean): boolean {
-  // RF: de faca (sem arma de fogo com bala), só de colado.
-  if (!royaleHasGun(view, e)) {
-    const thrown = weaponDef(view.loadout[e * WEAPON_SLOT_COUNT + WEAPON_SLOT.melee]!)?.returns === true;
-    return distM < (thrown ? AI_ROYALE.engageThrowM : AI_ROYALE.engageKnifeM);
-  }
+  if (!royaleHasGun(view, e)) return distM < royaleBareReachM(view, e);
   if (hurt && distM < AI_ROYALE.hurtM) return true;
   const rv = view.royale;
   const stage = rv !== null ? rv.data[ZONE.stage]! : 0;

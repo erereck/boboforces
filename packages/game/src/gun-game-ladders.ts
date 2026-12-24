@@ -40,7 +40,7 @@ export const FIXED_LADDERS: Readonly<Record<FixedLadder, readonly (readonly stri
     ['pistol.auto', 'pistol'],
     [LADDER_LAST],
   ],
-  // As esquisitas, uma de cada jeito, sem duas lentas seguidas até o fim. A Big Sneeze (41 s no degrau aqui) vem no meio:
+  // As esquisitas, uma de cada jeito, sem duas lentas seguidas até o fim. A Big Sneeze (49 s no degrau aqui) vem no meio:
   // no 2º, um em cada dez últimos do placar não passava dela (p10 de 14% da escada; no 7º, 50%, em 80 partidas).
   crazy: [
     ['rifle.ricochet', 'rocket'],

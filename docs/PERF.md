@@ -600,6 +600,28 @@ O `size-check` depois de cada junção (o portão de cada fase, no `main`):
 - **A sim:** as fases 5 (o golpe que não cruza parede, o empurrão de quem levanta), 11 (o Treino) e 12 (a largada) não
   mexeram no custo por tick de forma mensurável no `golden.test`; nenhum bench de sim novo.
 
+## 1w. O que o M14 (as 16 armas e o Gun Game) pôs no download e na partida (24/12/2026, v3 local, i5-12450H)
+
+O `size-check` depois de cada junção (o portão de cada fase, no `main`):
+
+| Junção | Menu da web (teto 350) | Primeira partida (teto 1.000) |
+|---|---|---|
+| Fim da rodada do Zombies (`§25.3`) | 347,0 KB | 963,5 KB |
+| Fase 1, a base das 16 armas | 347,5 | 967,0 |
+| Fase 2, os sons (sintetizados, 0 KB de MP3) | 347,6 | 975,8 |
+| Fase 3, os modelos | 347,6 | 976,8 |
+| Fase 4, as animações | 347,6 | 980,0 |
+| Fases 5 e 6, os tiros, o Gun Game na sim, a escolha e o Arsenal | 348,0 | 993,9 |
+| Fase 7, o Gun Game na tela | 348,1 | 997,2 |
+| Fase 8, os bots e os outros modos | 348,1 | 998,4 |
+| Fechamento, os consertos da revisão | 348,1 | 998,7 |
+
+- **Sobra pouco:** ~1,3 KB na primeira partida. O próximo marco começa por uma dieta (os textos que só os editores usam já
+  saíram da partida na fase 6, ~9,5 KB).
+- **Os modelos** entraram quase de graça: a tira passou a PNG de paleta (26,8 → 11,4 KB).
+- **O desenho:** 7 programas de shader, como antes. A arma nova que gira no cartão de subir é +1 draw, só com ela na tela;
+  a peça que se mexe (os canos, as torradas, a tampa) é um 2º draw com os mesmos vértices e o mesmo material.
+
 ## 2. Frame no aparelho (painel F2)
 
 | Data | Build | Aparelho | Cena | Viewports | Bots | FPS p50/p90 | ms sim / IA / render / UI | Draw calls (por viewport) | Triângulos | Programas | Heap / maior pausa de GC | Observação |

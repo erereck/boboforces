@@ -7,6 +7,7 @@ import { secondsToTicks } from '../constants.ts';
 import { WEAPON_NONE, type SimContext } from '../context.ts';
 import { ENTITY_FLAG, ENTITY_KIND, NULL_ENTITY } from '../entity.ts';
 import { isLivePhase, PICKUP_KIND, spotWeapon } from '../view.ts';
+import { weaponMaskOf } from '../weapon-rules.ts';
 import { pickupWeapon, ROYALE_AMMO_BASE } from './royale.ts';
 import { clearHand, lockStaleRequest } from './hand.ts';
 
@@ -78,11 +79,7 @@ export function createMapWeapons(
   hz: number,
 ): MapWeaponsState | null {
   if (!recipeWeaponPickups(recipe) || defs.length === 0) return null;
-  let mask = 0;
-  for (const id of recipe.weapons?.allowed ?? []) {
-    const code = weaponCodeOf(id);
-    if (code >= 0) mask = (mask | weaponMaskBit(code)) >>> 0;
-  }
+  const mask = weaponMaskOf(recipe.weapons?.allowed);
   const allowed: number[] = [];
   for (const w of ARSENAL)
     if (isPrimaryWeapon(w.code) && (mask === 0 || (mask & weaponMaskBit(w.code)) !== 0)) {
@@ -213,6 +210,8 @@ export function mapWeaponTouch(ctx: SimContext, e: number, i: number, kind: numb
     holdPrimary(ctx, e, code);
   } else if (have === code) {
     const def = weaponDef(code)!;
+    // M14 (B, revisão): a de calor não gasta reserva e esfria sozinha: a do chão fica para quem precisa.
+    if (def.heatPerShot > 0) return false;
     if (s.slotClip[k]! >= def.clipSize && s.slotReserve[k]! >= def.reserve) return false;
     s.slotClip[k] = Math.max(s.slotClip[k]!, def.clipSize);
     s.slotReserve[k] = Math.max(s.slotReserve[k]!, def.reserve);

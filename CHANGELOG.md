@@ -43,7 +43,8 @@ próxima é a v4). Versão, codinome e versões de formato ficam no `version.jso
   Arsenal, em Modos, mostra as 30 de perto, girando, com o Testar que abre o Treino com ela na mão.
 - **As armas novas em todo canto:** no chão do Bobo Royale (a marreta e o bumerangue entram no lugar da faca), na Caixa
   Misteriosa do Zombies, nos pontos de arma dos mapas, na troca de arma do Bobo Chaos e na mão dos bots, que aprenderam o
-  jeito de cada uma; as mais malucas são as mais raras.
+  jeito de cada uma; as mais malucas são as mais raras. Com uma lista de armas permitidas, os bots se dividem entre elas
+  (antes a maioria vinha com a mesma), e o Bobo Royale passou a respeitar a lista.
 - **O fim da partida:** no Online, o amigo não lê mais "EMPATE" quando alguém venceu, e no sofá a vitória do P2 no todos
   contra todos toca o som de vitória.
 

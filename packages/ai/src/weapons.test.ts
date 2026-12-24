@@ -1,7 +1,8 @@
-import { builtinBotRef, MATCH_RECIPE_FORMAT, type MatchRecipe } from '@boboforces/format';
+import { builtinBotRef, MATCH_RECIPE_FORMAT, type BotLevel, type MatchRecipe } from '@boboforces/format';
 import { WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { yawToU16 } from '@boboforces/shared';
 import {
+  ARSENAL,
   BOT_CONTROLLER_BASE,
   DEFAULT_PRIMARY,
   entityIndex,
@@ -10,6 +11,7 @@ import {
   SIM_HZ,
   WEAPON_CODE,
   WEAPON_FIRE,
+  weaponDef,
   WEAPONS_M14,
   type SimEvent,
   type SimMap,
@@ -121,6 +123,78 @@ describe('M14 (B): as armas novas na mão dos bots', () => {
       const hard = w.fire === WEAPON_FIRE.projectile || w.chargeS > 0;
       expect(sum(BOT_PRIMARY_WEIGHTS_EASY, (c) => c === w.code) > 0, w.id).toBe(!hard);
     }
+  });
+});
+
+describe('M14 (B, revisão): com lista de armas, a mistura continua', () => {
+  const M10 = ['rifle.dmr', 'shotgun.auto', 'sniper.crossbow', 'rocket.grenade-launcher'];
+  const old = ARSENAL.filter((w) => w.code < WEAPON_CODE.burstRifle).map((w) => w.id);
+  const fresh = WEAPONS_M14.map((w) => w.id);
+  /** As primárias de 600 bots (60 sementes, 2 times de 5), em fração por código. */
+  const mix = (level: BotLevel, extra: Partial<MatchRecipe>, weapons?: string[]): Map<number, number> => {
+    const counts = new Map<number, number>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const team = { bots: [{ ref: builtinBotRef(level), count: 5 }], ...(weapons ? { weapons } : {}) };
+      const r: MatchRecipe = { ...duelRecipe(seed), teams: [team, team], ...extra };
+      const list = botPrimaries(r, 0);
+      for (let i = 0; i < 10; i++) {
+        const code = list[BOT_CONTROLLER_BASE + i]!;
+        counts.set(code, (counts.get(code) ?? 0) + 1 / 600);
+      }
+    }
+    return counts;
+  };
+  /** Cada arma da tabela que a lista deixa sai na proporção do peso dela; nenhuma outra sai. */
+  const expectWeights = (got: Map<number, number>, table: typeof BOT_PRIMARY_WEIGHTS, allowed: string[]): void => {
+    const pool = table.filter((w) => allowed.includes(weaponDef(w.code)!.id));
+    const total = pool.reduce((a, w) => a + w.weight, 0);
+    expect([...got.keys()].filter((c) => !pool.some((w) => w.code === c))).toEqual([]);
+    for (const w of pool) {
+      const p = w.weight / total;
+      // 4 desvios da binomial de 600.
+      const slack = 4 * Math.sqrt((p * (1 - p)) / 600);
+      expect(Math.abs((got.get(w.code) ?? 0) - p), `${weaponDef(w.code)!.id} ${p.toFixed(2)}`).toBeLessThan(slack);
+    }
+  };
+
+  it('600 bots por lista: só as permitidas, na proporção dos pesos (na partida, no time e no nível fácil)', () => {
+    for (const allowed of [fresh, old, ['rifle', 'shotgun', 'pistol', 'knife'], ['sniper', 'rocket', 'smg.beam']]) {
+      expectWeights(mix('normal', { weapons: { allowed } }), BOT_PRIMARY_WEIGHTS, allowed);
+      expectWeights(mix('vibe', { weapons: { allowed } }), BOT_PRIMARY_WEIGHTS_EASY, allowed);
+    }
+    // A mais comum não passa da metade nem com só as novas (64% de Hiccup antes) nem com as 14 antigas (56% de fuzil).
+    for (const allowed of [fresh, old])
+      expect(Math.max(...mix('normal', { weapons: { allowed } }).values())).toBeLessThan(0.36);
+    // No Sandbox, a lista do time; e a da partida por cima dela.
+    expectWeights(mix('normal', { mode: 'sandbox' }, fresh), BOT_PRIMARY_WEIGHTS, fresh);
+    const both = mix('normal', { mode: 'sandbox', weapons: { allowed: ['rifle', 'smg', 'rifle.burst'] } }, old);
+    expectWeights(both, BOT_PRIMARY_WEIGHTS, ['rifle', 'smg']);
+  });
+
+  it('nenhuma da tabela na lista (as do M10; só foguete no nível fácil): as permitidas, com a mesma chance', () => {
+    const got = mix('normal', { weapons: { allowed: [...M10, 'knife'] } });
+    expect([...got.keys()].map((c) => weaponDef(c)!.id).sort()).toEqual([...M10].sort());
+    for (const p of got.values()) expect(Math.abs(p - 0.25)).toBeLessThan(0.08);
+    expect([...mix('vibe', { weapons: { allowed: ['rocket', 'knife'] } }).keys()]).toEqual([WEAPON_CODE.rocket]);
+    // Lista sem primária: o código não importa (o bot nasce sem ela), mas o sorteio não quebra.
+    expect(mix('normal', { weapons: { allowed: ['pistol', 'knife'] } }).size).toBe(1);
+  });
+
+  it('a sim respeita o sorteio: o bot nasce com a primária dele, não com a 1ª permitida', () => {
+    const r: MatchRecipe = {
+      ...duelRecipe(5),
+      weapons: { allowed: fresh },
+      teams: [{ bots: [{ ref: builtinBotRef('normal'), count: 5 }] }, { bots: [] }],
+    };
+    const list = botPrimaries(r, 0);
+    const m = createHeadlessMatch({ recipe: r, map: arena(10), humans: 0 });
+    const v = m.sim.view();
+    const born = [0, 1, 2, 3, 4].map(
+      (i) => v.loadout[entityIndex(m.sim.controllerEntity(BOT_CONTROLLER_BASE + i)) * WEAPON_SLOT_COUNT],
+    );
+    expect(born).toEqual(list.slice(BOT_CONTROLLER_BASE, BOT_CONTROLLER_BASE + 5));
+    expect(new Set(born).size).toBeGreaterThan(1);
+    m.dispose();
   });
 });
 

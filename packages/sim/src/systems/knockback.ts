@@ -21,6 +21,7 @@ import { ENTITY_FLAG, NULL_ENTITY, type EntityId } from '../entity.ts';
  * gravidade fraca, o pulo antes e o pulo duplo do Arcade não levam ninguém aos telhados que os mapas fecham.
  *
  * O baque: quem foi empurrado e bate forte num bloco logo depois leva `slamDamage` (uma vez por empurrão), de quem empurrou.
+ * Com o tiro inteiro da Big Sneeze (5 × 14) ele soma 98: um tiro só nunca derruba quem está com 100 de vida.
  */
 export const PUSH = {
   /** A menor e a maior subida (graus) do empurrão em quem leva. */
@@ -49,7 +50,7 @@ export const PUSH = {
   /** O baque: a menor velocidade contra o bloco (m/s, na horizontal), até quando (s) depois do empurrão, e o dano. */
   slamMps: 6,
   slamS: 0.6,
-  slamDamage: 35,
+  slamDamage: 28,
   slamForce: 5,
 } as const;
 

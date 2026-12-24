@@ -16,7 +16,7 @@ import {
 import { createTestBlocks, createWorldGrid, fillBox, makeCell } from '@boboforces/world';
 import { describe, expect, it } from 'vitest';
 import { createHeadlessMatch, type HeadlessMatch } from './headless.ts';
-import { itemValue, royaleEngage, royaleHasGun } from './royale.ts';
+import { AI_ROYALE, itemValue, royaleBareReachM, royaleEngage, royaleHasGun } from './royale.ts';
 
 /**
  * M7 (fase 7): a IA do Bobo Royale num chão plano de 80 × 80 m com navegação: 2 bots Normal em cantos opostos (longe
@@ -173,8 +173,10 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     expect(itemValue(v, e, hammer, 100, 0)).toBeLessThan(itemValue(v, e, pistol, 100, 12) / 4);
     // De bumerangue, briga até onde ele chega; e não troca um corpo a corpo novo por outro.
     expect(royaleEngage(v, e, 8, false)).toBe(false);
+    expect(royaleBareReachM(v, e)).toBe(AI_ROYALE.engageKnifeM);
     v.loadout[k + WEAPON_SLOT.melee] = WEAPON_CODE.boomerang;
     expect(royaleEngage(v, e, 8, false)).toBe(true);
+    expect(royaleBareReachM(v, e)).toBe(AI_ROYALE.engageThrowM);
     expect(itemValue(v, e, hammer, 100, 0)).toBe(0);
     expect(itemValue(v, e, boomerang, 100, 0)).toBe(0);
     // Com a Pop Gun, a Chatterbox vale a troca; com a Chatterbox, a Pop Gun não (senão ele trocaria as duas sem parar).
@@ -254,7 +256,8 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     m.dispose();
   });
 
-  it('RF (revisão): de faca e levando tiro de um armado a 8 m, foge (sai da linha de tiro) em vez de ficar lootando', () => {
+  /** O bot com `melee`, levando tiro de um armado parado a 8 m por 2 s: a que distância dele termina, e o colete dele. */
+  const underFire = (melee: number): { away: number; armor: number } => {
     const m = createHeadlessMatch({ recipe, map: flatMap(), humans: 0 });
     const v = m.sim.view();
     const e = bot(m, 0);
@@ -262,6 +265,7 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
     m.step();
     // O colete de 100 a ~7 m do bot (mais longe do atirador), que ele iria buscar; o atirador de fuzil a 8 m, parado.
     v.armor[e] = 0;
+    v.loadout[e * 4 + WEAPON_SLOT.melee] = melee;
     onlyItem(m, PICKUP_KIND.armor100, 33, 38);
     v.loadout[o * 4 + WEAPON_SLOT.primary] = WEAPON_CODE.rifle;
     v.slotClip[o * 4 + WEAPON_SLOT.primary] = 30;
@@ -284,11 +288,21 @@ describe('IA do Bobo Royale (M7 fase 7)', () => {
       }
       m.step();
     }
-    const away = Math.hypot(v.position[e * 3]! - 40, v.position[e * 3 + 2]! - 32);
-    // Não partiu para a facada (de faca, só briga colado) nem ficou lootando na linha de tiro: fugiu para longe.
-    expect(away, `${away.toFixed(1)} m do atirador`).toBeGreaterThan(14);
-    expect(v.armor[e]).toBe(0);
+    const out = { away: Math.hypot(v.position[e * 3]! - 40, v.position[e * 3 + 2]! - 32), armor: v.armor[e]! };
     m.dispose();
+    return out;
+  };
+
+  it('RF (revisão): de faca e levando tiro de um armado a 8 m, foge (sai da linha de tiro) em vez de ficar lootando', () => {
+    // Não partiu para a facada (de faca, só briga colado) nem ficou lootando na linha de tiro: fugiu para longe.
+    const { away, armor } = underFire(WEAPON_CODE.knife);
+    expect(away, `${away.toFixed(1)} m do atirador`).toBeGreaterThan(14);
+    expect(armor).toBe(0);
+  });
+
+  it('M14 (B, revisão): de bumerangue, a 8 m ele briga (o bumerangue chega lá) em vez de fugir', () => {
+    const { away } = underFire(WEAPON_CODE.boomerang);
+    expect(away, `${away.toFixed(1)} m do atirador`).toBeLessThan(10);
   });
 
   it('M11 (fase 5): no Royale Grande, vai para o círculo novo 40 s antes de encolher (no Mini, 20 s)', () => {

@@ -202,6 +202,28 @@ describe('armas no mapa (M11 fase 4)', () => {
     expect(alive()).toBe(before);
   });
 
+  it('M14 (B, revisão): a arma de calor igual à do ponto não gasta o ponto (ela esfria sozinha)', () => {
+    const map = { ...flatMap(), weaponSpots: [{ x: 30, y: 0.5, z: 40, weapon: 'smg.beam' }] };
+    const sim = createSim({ recipe: recipe(), map, humans: 2 });
+    const v = sim.view();
+    const f = createInputFrames();
+    const a = entity(sim, 0);
+    const i = spotAt(sim, 30, 40);
+    const kind = PICKUP_KIND.weaponBase + WEAPON_CODE.beamSmg;
+    put(sim, a, 30, 40);
+    sim.step(f);
+    expect(v.loadout[a * 4 + P]).toBe(WEAPON_CODE.beamSmg);
+    put(sim, a, 60, 60);
+    steps(sim, f, MAP_WEAPONS.respawnS * SIM_HZ + 2);
+    expect(v.pickups.kind[i]).toBe(kind);
+    // Quente (o pente pela metade), passa por cima: a do chão fica.
+    v.slotClip[a * 4 + P] = 5;
+    put(sim, a, 30, 40);
+    steps(sim, f, 2);
+    expect(v.pickups.kind[i]).toBe(kind);
+    sim.dispose();
+  });
+
   it('quem morre renasce sem a primária; o Jugg não pega; a regra de armas do bot e as permitidas valem', () => {
     const sim = createSim({ recipe: recipe(), map: flatMap(), humans: 2 });
     const v = sim.view();

@@ -1,7 +1,15 @@
 import { FIGURE_BONE, type FigurePart } from '@boboforces/format';
 import { BUTTON, WEAPON_SLOT_COUNT } from '@boboforces/input';
 import { ROYALE_LOOT } from '../config/weapon-pools.ts';
-import { royaleWeaponCode, WEAPON_CODE, WEAPON_FIRE, WEAPON_SLOT, weaponBase, weaponDef } from '../config/weapons.ts';
+import {
+  royaleWeaponCode,
+  WEAPON_CODE,
+  WEAPON_FIRE,
+  WEAPON_SLOT,
+  weaponBase,
+  weaponDef,
+  weaponMaskBit,
+} from '../config/weapons.ts';
 import { ZOMBIES_DOWN } from '../config/zombie.ts';
 import { MATCH_DEFAULTS } from '../config/rules.ts';
 import { MAX_ENTITIES, secondsToTicks } from '../constants.ts';
@@ -144,8 +152,12 @@ export interface RoyaleState {
   readonly loot: readonly RoyaleSpot[];
   /** M11 (fase 5): as fases da zona do modo (`ROYALE.zone` no Mini, `ROYALE.zoneGrande` no Grande). */
   readonly zone: readonly RoyaleZoneStage[];
+  /** M14 (B, revisão): os pesos dos itens e das armas do loot desta partida (`weapons.allowed`; 0 = não sai). */
+  readonly itemWeights: readonly number[];
+  readonly lootWeights: readonly number[];
 }
 
+/** `allowed`: a máscara das armas permitidas na partida (0 = todas); sem nenhuma do loot, só faca, coletes e kits. */
 export function createRoyaleState(
   squad: number,
   participants: number,
@@ -153,6 +165,7 @@ export function createRoyaleState(
   loot: readonly RoyaleSpot[],
   area: { readonly minX: number; readonly minZ: number; readonly maxX: number; readonly maxZ: number },
   zone: readonly RoyaleZoneStage[] = ROYALE.zone,
+  allowed = 0,
 ): RoyaleState {
   const squads = Math.max(1, Math.ceil(participants / squad));
   const data = new Int32Array(ZONE_FIELDS);
@@ -175,7 +188,15 @@ export function createRoyaleState(
   data[ZONE.ticks] = waitTicks[0]!;
   data[ZONE.squadsAlive] = squads;
   data[ZONE.winner] = ROYALE_UNDECIDED;
-  return { squad, squads, data, circle, place: new Uint8Array(squads), waitTicks, shrinkTicks, loot, zone };
+  const place = new Uint8Array(squads);
+  const ok = (code: number): boolean => allowed === 0 || (allowed & weaponMaskBit(code)) !== 0;
+  const lootWeights = ROYALE.lootWeapons.map((code, i) => (ok(code) ? ROYALE.lootWeaponWeights[i]! : 0));
+  const any = ROYALE.lootWeapons.some(ok);
+  // Sem arma de fogo, a caixinha de munição também não serve para nada.
+  const gun = ROYALE.lootWeapons.some((code) => ok(code) && weaponDef(code)!.clipSize > 0);
+  const [weapon, armor, heal, ammoBox] = ROYALE.itemWeights;
+  const itemWeights = [any ? weapon : 0, armor, heal, gun ? ammoBox : 0];
+  return { squad, squads, data, circle, place, waitTicks, shrinkTicks, loot, zone, itemWeights, lootWeights };
 }
 
 /** O pickup é um item do Royale (não some; o `pickTicks` guarda a munição). */
@@ -313,19 +334,20 @@ function weighted(ctx: SimContext, weights: readonly number[]): number {
 
 /** Um item sorteado do loot: a arma (com a raridade), o colete, o kit de cura ou a caixinha de munição. */
 function rollItem(ctx: SimContext): number {
-  const pick = weighted(ctx, ROYALE.itemWeights);
+  const st = ctx.royale!;
+  const pick = weighted(ctx, st.itemWeights);
   if (pick === 0) {
-    const base = ROYALE.lootWeapons[weighted(ctx, ROYALE.lootWeaponWeights)]!;
+    const base = ROYALE.lootWeapons[weighted(ctx, st.lootWeights)]!;
     return PICKUP_KIND.weaponBase + royaleWeaponCode(base, weighted(ctx, ROYALE.rarityWeights));
   }
   if (pick === 1) return ctx.rngRoyale.next() < ROYALE.armor100Chance ? PICKUP_KIND.armor100 : PICKUP_KIND.armor50;
   return pick === 2 ? PICKUP_KIND.heal : PICKUP_KIND.ammoBox;
 }
 
-/** A munição da arma nova no chão: o pente cheio e um pente de reserva. */
+/** A munição da arma nova no chão: o pente cheio e um de reserva; M14 (B, revisão): três nas de pente 2 (eram 4 tiros). */
 function freshAmmo(kind: number): number {
   const def = weaponDef(pickupWeapon(kind));
-  return def === null ? 0 : def.clipSize + def.clipSize * 1000;
+  return def === null ? 0 : def.clipSize + def.clipSize * (def.clipSize === 2 ? 3 : 1) * 1000;
 }
 
 /** A largada do loot (no tick 0): um item por ponto, às vezes dois. */
